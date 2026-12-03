@@ -99,7 +99,7 @@ local logo = Instance.new("ImageLabel")
 logo.Size = UDim2.new(0, 22, 0, 22)
 logo.Position = UDim2.new(0, 9, 0.5, -11)
 logo.BackgroundTransparency = 1
-logo.Image = "rbxassetid://138256062635702"
+logo.Image = "rbxassetid://1000128221"
 logo.ScaleType = Enum.ScaleType.Fit
 logo.Parent = header
 
