@@ -50,7 +50,7 @@ local ICONS = {
 }
 
 local sg = Instance.new("ScreenGui")
-sg.Name = "NexxWare"
+sg.Name = "SlimesHub"
 sg.ResetOnSpawn = false
 sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = player:WaitForChild("PlayerGui")
@@ -99,7 +99,7 @@ local logo = Instance.new("ImageLabel")
 logo.Size = UDim2.new(0, 22, 0, 22)
 logo.Position = UDim2.new(0, 9, 0.5, -11)
 logo.BackgroundTransparency = 1
-logo.Image = "rbxassetid://1000128221"
+logo.Image = "rbxassetid://122586514570419"
 logo.ScaleType = Enum.ScaleType.Fit
 logo.Parent = header
 
@@ -107,9 +107,9 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(0, 90, 1, 0)
 title.Position = UDim2.new(0, 36, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "XiLWare"
+title.Text = "SlimesHub"
 title.Font = Enum.Font.FredokaOne
-title.TextSize = 15
+title.TextSize = 30
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = header
@@ -169,7 +169,7 @@ local function createToggle(name, y)
 	labelStroke.Parent = label
 
 	local track = Instance.new("Frame")
-	track.Size = UDim2.new(0, 42, 0, 22)
+	track.Size = UDim2.new(0, 30, 0, 15)
 	track.Position = UDim2.new(1, -42, 0.5, -11)
 	track.BackgroundColor3 = Color3.fromRGB(48, 54, 68)
 	track.BorderSizePixel = 0
@@ -185,7 +185,7 @@ local function createToggle(name, y)
 	trackStroke.Parent = track
 
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 18, 0, 18)
+	knob.Size = UDim2.new(0, 20, 0, 20)
 	knob.Position = UDim2.new(0, 2, 0.5, -9)
 	knob.BackgroundColor3 = Color3.fromRGB(245, 245, 250)
 	knob.BorderSizePixel = 0
@@ -221,9 +221,9 @@ local function createToggle(name, y)
 	end
 end
 
-local tpOn = createToggle("TP", 2)
-local blkOn = createToggle("BALL", 38)
-local spikeOn = createToggle("SPIKE", 74)
+local tpOn = createToggle("Teleporting", 2)
+local blkOn = createToggle("Block", 38)
+local spikeOn = createToggle("Spike", 74)
 local jumpOn = createToggle("JUMP", 110)
 
 local intervalLabel = Instance.new("TextLabel")
