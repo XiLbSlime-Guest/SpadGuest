@@ -1,0 +1,779 @@
+-- SlimesHub | Volleyball Legends (Vertical Compact Black UI + Integrated AutoSpin/Rollback/AutoExec/Hop + Live Game Styles)
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local PlaceId = game.PlaceId
+local JobId = game.JobId
+
+local ScriptRawUrl = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/SlimesHub%20Volleyball%20Legends%20Hybrid%20Script.txt"
+
+local InheritedConfig = getgenv().SlimesHub_PersistedConfig
+
+local State = {
+    Enabled = (InheritedConfig and InheritedConfig.Enabled) or false,
+    LuckyTarget = (InheritedConfig and InheritedConfig.LuckyTarget) or 8,
+    SlotIndex = (InheritedConfig and InheritedConfig.SlotIndex) or 2,
+    SelectedStyles = (InheritedConfig and InheritedConfig.SelectedStyles) or {},
+    RolledCount = 0,
+    LastRolledStyle = "Chờ quay...",
+    DropdownOpen = false,
+}
+
+local Checkpoint = {
+    LuckyTarget = State.LuckyTarget,
+    SlotIndex = State.SlotIndex,
+    SelectedStyles = {},
+}
+
+local function cloneMap(src)
+    local dst = {}
+    for k, v in pairs(src) do
+        if v then
+            dst[k] = true
+        end
+    end
+    return dst
+end
+
+local function saveCheckpoint()
+    Checkpoint = {
+        LuckyTarget = State.LuckyTarget,
+        SlotIndex = State.SlotIndex,
+        SelectedStyles = cloneMap(State.SelectedStyles),
+    }
+end
+
+local function rollbackData(keepEnabledForHop)
+    State.LuckyTarget = Checkpoint.LuckyTarget
+    State.SlotIndex = Checkpoint.SlotIndex
+    State.SelectedStyles = cloneMap(Checkpoint.SelectedStyles)
+    State.RolledCount = 0
+    State.Enabled = keepEnabledForHop == true
+end
+
+saveCheckpoint()
+
+local function hasSelectedStyle()
+    for _, v in pairs(State.SelectedStyles) do
+        if v then
+            return true
+        end
+    end
+    return false
+end
+
+local function getSelectedSummary()
+    local list = {}
+    for k, v in pairs(State.SelectedStyles) do
+        if v then
+            table.insert(list, k)
+        end
+    end
+    table.sort(list)
+    if #list == 0 then
+        return "Chon Style v"
+    end
+    return table.concat(list, ", ") .. " v"
+end
+
+-- =========================================================================
+-- CHỈ LẤY CÁC STYLE HIỆN CÓ TRONG DỮ LIỆU / UI CỦA GAME
+-- =========================================================================
+local function scanAvailableGameStyles()
+    local foundSet = {}
+    local ordered = {}
+
+    local function addName(raw)
+        if typeof(raw) ~= "string" then
+            return
+        end
+        local clean = raw:match("^%s*(.-)%s*$")
+        if clean == "" or #clean < 3 or #clean > 28 then
+            return
+        end
+        local lower = clean:lower()
+        if lower:find("spin") or lower:find("lucky") or lower:find("slot")
+            or lower:find("roll") or lower:find("style") or lower:find("close")
+            or lower:find("equip") or lower:find("common") or lower:find("rare")
+            or lower:find("legendary") or lower:find("secret") or lower:find("ultra")
+            or lower:find("evo") or lower:find("godly") or lower:find("%d+%%") or tonumber(clean) then
+            return
+        end
+        if not foundSet[clean] then
+            foundSet[clean] = true
+            table.insert(ordered, clean)
+        end
+    end
+
+    -- 1. Quét trong ReplicatedStorage (ModuleScript / Folder chứa danh sách Styles của game)
+    for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+        local fullLower = obj:GetFullName():lower()
+        if fullLower:find("style") then
+            if obj:IsA("StringValue") then
+                addName(obj.Value)
+            elseif obj:IsA("Folder") or obj:IsA("Configuration") then
+                for _, child in ipairs(obj:GetChildren()) do
+                    addName(child.Name)
+                end
+            elseif obj:IsA("ModuleScript") then
+                local ok, mod = pcall(require, obj)
+                if ok and typeof(mod) == "table" then
+                    for k, v in pairs(mod) do
+                        if typeof(k) == "string" and (typeof(v) == "table" or typeof(v) == "number") then
+                            addName(k)
+                        elseif typeof(v) == "string" then
+                            addName(v)
+                        elseif typeof(v) == "table" and typeof(v.Name) == "string" then
+                            addName(v.Name)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- 2. Quét thêm trong PlayerGui (danh sách Index / Styles đang mở trong game)
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if pGui then
+        for _, guiObj in ipairs(pGui:GetDescendants()) do
+            local fullLower = guiObj:GetFullName():lower()
+            if fullLower:find("style") and (guiObj:IsA("TextLabel") or guiObj:IsA("TextButton")) then
+                if guiObj.Parent and (guiObj.Parent:IsA("Frame") or guiObj.Parent:IsA("ImageButton")) then
+                    local pName = guiObj.Parent.Name
+                    if pName ~= "Frame" and pName ~= "Content" and pName ~= "Main" then
+                        addName(pName)
+                    end
+                end
+            end
+        end
+    end
+
+    table.sort(ordered)
+    return ordered
+end
+
+-- =========================================================================
+-- AUTO EXECUTE + AUTO HOP SERVER
+-- =========================================================================
+local function queueAutoExecute(resumeEnabled)
+    local queueFn = (syn and syn.queue_on_teleport)
+        or (fluxus and fluxus.queue_on_teleport)
+        or queue_on_teleport
+        or queueonteleport
+
+    if not queueFn then
+        return
+    end
+
+    local serialized = {}
+    for k, v in pairs(Checkpoint.SelectedStyles) do
+        if v then
+            table.insert(serialized, string.format("[%q]=true", k))
+        end
+    end
+
+    local payload = string.format([[
+        getgenv().SlimesHub_PersistedConfig = {
+            Enabled = %s,
+            LuckyTarget = %d,
+            SlotIndex = %d,
+            SelectedStyles = {%s},
+        }
+    ]],
+        tostring(resumeEnabled),
+        Checkpoint.LuckyTarget,
+        Checkpoint.SlotIndex,
+        table.concat(serialized, ",")
+    )
+
+    if ScriptRawUrl ~= "" then
+        payload = payload .. string.format("\nloadstring(game:HttpGet(%q, true))()", ScriptRawUrl)
+    end
+
+    pcall(function()
+        queueFn(payload)
+    end)
+end
+
+local function executeRollbackAutoExecAndHop()
+    local shouldResume = State.Enabled
+    rollbackData(shouldResume)
+    queueAutoExecute(shouldResume)
+
+    local req = (syn and syn.request) or (http and http.request) or http_request or request
+    if req then
+        local url = ("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100"):format(PlaceId)
+        local ok, res = pcall(function()
+            return req({ Url = url, Method = "GET" })
+        end)
+        if ok and res and res.Body then
+            local okDec, data = pcall(function()
+                return HttpService:JSONDecode(res.Body)
+            end)
+            if okDec and data and data.data then
+                for _, srv in ipairs(data.data) do
+                    if srv.id ~= JobId and srv.playing < srv.maxPlayers then
+                        TeleportService:TeleportToPlaceInstance(PlaceId, srv.id, LocalPlayer)
+                        return
+                    end
+                end
+            end
+        end
+    end
+    TeleportService:Teleport(PlaceId, LocalPlayer)
+end
+
+-- =========================================================================
+-- TƯƠNG TÁC MỤC STYLES CỦA GAME (CHỌN SLOT + BẤM LUCKY SPIN TRỪ -1)
+-- =========================================================================
+local function fireClick(btn)
+    if not btn or not (btn:IsA("TextButton") or btn:IsA("ImageButton")) then
+        return false
+    end
+    local ok = false
+    if firesignal then
+        pcall(function()
+            firesignal(btn.MouseButton1Click)
+            firesignal(btn.Activated)
+            ok = true
+        end)
+    end
+    if not ok and getconnections then
+        pcall(function()
+            for _, c in ipairs(getconnections(btn.MouseButton1Click)) do
+                c:Fire()
+                ok = true
+            end
+            for _, c in ipairs(getconnections(btn.Activated)) do
+                c:Fire()
+                ok = true
+            end
+        end)
+    end
+    return ok
+end
+
+local function getCombinedText(obj)
+    local t = { obj.Name }
+    if obj:IsA("TextButton") or obj:IsA("TextLabel") then
+        table.insert(t, obj.Text)
+    end
+    for _, d in ipairs(obj:GetDescendants()) do
+        if d:IsA("TextLabel") or d:IsA("TextButton") then
+            table.insert(t, d.Text)
+        end
+    end
+    return table.concat(t, " "):lower()
+end
+
+local function findLuckySpinButton()
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pGui then
+        return nil
+    end
+
+    local best, bestScore = nil, -1
+    for _, obj in ipairs(pGui:GetDescendants()) do
+        if (obj:IsA("TextButton") or obj:IsA("ImageButton")) and obj.Visible then
+            local info = getCombinedText(obj)
+            if (info:find("spin") or info:find("roll")) and not info:find("auto") and not info:find("close") then
+                local score = 0
+                if info:find("lucky") then
+                    score += 30
+                elseif info:find("normal") then
+                    score -= 10
+                end
+                if score > bestScore and score > 0 then
+                    bestScore = score
+                    best = obj
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function ensureStylesPageAndSlot()
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pGui then
+        return false
+    end
+
+    if not findLuckySpinButton() then
+        for _, obj in ipairs(pGui:GetDescendants()) do
+            if (obj:IsA("TextButton") or obj:IsA("ImageButton")) and obj.Visible then
+                local info = getCombinedText(obj)
+                if info:find("style") and not info:find("spin") and not info:find("ability") then
+                    fireClick(obj)
+                    task.wait(0.4)
+                    break
+                end
+            end
+        end
+    end
+
+    -- Chọn đúng Slot (ví dụ Slot 2) nếu có nút Slot trong giao diện Styles
+    local slotStr = tostring(State.SlotIndex)
+    for _, obj in ipairs(pGui:GetDescendants()) do
+        if (obj:IsA("TextButton") or obj:IsA("ImageButton")) and obj.Visible then
+            local info = getCombinedText(obj)
+            if (info:find("slot") and info:find(slotStr)) or info:match("^%s*" .. slotStr .. "%s*$") then
+                fireClick(obj)
+                break
+            end
+        end
+    end
+
+    return findLuckySpinButton() ~= nil
+end
+
+local function getRealLuckyCount()
+    for _, attr in ipairs({ "LuckySpins", "LuckySpin", "Lucky_Spins", "LuckyStyleSpins" }) do
+        local v = LocalPlayer:GetAttribute(attr)
+        if typeof(v) == "number" then
+            return v
+        end
+    end
+    local containers = {
+        LocalPlayer:FindFirstChild("Data"),
+        LocalPlayer:FindFirstChild("leaderstats"),
+        LocalPlayer:FindFirstChild("Stats"),
+    }
+    for _, box in ipairs(containers) do
+        if box then
+            for _, c in ipairs(box:GetDescendants()) do
+                local l = c.Name:lower()
+                if l:find("lucky") and l:find("spin") and (c:IsA("IntValue") or c:IsA("NumberValue")) then
+                    return c.Value
+                end
+            end
+        end
+    end
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if pGui then
+        for _, obj in ipairs(pGui:GetDescendants()) do
+            if obj.Visible and (obj:IsA("TextLabel") or obj:IsA("TextButton")) then
+                local l = (obj.Name .. " " .. obj.Text):lower()
+                if l:find("lucky") then
+                    local n = tonumber(obj.Text:match("(%d+)"))
+                    if n then
+                        return n
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function getCurrentRolledStyle(knownStyles)
+    for _, attr in ipairs({ "Style", "EquippedStyle", "CurrentStyle", "ActiveStyle" }) do
+        local v = LocalPlayer:GetAttribute(attr)
+        if typeof(v) == "string" and v ~= "" then
+            return v
+        end
+    end
+    local containers = {
+        LocalPlayer:FindFirstChild("Data"),
+        LocalPlayer:FindFirstChild("leaderstats"),
+    }
+    for _, box in ipairs(containers) do
+        if box then
+            local s = box:FindFirstChild("Style") or box:FindFirstChild("EquippedStyle")
+            if s and s:IsA("StringValue") and s.Value ~= "" then
+                return s.Value
+            end
+        end
+    end
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if pGui and #knownStyles > 0 then
+        for _, obj in ipairs(pGui:GetDescendants()) do
+            if obj.Visible and obj:IsA("TextLabel") and obj.Text ~= "" then
+                local clean = obj.Text:match("^%s*(.-)%s*$")
+                for _, st in ipairs(knownStyles) do
+                    if clean:lower() == st:lower() then
+                        return st
+                    end
+                end
+            end
+        end
+    end
+    return ""
+end
+
+local function rollOnceInGame(knownStyles)
+    if not ensureStylesPageAndSlot() then
+        return false
+    end
+    local spinBtn = findLuckySpinButton()
+    if not spinBtn then
+        return false
+    end
+
+    local beforeLucky = getRealLuckyCount()
+    local beforeStyle = getCurrentRolledStyle(knownStyles)
+
+    fireClick(spinBtn)
+
+    for _ = 1, 12 do
+        task.wait(0.2)
+        local afterLucky = getRealLuckyCount()
+        local afterStyle = getCurrentRolledStyle(knownStyles)
+        if afterStyle ~= "" then
+            State.LastRolledStyle = afterStyle
+        end
+        if (beforeLucky ~= nil and afterLucky ~= nil and afterLucky < beforeLucky)
+            or (afterStyle ~= "" and afterStyle ~= beforeStyle) then
+            return true
+        end
+    end
+
+    if beforeLucky == nil then
+        task.wait(0.7)
+        return true
+    end
+    return false
+end
+
+-- =========================================================================
+-- DỰNG GIAO DIỆN DỌC GIỐNG ẢNH MẪU (NỀN ĐEN + NÚT XANH LÁ + THANH TÍM)
+-- =========================================================================
+if CoreGui:FindFirstChild("SlimesHub_CompactSpin") then
+    CoreGui.SlimesHub_CompactSpin:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SlimesHub_CompactSpin"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = CoreGui
+
+local MiniAvatar = Instance.new("ImageButton")
+MiniAvatar.Size = UDim2.new(0, 42, 0, 42)
+MiniAvatar.Position = UDim2.new(0.03, 0, 0.22, 0)
+MiniAvatar.BackgroundColor3 = Color3.fromRGB(10, 10, 13)
+MiniAvatar.Image = "rbxassetid://122586514570419"
+MiniAvatar.Active = true
+MiniAvatar.Draggable = true
+MiniAvatar.Parent = ScreenGui
+
+local MiniCorner = Instance.new("UICorner")
+MiniCorner.CornerRadius = UDim.new(1, 0)
+MiniCorner.Parent = MiniAvatar
+
+-- Khung chính dọc giống ảnh mẫu
+local Card = Instance.new("Frame")
+Card.Size = UDim2.new(0, 235, 0, 315)
+Card.Position = UDim2.new(0.5, -117, 0.5, -157)
+Card.BackgroundColor3 = Color3.fromRGB(10, 11, 15)
+Card.BorderSizePixel = 0
+Card.Active = true
+Card.Draggable = true
+Card.Parent = ScreenGui
+
+local CardCorner = Instance.new("UICorner")
+CardCorner.CornerRadius = UDim.new(0, 10)
+CardCorner.Parent = Card
+
+local CardStroke = Instance.new("UIStroke")
+CardStroke.Color = Color3.fromRGB(28, 32, 42)
+CardStroke.Thickness = 2
+CardStroke.Parent = Card
+
+MiniAvatar.MouseButton1Click:Connect(function()
+    Card.Visible = not Card.Visible
+end)
+
+-- 1. Nút bật/tắt lớn trên cùng (tích hợp Auto Spin + Rollback + AutoExec + Hop SV)
+local MasterBtn = Instance.new("TextButton")
+MasterBtn.Size = UDim2.new(1, -20, 0, 38)
+MasterBtn.Position = UDim2.new(0, 10, 0, 10)
+MasterBtn.BackgroundColor3 = State.Enabled and Color3.fromRGB(52, 199, 89) or Color3.fromRGB(43, 47, 62)
+MasterBtn.Text = State.Enabled and "BAT NE" or "AUTO SPIN"
+MasterBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+MasterBtn.Font = Enum.Font.GothamBlack
+MasterBtn.TextSize = 15
+MasterBtn.Parent = Card
+
+local MasterCorner = Instance.new("UICorner")
+MasterCorner.CornerRadius = UDim.new(0, 8)
+MasterCorner.Parent = MasterBtn
+
+-- 2. Mục SO LUCKY
+local LuckyLabel = Instance.new("TextLabel")
+LuckyLabel.Size = UDim2.new(1, -20, 0, 16)
+LuckyLabel.Position = UDim2.new(0, 12, 0, 56)
+LuckyLabel.BackgroundTransparency = 1
+LuckyLabel.Text = "SO LUCKY"
+LuckyLabel.TextColor3 = Color3.fromRGB(235, 240, 248)
+LuckyLabel.Font = Enum.Font.GothamBold
+LuckyLabel.TextSize = 11
+LuckyLabel.TextXAlignment = Enum.TextXAlignment.Left
+LuckyLabel.Parent = Card
+
+local LuckyBox = Instance.new("TextBox")
+LuckyBox.Size = UDim2.new(1, -20, 0, 32)
+LuckyBox.Position = UDim2.new(0, 10, 0, 74)
+LuckyBox.BackgroundColor3 = Color3.fromRGB(43, 47, 62)
+LuckyBox.Text = tostring(State.LuckyTarget)
+LuckyBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+LuckyBox.Font = Enum.Font.GothamBold
+LuckyBox.TextSize = 14
+LuckyBox.ClearTextOnFocus = false
+LuckyBox.Parent = Card
+
+local LuckyCorner = Instance.new("UICorner")
+LuckyCorner.CornerRadius = UDim.new(0, 7)
+LuckyCorner.Parent = LuckyBox
+
+LuckyBox.FocusLost:Connect(function()
+    local num = tonumber(LuckyBox.Text:match("%d+"))
+    State.LuckyTarget = num and math.max(1, math.floor(num)) or 8
+    LuckyBox.Text = tostring(State.LuckyTarget)
+    saveCheckpoint()
+end)
+
+-- 3. Mục SLOT (tu chon tay)
+local SlotLabel = Instance.new("TextLabel")
+SlotLabel.Size = UDim2.new(1, -20, 0, 16)
+SlotLabel.Position = UDim2.new(0, 12, 0, 114)
+SlotLabel.BackgroundTransparency = 1
+SlotLabel.Text = "SLOT (tu chon tay)"
+SlotLabel.TextColor3 = Color3.fromRGB(235, 240, 248)
+SlotLabel.Font = Enum.Font.GothamBold
+SlotLabel.TextSize = 11
+SlotLabel.TextXAlignment = Enum.TextXAlignment.Left
+SlotLabel.Parent = Card
+
+local SlotBox = Instance.new("TextBox")
+SlotBox.Size = UDim2.new(1, -20, 0, 32)
+SlotBox.Position = UDim2.new(0, 10, 0, 132)
+SlotBox.BackgroundColor3 = Color3.fromRGB(43, 47, 62)
+SlotBox.Text = tostring(State.SlotIndex)
+SlotBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+SlotBox.Font = Enum.Font.GothamBold
+SlotBox.TextSize = 14
+SlotBox.ClearTextOnFocus = false
+SlotBox.Parent = Card
+
+local SlotCorner = Instance.new("UICorner")
+SlotCorner.CornerRadius = UDim.new(0, 7)
+SlotCorner.Parent = SlotBox
+
+SlotBox.FocusLost:Connect(function()
+    local num = tonumber(SlotBox.Text:match("%d+"))
+    State.SlotIndex = num and math.max(1, math.floor(num)) or 1
+    SlotBox.Text = tostring(State.SlotIndex)
+    saveCheckpoint()
+end)
+
+-- 4. Mục STYLE (Dropdown chọn nhiều con trực tiếp từ game)
+local StyleLabel = Instance.new("TextLabel")
+StyleLabel.Size = UDim2.new(1, -20, 0, 16)
+StyleLabel.Position = UDim2.new(0, 12, 0, 172)
+StyleLabel.BackgroundTransparency = 1
+StyleLabel.Text = "STYLE"
+StyleLabel.TextColor3 = Color3.fromRGB(235, 240, 248)
+StyleLabel.Font = Enum.Font.GothamBold
+StyleLabel.TextSize = 11
+StyleLabel.TextXAlignment = Enum.TextXAlignment.Left
+StyleLabel.Parent = Card
+
+local StyleDropBtn = Instance.new("TextButton")
+StyleDropBtn.Size = UDim2.new(1, -20, 0, 32)
+StyleDropBtn.Position = UDim2.new(0, 10, 0, 190)
+StyleDropBtn.BackgroundColor3 = Color3.fromRGB(43, 47, 62)
+StyleDropBtn.Text = "  " .. getSelectedSummary()
+StyleDropBtn.TextTruncate = Enum.TextTruncate.AtEnd
+StyleDropBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+StyleDropBtn.Font = Enum.Font.GothamBold
+StyleDropBtn.TextSize = 12
+StyleDropBtn.TextXAlignment = Enum.TextXAlignment.Left
+StyleDropBtn.Parent = Card
+
+local DropCorner = Instance.new("UICorner")
+DropCorner.CornerRadius = UDim.new(0, 7)
+DropCorner.Parent = StyleDropBtn
+
+-- Danh sách xổ xuống đè lên phần dưới khi bấm mở STYLE (giống ảnh 2)
+local DropdownList = Instance.new("ScrollingFrame")
+DropdownList.Size = UDim2.new(1, -20, 0, 118)
+DropdownList.Position = UDim2.new(0, 10, 0, 225)
+DropdownList.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+DropdownList.BorderSizePixel = 0
+DropdownList.ScrollBarThickness = 3
+DropdownList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+DropdownList.CanvasSize = UDim2.new(0, 0, 0, 0)
+DropdownList.Visible = false
+DropdownList.ZIndex = 10
+DropdownList.Parent = Card
+
+local ListCorner = Instance.new("UICorner")
+ListCorner.CornerRadius = UDim.new(0, 8)
+ListCorner.Parent = DropdownList
+
+local ListStroke = Instance.new("UIStroke")
+ListStroke.Color = Color3.fromRGB(55, 62, 78)
+ListStroke.Thickness = 1.2
+ListStroke.Parent = DropdownList
+
+local ListLayout = Instance.new("UIListLayout")
+ListLayout.Padding = UDim.new(0, 4)
+ListLayout.Parent = DropdownList
+
+local ListPad = Instance.new("UIPadding")
+ListPad.PaddingTop = UDim.new(0, 4)
+ListPad.PaddingBottom = UDim.new(0, 4)
+ListPad.PaddingLeft = UDim.new(0, 4)
+ListPad.PaddingRight = UDim.new(0, 4)
+ListPad.Parent = DropdownList
+
+-- 5. Dòng trạng thái xanh nhạt + Nút tím STYLE X/Y ở đáy (giống ảnh 1)
+local LiveResultLabel = Instance.new("TextLabel")
+LiveResultLabel.Size = UDim2.new(1, -20, 0, 18)
+LiveResultLabel.Position = UDim2.new(0, 12, 0, 240)
+LiveResultLabel.BackgroundTransparency = 1
+LiveResultLabel.Text = "San sang 0/" .. tostring(State.LuckyTarget)
+LiveResultLabel.TextColor3 = Color3.fromRGB(95, 185, 255)
+LiveResultLabel.Font = Enum.Font.GothamBold
+LiveResultLabel.TextSize = 11
+LiveResultLabel.TextXAlignment = Enum.TextXAlignment.Left
+LiveResultLabel.Parent = Card
+
+local BottomPurpleBar = Instance.new("TextLabel")
+BottomPurpleBar.Size = UDim2.new(1, -20, 0, 34)
+BottomPurpleBar.Position = UDim2.new(0, 10, 1, -44)
+BottomPurpleBar.BackgroundColor3 = Color3.fromRGB(185, 118, 255)
+BottomPurpleBar.Text = "STYLE 0/" .. tostring(State.LuckyTarget)
+BottomPurpleBar.TextColor3 = Color3.fromRGB(255, 255, 255)
+BottomPurpleBar.Font = Enum.Font.GothamBlack
+BottomPurpleBar.TextSize = 13
+BottomPurpleBar.Parent = Card
+
+local PurpleCorner = Instance.new("UICorner")
+PurpleCorner.CornerRadius = UDim.new(0, 8)
+PurpleCorner.Parent = BottomPurpleBar
+
+local availableStyles = scanAvailableGameStyles()
+
+local function rebuildDropdownItems()
+    for _, child in ipairs(DropdownList:GetChildren()) do
+        if child:IsA("TextButton") or child:IsA("TextLabel") then
+            child:Destroy()
+        end
+    end
+
+    availableStyles = scanAvailableGameStyles()
+    if #availableStyles == 0 then
+        local emptyLbl = Instance.new("TextLabel")
+        emptyLbl.Size = UDim2.new(1, 0, 0, 28)
+        emptyLbl.BackgroundTransparency = 1
+        emptyLbl.Text = "Mo muc Styles trong game de tai DS"
+        emptyLbl.TextColor3 = Color3.fromRGB(180, 185, 195)
+        emptyLbl.Font = Enum.Font.Gotham
+        emptyLbl.TextSize = 10
+        emptyLbl.ZIndex = 11
+        emptyLbl.Parent = DropdownList
+        return
+    end
+
+    for _, styleName in ipairs(availableStyles) do
+        local isPicked = State.SelectedStyles[styleName] == true
+        local itemBtn = Instance.new("TextButton")
+        itemBtn.Size = UDim2.new(1, 0, 0, 28)
+        itemBtn.BackgroundColor3 = isPicked and Color3.fromRGB(52, 199, 89) or Color3.fromRGB(43, 47, 62)
+        itemBtn.Text = styleName
+        itemBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        itemBtn.Font = Enum.Font.GothamBold
+        itemBtn.TextSize = 12
+        itemBtn.ZIndex = 11
+        itemBtn.Parent = DropdownList
+
+        local ic = Instance.new("UICorner")
+        ic.CornerRadius = UDim.new(0, 6)
+        ic.Parent = itemBtn
+
+        itemBtn.MouseButton1Click:Connect(function()
+            State.SelectedStyles[styleName] = not (State.SelectedStyles[styleName] == true)
+            itemBtn.BackgroundColor3 = State.SelectedStyles[styleName]
+                and Color3.fromRGB(52, 199, 89)
+                or Color3.fromRGB(43, 47, 62)
+            StyleDropBtn.Text = "  " .. getSelectedSummary()
+            saveCheckpoint()
+        end)
+    end
+end
+
+rebuildDropdownItems()
+
+StyleDropBtn.MouseButton1Click:Connect(function()
+    State.DropdownOpen = not State.DropdownOpen
+    if State.DropdownOpen then
+        rebuildDropdownItems()
+    end
+    DropdownList.Visible = State.DropdownOpen
+end)
+
+MasterBtn.MouseButton1Click:Connect(function()
+    State.Enabled = not State.Enabled
+    MasterBtn.BackgroundColor3 = State.Enabled and Color3.fromRGB(52, 199, 89) or Color3.fromRGB(43, 47, 62)
+    MasterBtn.Text = State.Enabled and "BAT NE" or "AUTO SPIN"
+    if State.Enabled then
+        State.RolledCount = 0
+        State.DropdownOpen = false
+        DropdownList.Visible = false
+        saveCheckpoint()
+    end
+end)
+
+-- =========================================================================
+-- VÒNG LẶP CHÍNH: ROLL TRỪ LUCKY SPIN (-1) -> TRÚNG STYLE DỪNG -> HẾT LƯỢT ROLLBACK + AUTOEXEC + HOP SV
+-- =========================================================================
+task.spawn(function()
+    while task.wait(0.45) do
+        local progressStr = string.format("%d/%d", State.RolledCount, State.LuckyTarget)
+        LiveResultLabel.Text = string.format("%s %s", State.LastRolledStyle, progressStr)
+        BottomPurpleBar.Text = "STYLE " .. progressStr
+
+        if not State.Enabled then
+            continue
+        end
+
+        if not hasSelectedStyle() then
+            State.LastRolledStyle = "Hay chon Style!"
+            continue
+        end
+
+        if #availableStyles == 0 then
+            availableStyles = scanAvailableGameStyles()
+        end
+
+        local curStyle = getCurrentRolledStyle(availableStyles)
+        if curStyle ~= "" and State.SelectedStyles[curStyle] then
+            State.Enabled = false
+            MasterBtn.BackgroundColor3 = Color3.fromRGB(43, 47, 62)
+            MasterBtn.Text = "AUTO SPIN"
+            State.LastRolledStyle = "Trung: " .. curStyle
+            LiveResultLabel.Text = State.LastRolledStyle
+            continue
+        end
+
+        local realLucky = getRealLuckyCount()
+        if State.RolledCount >= State.LuckyTarget or (realLucky ~= nil and realLucky <= 0) then
+            State.LastRolledStyle = "Rollback & Hop SV..."
+            LiveResultLabel.Text = State.LastRolledStyle
+            task.wait(0.5)
+            executeRollbackAutoExecAndHop()
+            break
+        end
+
+        local okRoll = rollOnceInGame(availableStyles)
+        if okRoll then
+            State.RolledCount += 1
+        end
+    end
+end)
