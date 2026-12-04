@@ -1,0 +1,640 @@
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local cam = workspace.CurrentCamera
+
+local function getRF(name)
+	local ok, rf = pcall(function()
+		return RS.Packages._Index["sleitnick_knit@1.7.0"].knit.Services.BallService.RF[name]
+	end)
+	if ok and rf then return rf end
+
+	local ok2, rf2 = pcall(function()
+		local packages = RS:FindFirstChild("Packages")
+		if not packages then return nil end
+		local index = packages:FindFirstChild("_Index")
+		if not index then return nil end
+		for _, folder in index:GetChildren() do
+			if folder.Name:find("knit") then
+				local path = folder:FindFirstChild("knit")
+				if path then
+					local svc = path:FindFirstChild("Services") and path.Services:FindFirstChild("BallService")
+					if svc then
+						local folderRF = svc:FindFirstChild("RF")
+						if folderRF then return folderRF:FindFirstChild(name) end
+					end
+				end
+			end
+		end
+		return nil
+	end)
+	return ok2 and rf2 or nil
+end
+
+local CreateHitbox = getRF("CreateHitbox")
+local Interact = getRF("Interact")
+local Jump = getRF("Jump")
+local UpdateTilt = getRF("UpdateTilt")
+
+print("[INIT] CreateHitbox:", CreateHitbox and "FOUND" or "MISSING")
+print("[INIT] Interact:", Interact and "FOUND" or "MISSING")
+print("[INIT] Jump:", Jump and "FOUND" or "MISSING")
+print("[INIT] UpdateTilt:", UpdateTilt and "FOUND" or "MISSING")
+
+local ICONS = {
+	x = "rbxassetid://110786993356448",
+	minimize = "rbxassetid://121304296213645"
+}
+
+local AVATAR_ID = "rbxthumb://type=Asset&id=122586514570419&w=420&h=420"
+
+local function getAvatarImage()
+	local assetFn = (typeof(getcustomasset) == "function" and getcustomasset)
+		or (typeof(getsynasset) == "function" and getsynasset)
+
+	if assetFn and typeof(isfile) == "function" then
+		for _, fileName in ipairs({"slimeshub_avatar.png", "slimeshub_avatar.jpg", "1000128223.jpg"}) do
+			if isfile(fileName) then
+				local ok, asset = pcall(assetFn, fileName)
+				if ok and asset then
+					return asset
+				end
+			end
+		end
+	end
+	return AVATAR_ID
+end
+
+local sg = Instance.new("ScreenGui")
+sg.Name = "SlimesHub"
+sg.ResetOnSpawn = false
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.Parent = player:WaitForChild("PlayerGui")
+
+local toggleBtn = Instance.new("ImageButton")
+toggleBtn.Name = "ToggleMenu"
+toggleBtn.Size = UDim2.new(0, 44, 0, 44)
+toggleBtn.Position = UDim2.new(0, 12, 0.5, -22)
+toggleBtn.ZIndex = 10
+toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 20, 30)
+toggleBtn.BackgroundTransparency = 0.15
+toggleBtn.Image = getAvatarImage()
+toggleBtn.ScaleType = Enum.ScaleType.Fit
+toggleBtn.Parent = sg
+
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(0, 10)
+toggleCorner.Parent = toggleBtn
+
+local toggleStroke = Instance.new("UIStroke")
+toggleStroke.Color = Color3.fromRGB(160, 185, 230)
+toggleStroke.Transparency = 0.45
+toggleStroke.Thickness = 1.2
+toggleStroke.Parent = toggleBtn
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.new(0, 560, 0, 270)
+main.Position = UDim2.new(0.5, -280, 0.5, -135)
+main.BackgroundColor3 = Color3.fromRGB(14, 20, 28)
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Parent = sg
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 14)
+mainCorner.Parent = main
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(70, 100, 150)
+mainStroke.Transparency = 0.45
+mainStroke.Thickness = 1.3
+mainStroke.Parent = main
+
+-- LEFT SIDEBAR
+local sidebar = Instance.new("Frame")
+sidebar.Name = "Sidebar"
+sidebar.Size = UDim2.new(0, 172, 1, 0)
+sidebar.BackgroundColor3 = Color3.fromRGB(28, 108, 224)
+sidebar.BorderSizePixel = 0
+sidebar.Parent = main
+
+local sideGrad = Instance.new("UIGradient")
+sideGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(34, 122, 240)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 68, 165))
+})
+sideGrad.Rotation = 90
+sideGrad.Parent = sidebar
+
+local sideAvatar = Instance.new("ImageLabel")
+sideAvatar.Size = UDim2.new(0, 58, 0, 58)
+sideAvatar.Position = UDim2.new(0.5, -29, 0, 18)
+sideAvatar.BackgroundColor3 = Color3.fromRGB(20, 50, 110)
+sideAvatar.Image = getAvatarImage()
+sideAvatar.ScaleType = Enum.ScaleType.Fit
+sideAvatar.Parent = sidebar
+
+local sideAvatarCorner = Instance.new("UICorner")
+sideAvatarCorner.CornerRadius = UDim.new(0, 12)
+sideAvatarCorner.Parent = sideAvatar
+
+local sideAvatarStroke = Instance.new("UIStroke")
+sideAvatarStroke.Color = Color3.fromRGB(140, 195, 255)
+sideAvatarStroke.Transparency = 0.3
+sideAvatarStroke.Thickness = 1.5
+sideAvatarStroke.Parent = sideAvatar
+
+local hubTitle = Instance.new("TextLabel")
+hubTitle.Size = UDim2.new(1, -16, 0, 22)
+hubTitle.Position = UDim2.new(0, 8, 0, 82)
+hubTitle.BackgroundTransparency = 1
+hubTitle.Text = "SlimesHub"
+hubTitle.Font = Enum.Font.GothamBold
+hubTitle.TextSize = 15
+hubTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+hubTitle.Parent = sidebar
+
+local statusSmall = Instance.new("TextLabel")
+statusSmall.Size = UDim2.new(1, -16, 0, 16)
+statusSmall.Position = UDim2.new(0, 8, 0, 114)
+statusSmall.BackgroundTransparency = 1
+statusSmall.Text = "Đang tắt"
+statusSmall.Font = Enum.Font.Gotham
+statusSmall.TextSize = 11
+statusSmall.TextColor3 = Color3.fromRGB(210, 230, 255)
+statusSmall.Parent = sidebar
+
+local statusBig = Instance.new("TextLabel")
+statusBig.Size = UDim2.new(1, -16, 0, 38)
+statusBig.Position = UDim2.new(0, 8, 0, 128)
+statusBig.BackgroundTransparency = 1
+statusBig.Text = "Tắt"
+statusBig.Font = Enum.Font.GothamBlack
+statusBig.TextSize = 34
+statusBig.TextColor3 = Color3.fromRGB(255, 255, 255)
+statusBig.Parent = sidebar
+
+local statusHint = Instance.new("TextLabel")
+statusHint.Size = UDim2.new(1, -16, 0, 16)
+statusHint.Position = UDim2.new(0, 8, 0, 168)
+statusHint.BackgroundTransparency = 1
+statusHint.Text = "Bật Tự Động Level để bắt đầu"
+statusHint.Font = Enum.Font.Gotham
+statusHint.TextSize = 10
+statusHint.TextColor3 = Color3.fromRGB(200, 222, 255)
+statusHint.Parent = sidebar
+
+-- Bottom Player Profile Card
+local profileCard = Instance.new("Frame")
+profileCard.Size = UDim2.new(1, -18, 0, 50)
+profileCard.Position = UDim2.new(0, 9, 1, -60)
+profileCard.BackgroundColor3 = Color3.fromRGB(10, 34, 82)
+profileCard.BackgroundTransparency = 0.25
+profileCard.BorderSizePixel = 0
+profileCard.Parent = sidebar
+
+local profileCorner = Instance.new("UICorner")
+profileCorner.CornerRadius = UDim.new(0, 10)
+profileCorner.Parent = profileCard
+
+local pAvatar = Instance.new("ImageLabel")
+pAvatar.Size = UDim2.new(0, 34, 0, 34)
+pAvatar.Position = UDim2.new(0, 8, 0.5, -17)
+pAvatar.BackgroundColor3 = Color3.fromRGB(22, 30, 48)
+pAvatar.Image = ""
+pAvatar.ScaleType = Enum.ScaleType.Fit
+pAvatar.Parent = profileCard
+
+local pAvatarCorner = Instance.new("UICorner")
+pAvatarCorner.CornerRadius = UDim.new(1, 0)
+pAvatarCorner.Parent = pAvatar
+
+local onlineDot = Instance.new("Frame")
+onlineDot.Size = UDim2.new(0, 9, 0, 9)
+onlineDot.Position = UDim2.new(1, -8, 1, -8)
+onlineDot.BackgroundColor3 = Color3.fromRGB(46, 213, 115)
+onlineDot.BorderSizePixel = 0
+onlineDot.Parent = pAvatar
+
+local dotCorner = Instance.new("UICorner")
+dotCorner.CornerRadius = UDim.new(1, 0)
+dotCorner.Parent = onlineDot
+
+local dotStroke = Instance.new("UIStroke")
+dotStroke.Color = Color3.fromRGB(10, 34, 82)
+dotStroke.Thickness = 1.5
+dotStroke.Parent = onlineDot
+
+local pName = Instance.new("TextLabel")
+pName.Size = UDim2.new(1, -54, 0, 16)
+pName.Position = UDim2.new(0, 48, 0, 9)
+pName.BackgroundTransparency = 1
+pName.Text = player.Name
+pName.Font = Enum.Font.GothamBold
+pName.TextSize = 12
+pName.TextColor3 = Color3.fromRGB(255, 255, 255)
+pName.TextXAlignment = Enum.TextXAlignment.Left
+pName.TextTruncate = Enum.TextTruncate.AtEnd
+pName.Parent = profileCard
+
+local pId = Instance.new("TextLabel")
+pId.Size = UDim2.new(1, -54, 0, 14)
+pId.Position = UDim2.new(0, 48, 0, 26)
+pId.BackgroundTransparency = 1
+pId.Text = "ID " .. tostring(player.UserId)
+pId.Font = Enum.Font.Gotham
+pId.TextSize = 10
+pId.TextColor3 = Color3.fromRGB(185, 210, 245)
+pId.TextXAlignment = Enum.TextXAlignment.Left
+pId.TextTruncate = Enum.TextTruncate.AtEnd
+pId.Parent = profileCard
+
+task.spawn(function()
+	local ok, thumb = pcall(function()
+		return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+	end)
+	if ok and thumb then
+		pAvatar.Image = thumb
+	end
+end)
+
+-- RIGHT PANEL
+local rightPanel = Instance.new("Frame")
+rightPanel.Name = "RightPanel"
+rightPanel.Size = UDim2.new(1, -172, 1, 0)
+rightPanel.Position = UDim2.new(0, 172, 0, 0)
+rightPanel.BackgroundColor3 = Color3.fromRGB(14, 20, 28)
+rightPanel.BorderSizePixel = 0
+rightPanel.Parent = main
+
+local rightHeader = Instance.new("Frame")
+rightHeader.Name = "RightHeader"
+rightHeader.Size = UDim2.new(1, 0, 0, 42)
+rightHeader.BackgroundTransparency = 1
+rightHeader.Parent = rightPanel
+
+local setupTitle = Instance.new("TextLabel")
+setupTitle.Size = UDim2.new(1, -50, 1, 0)
+setupTitle.Position = UDim2.new(0, 16, 0, 0)
+setupTitle.BackgroundTransparency = 1
+setupTitle.Text = "SlimesHub Setup"
+setupTitle.Font = Enum.Font.GothamBold
+setupTitle.TextSize = 15
+setupTitle.TextColor3 = Color3.fromRGB(240, 245, 255)
+setupTitle.TextXAlignment = Enum.TextXAlignment.Left
+setupTitle.Parent = rightHeader
+
+local minimizeBtn = Instance.new("ImageButton")
+minimizeBtn.Name = "Minimize"
+minimizeBtn.Size = UDim2.new(0, 24, 0, 24)
+minimizeBtn.Position = UDim2.new(1, -34, 0.5, -12)
+minimizeBtn.BackgroundColor3 = Color3.fromRGB(28, 36, 48)
+minimizeBtn.Image = ICONS.x
+minimizeBtn.ImageColor3 = Color3.fromRGB(220, 230, 245)
+minimizeBtn.ScaleType = Enum.ScaleType.Fit
+minimizeBtn.Parent = rightHeader
+
+local minCorner = Instance.new("UICorner")
+minCorner.CornerRadius = UDim.new(0, 6)
+minCorner.Parent = minimizeBtn
+
+local content = Instance.new("Frame")
+content.Name = "Content"
+content.Size = UDim2.new(1, -24, 1, -50)
+content.Position = UDim2.new(0, 12, 0, 44)
+content.BackgroundTransparency = 1
+content.Parent = rightPanel
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Padding = UDim.new(0, 8)
+listLayout.Parent = content
+
+local toggleStates = {}
+
+local function updateSidebarStatus()
+	local anyOn = false
+	for _, fn in ipairs(toggleStates) do
+		if fn() then
+			anyOn = true
+			break
+		end
+	end
+	if anyOn then
+		statusSmall.Text = "Đang chạy"
+		statusBig.Text = "Bật"
+		statusBig.TextColor3 = Color3.fromRGB(115, 255, 175)
+		statusHint.Text = "Đang tự động cày"
+	else
+		statusSmall.Text = "Đang tắt"
+		statusBig.Text = "Tắt"
+		statusBig.TextColor3 = Color3.fromRGB(255, 255, 255)
+		statusHint.Text = "Bật Tự Động Level để bắt đầu"
+	end
+end
+
+local function createToggle(name, desc, order, onChanged)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -4, 0, 44)
+	row.BackgroundTransparency = 1
+	row.LayoutOrder = order
+	row.Parent = content
+
+	local hasDesc = desc and desc ~= ""
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, -60, 0, 18)
+	label.Position = hasDesc and UDim2.new(0, 4, 0, 3) or UDim2.new(0, 4, 0.5, -9)
+	label.BackgroundTransparency = 1
+	label.Text = name
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 14
+	label.TextColor3 = Color3.fromRGB(245, 248, 255)
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = row
+
+	if hasDesc then
+		local sub = Instance.new("TextLabel")
+		sub.Size = UDim2.new(1, -60, 0, 14)
+		sub.Position = UDim2.new(0, 4, 0, 23)
+		sub.BackgroundTransparency = 1
+		sub.Text = desc
+		sub.Font = Enum.Font.Gotham
+		sub.TextSize = 11
+		sub.TextColor3 = Color3.fromRGB(130, 145, 165)
+		sub.TextXAlignment = Enum.TextXAlignment.Left
+		sub.Parent = row
+	end
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(0, 42, 0, 22)
+	track.Position = UDim2.new(1, -44, 0.5, -11)
+	track.BackgroundColor3 = Color3.fromRGB(40, 48, 62)
+	track.BorderSizePixel = 0
+	track.Parent = row
+
+	local trackCorner = Instance.new("UICorner")
+	trackCorner.CornerRadius = UDim.new(1, 0)
+	trackCorner.Parent = track
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 18, 0, 18)
+	knob.Position = UDim2.new(0, 2, 0.5, -9)
+	knob.BackgroundColor3 = Color3.fromRGB(245, 245, 250)
+	knob.BorderSizePixel = 0
+	knob.Parent = track
+
+	local knobCorner = Instance.new("UICorner")
+	knobCorner.CornerRadius = UDim.new(1, 0)
+	knobCorner.Parent = knob
+
+	local state = false
+
+	local function setState(on)
+		state = on
+		local goalPos = on and UDim2.new(1, -20, 0.5, -9) or UDim2.new(0, 2, 0.5, -9)
+		local goalColor = on and Color3.fromRGB(36, 130, 245) or Color3.fromRGB(40, 48, 62)
+		TweenService:Create(knob, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = goalPos}):Play()
+		TweenService:Create(track, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = goalColor}):Play()
+		updateSidebarStatus()
+		if onChanged then
+			onChanged(on)
+		end
+	end
+
+	track.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			setState(not state)
+		end
+	end)
+
+	local getter = function()
+		return state
+	end
+	table.insert(toggleStates, getter)
+	return getter
+end
+
+-- Fix Lag manager (reversible)
+local savedGlobalShadows = Lighting.GlobalShadows
+local savedFogEnd = Lighting.FogEnd
+local savedQuality = nil
+local savedShadows = {}
+local savedEffects = {}
+
+local function applyFixLagToObject(v, enable)
+	if v:IsA("BasePart") then
+		if enable then
+			if savedShadows[v] == nil then
+				savedShadows[v] = v.CastShadow
+			end
+			v.CastShadow = false
+		elseif savedShadows[v] ~= nil then
+			v.CastShadow = savedShadows[v]
+		end
+	elseif v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Beam") or v:IsA("Smoke") or v:IsA("Fire") or v:IsA("Sparkles") then
+		if enable then
+			if savedEffects[v] == nil then
+				savedEffects[v] = v.Enabled
+			end
+			v.Enabled = false
+		elseif savedEffects[v] ~= nil then
+			v.Enabled = savedEffects[v]
+		end
+	end
+end
+
+local fixLagEnabled = false
+
+local function toggleFixLag(enable)
+	fixLagEnabled = enable
+	pcall(function()
+		if enable then
+			savedGlobalShadows = Lighting.GlobalShadows
+			savedFogEnd = Lighting.FogEnd
+			Lighting.GlobalShadows = false
+			Lighting.FogEnd = 9e9
+			if settings and settings().Rendering then
+				savedQuality = settings().Rendering.QualityLevel
+				settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+			end
+		else
+			Lighting.GlobalShadows = savedGlobalShadows
+			Lighting.FogEnd = savedFogEnd
+			if savedQuality and settings and settings().Rendering then
+				settings().Rendering.QualityLevel = savedQuality
+			end
+		end
+	end)
+
+	task.spawn(function()
+		local list = workspace:GetDescendants()
+		for i, v in ipairs(list) do
+			if fixLagEnabled ~= enable then break end
+			pcall(applyFixLagToObject, v, enable)
+			if i % 500 == 0 then
+				task.wait()
+			end
+		end
+	end)
+end
+
+local farmOn = createToggle("Tự Động Level", "", 1, function(on)
+	if on and UpdateTilt then
+		task.spawn(function()
+			pcall(function()
+				UpdateTilt:InvokeServer(Vector3.new(0, 1, 0))
+			end)
+		end)
+	end
+end)
+
+local fixLagOn = createToggle("Fix Lag", "", 2, toggleFixLag)
+
+local intervalRow = Instance.new("Frame")
+intervalRow.Size = UDim2.new(1, -4, 0, 44)
+intervalRow.BackgroundTransparency = 1
+intervalRow.LayoutOrder = 3
+intervalRow.Parent = content
+
+local intervalTitle = Instance.new("TextLabel")
+intervalTitle.Size = UDim2.new(1, -80, 0, 18)
+intervalTitle.Position = UDim2.new(0, 4, 0, 3)
+intervalTitle.BackgroundTransparency = 1
+intervalTitle.Text = "Interval"
+intervalTitle.Font = Enum.Font.GothamBold
+intervalTitle.TextSize = 14
+intervalTitle.TextColor3 = Color3.fromRGB(245, 248, 255)
+intervalTitle.TextXAlignment = Enum.TextXAlignment.Left
+intervalTitle.Parent = intervalRow
+
+local intervalSub = Instance.new("TextLabel")
+intervalSub.Size = UDim2.new(1, -80, 0, 14)
+intervalSub.Position = UDim2.new(0, 4, 0, 23)
+intervalSub.BackgroundTransparency = 1
+intervalSub.Text = "0 = max speed (per frame)"
+intervalSub.Font = Enum.Font.Gotham
+intervalSub.TextSize = 11
+intervalSub.TextColor3 = Color3.fromRGB(130, 145, 165)
+intervalSub.TextXAlignment = Enum.TextXAlignment.Left
+intervalSub.Parent = intervalRow
+
+local tb = Instance.new("TextBox")
+tb.Size = UDim2.new(0, 64, 0, 28)
+tb.Position = UDim2.new(1, -66, 0.5, -14)
+tb.BackgroundColor3 = Color3.fromRGB(22, 30, 42)
+tb.Text = "0"
+tb.PlaceholderText = "0"
+tb.PlaceholderColor3 = Color3.fromRGB(130, 145, 165)
+tb.TextColor3 = Color3.fromRGB(255, 255, 255)
+tb.Font = Enum.Font.GothamBold
+tb.TextSize = 13
+tb.ClearTextOnFocus = false
+tb.TextXAlignment = Enum.TextXAlignment.Center
+tb.Parent = intervalRow
+
+local tbCorner = Instance.new("UICorner")
+tbCorner.CornerRadius = UDim.new(0, 7)
+tbCorner.Parent = tb
+
+local tbStroke = Instance.new("UIStroke")
+tbStroke.Color = Color3.fromRGB(50, 68, 95)
+tbStroke.Thickness = 1
+tbStroke.Parent = tb
+
+local cachedInterval = 0
+tb:GetPropertyChangedSignal("Text"):Connect(function()
+	local n = tonumber(tb.Text)
+	if n and n >= 0 then
+		cachedInterval = n
+	end
+end)
+
+local minimized = false
+local openSize = UDim2.new(0, 560, 0, 270)
+local closedSize = UDim2.new(0, 560, 0, 42)
+
+minimizeBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	if minimized then
+		content.Visible = false
+		TweenService:Create(main, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = closedSize}):Play()
+		minimizeBtn.Image = ICONS.minimize
+	else
+		content.Visible = true
+		TweenService:Create(main, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = openSize}):Play()
+		minimizeBtn.Image = ICONS.x
+	end
+end)
+
+local dragging = false
+local dragStart, startPos
+
+local function startDrag(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = main.Position
+	end
+end
+
+local function endDrag(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end
+
+rightHeader.InputBegan:Connect(startDrag)
+rightHeader.InputEnded:Connect(endDrag)
+sidebar.InputBegan:Connect(startDrag)
+sidebar.InputEnded:Connect(endDrag)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+	end
+end)
+
+local tDragging = false
+local tDragStart, tStartPos, tMoved
+
+toggleBtn.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		tDragging = true
+		tMoved = false
+		tDragStart = input.Position
+		tStartPos = toggleBtn.Position
+	end
+end)
+
+toggleBtn.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		tDragging = false
+		if not tMoved then
+			main.Visible = not main.Visible
+		end
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if tDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - tDragStart
+		if delta.Magnitude > 6 then
+			tMoved = true
+		end
+		toggleBtn.Position = UDim2.new(tStartPos.X.Scale, tStartPos.X.Offset + delta.X, tStartPos.Y.Scale, tStartPos.Y.Offset + delta.Y)
+	end
+end)
+
+-- Cached HRP (zero FindFirstChild per frame)
+local cachedHRP = nil
+local function bindChar(char)
+	cachedHRP = char and char:WaitForChild("HumanoidRootPart", 5) or nil
+end
+if player.Character 
