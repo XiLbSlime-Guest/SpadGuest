@@ -1,0 +1,679 @@
+-- SlimesHub | Volleyball Legends (AutoSpin + Full Styles + Lucky Spin + Auto Rollback + Auto Server Hop)
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local PlaceId = game.PlaceId
+local JobId = game.JobId
+
+-- Danh sách Style đầy đủ
+local StyleList = {
+    -- Evo / Ultra
+    "ENCHO",
+    "Akari",
+    "Hakka",
+    -- Secret
+    "Sanju",
+    "Kazana",
+    "Jinko",
+    "Kijo",
+    "Timeskip Hinto",
+    "Hidari",
+    "Timeskip Kyamo",
+    "Feiko",
+    "Yogan",
+    "Timeskip Okazu",
+    "Mamori",
+    "Ronin",
+    "Taichou",
+    "The Twins",
+    -- Godly / Legendary / Rare / Common
+    "Riku",
+    "Mikage",
+    "Shiro",
+    "Kumo",
+    "Kisuki",
+    "Bakuri",
+    "Kyamo",
+    "Ibara",
+    "Roketto",
+    "Hirakumi",
+    "Okazu",
+    "Yokai",
+    "Sazuroku",
+    "Kyoshin",
+    "Yomosuke",
+    "Ninyoku",
+    "Uchikai",
+    "Kozei",
+    "Azmei",
+    "Tsuchiro",
+    "Oyatsu",
+    "Imaezi",
+    "Hinto",
+    "Sagumi",
+    "Kishoti",
+    "Hakochi",
+    "Tonkura",
+    "Yachikusai",
+}
+
+local LuckySpinConfig = {
+    SpinType = "Lucky",
+    UseLuckyFlag = true,
+    FallbackArgs = { "Lucky", true },
+}
+
+local State = {
+    SelectedStyle = StyleList[1],
+    StyleIndex = 1,
+    AutoSpin = false,
+    UseLuckySpin = true,
+    AutoRollback = true,
+    HopWhenNoLucky = true,
+    StatusText = "Sẵn sàng",
+}
+
+local Checkpoint = {
+    SelectedStyle = State.SelectedStyle,
+    StyleIndex = State.StyleIndex,
+    UseLuckySpin = State.UseLuckySpin,
+    HopWhenNoLucky = State.HopWhenNoLucky,
+}
+
+local function saveCheckpoint()
+    Checkpoint = {
+        SelectedStyle = State.SelectedStyle,
+        StyleIndex = State.StyleIndex,
+        UseLuckySpin = State.UseLuckySpin,
+        HopWhenNoLucky = State.HopWhenNoLucky,
+    }
+end
+
+local function rollbackState()
+    State.SelectedStyle = Checkpoint.SelectedStyle
+    State.StyleIndex = Checkpoint.StyleIndex
+    State.UseLuckySpin = Checkpoint.UseLuckySpin
+    State.HopWhenNoLucky = Checkpoint.HopWhenNoLucky
+    State.AutoSpin = false
+    State.StatusText = "Đã Auto Rollback trạng thái!"
+end
+
+local function findSpinRemote()
+    local bestLucky = nil
+    local bestSpin = nil
+
+    for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+            local n = obj.Name:lower()
+            if n:find("lucky") and (n:find("spin") or n:find("roll") or n:find("style")) then
+                bestLucky = obj
+            elseif (n:find("spin") or n:find("roll") or n:find("style")) and not bestSpin then
+                bestSpin = obj
+            end
+        end
+    end
+
+    if State.UseLuckySpin and bestLucky then
+        return bestLucky
+    end
+    return bestLucky or bestSpin
+end
+
+local function getLuckySpins()
+    for _, attrName in ipairs({
+        "LuckySpins",
+        "LuckySpin",
+        "Lucky_Spins",
+        "LuckyStyleSpins",
+        "Lucky Style Spins",
+    }) do
+        local v = LocalPlayer:GetAttribute(attrName)
+        if typeof(v) == "number" then
+            return v
+        end
+    end
+
+    local containers = {
+        LocalPlayer:FindFirstChild("leaderstats"),
+        LocalPlayer:FindFirstChild("Data"),
+        LocalPlayer:FindFirstChild("Stats"),
+        LocalPlayer:FindFirstChild("PlayerGui"),
+    }
+
+    for _, box in ipairs(containers) do
+        if box then
+            for _, child in ipairs(box:GetDescendants()) do
+                local lower = child.Name:lower()
+                if lower:find("lucky") and lower:find("spin") then
+                    if child:IsA("IntValue") or child:IsA("NumberValue") then
+                        return child.Value
+                    elseif child:IsA("TextLabel") or child:IsA("TextButton") then
+                        local num = tonumber(child.Text:match("%d+"))
+                        if num then
+                            return num
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function getCurrentStyle()
+    for _, attrName in ipairs({ "Style", "EquippedStyle", "CurrentStyle", "ActiveStyle" }) do
+        local v = LocalPlayer:GetAttribute(attrName)
+        if typeof(v) == "string" and v ~= "" then
+            return v
+        end
+    end
+
+    local containers = {
+        LocalPlayer:FindFirstChild("Data"),
+        LocalPlayer:FindFirstChild("leaderstats"),
+        LocalPlayer:FindFirstChild("Stats"),
+    }
+
+    for _, box in ipairs(containers) do
+        if box then
+            local styleObj = box:FindFirstChild("Style")
+                or box:FindFirstChild("EquippedStyle")
+                or box:FindFirstChild("CurrentStyle")
+            if styleObj and styleObj:IsA("StringValue") and styleObj.Value ~= "" then
+                return styleObj.Value
+            end
+        end
+    end
+    return ""
+end
+
+local function triggerSpin(remote)
+    if not remote then
+        return false
+    end
+
+    local ok = pcall(function()
+        if State.UseLuckySpin then
+            if remote.Name:lower():find("lucky") then
+                if remote:IsA("RemoteFunction") then
+                    remote:InvokeServer()
+                else
+                    remote:FireServer()
+                end
+            else
+                if remote:IsA("RemoteFunction") then
+                    remote:InvokeServer(LuckySpinConfig.SpinType, LuckySpinConfig.UseLuckyFlag)
+                else
+                    remote:FireServer(LuckySpinConfig.SpinType, LuckySpinConfig.UseLuckyFlag)
+                end
+            end
+        else
+            if remote:IsA("RemoteFunction") then
+                remote:InvokeServer("Normal", false)
+            else
+                remote:FireServer("Normal", false)
+            end
+        end
+    end)
+    return ok
+end
+
+local function serverHop()
+    local req = (syn and syn.request) or (http and http.request) or http_request or request
+    if req then
+        local url = ("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100"):format(PlaceId)
+        local ok, res = pcall(function()
+            return req({ Url = url, Method = "GET" })
+        end)
+        if ok and res and res.Body then
+            local okDecode, data = pcall(function()
+                return HttpService:JSONDecode(res.Body)
+            end)
+            if okDecode and data and data.data then
+                for _, srv in ipairs(data.data) do
+                    if srv.id ~= JobId and srv.playing < srv.maxPlayers then
+                        TeleportService:TeleportToPlaceInstance(PlaceId, srv.id, LocalPlayer)
+                        return
+                    end
+                end
+            end
+        end
+    end
+    TeleportService:Teleport(PlaceId, LocalPlayer)
+end
+
+if CoreGui:FindFirstChild("SlimesHub_VL_UI") then
+    CoreGui.SlimesHub_VL_UI:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SlimesHub_VL_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = CoreGui
+
+local MiniButton = Instance.new("ImageButton")
+MiniButton.Size = UDim2.new(0, 44, 0, 44)
+MiniButton.Position = UDim2.new(0.03, 0, 0.18, 0)
+MiniButton.BackgroundColor3 = Color3.fromRGB(14, 24, 42)
+MiniButton.Image = "rbxassetid://122586514570419"
+MiniButton.Active = true
+MiniButton.Draggable = true
+MiniButton.Parent = ScreenGui
+
+local MiniCorner = Instance.new("UICorner")
+MiniCorner.CornerRadius = UDim.new(1, 0)
+MiniCorner.Parent = MiniButton
+
+local MiniStroke = Instance.new("UIStroke")
+MiniStroke.Color = Color3.fromRGB(0, 162, 255)
+MiniStroke.Thickness = 1.8
+MiniStroke.Parent = MiniButton
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 520, 0, 310)
+MainFrame.Position = UDim2.new(0.5, -260, 0.5, -155)
+MainFrame.BackgroundColor3 = Color3.fromRGB(10, 16, 28)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 10)
+MainCorner.Parent = MainFrame
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color = Color3.fromRGB(0, 153, 255)
+MainStroke.Thickness = 2
+MainStroke.Parent = MainFrame
+
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 52)
+TopBar.BackgroundColor3 = Color3.fromRGB(12, 21, 38)
+TopBar.BorderSizePixel = 0
+TopBar.Parent = MainFrame
+
+local TopCorner = Instance.new("UICorner")
+TopCorner.CornerRadius = UDim.new(0, 10)
+TopCorner.Parent = TopBar
+
+local LogoCircle = Instance.new("ImageLabel")
+LogoCircle.Size = UDim2.new(0, 34, 0, 34)
+LogoCircle.Position = UDim2.new(0, 12, 0.5, -17)
+LogoCircle.BackgroundColor3 = Color3.fromRGB(20, 45, 85)
+LogoCircle.Image = "rbxassetid://122586514570419"
+LogoCircle.Parent = TopBar
+
+local LogoCorner = Instance.new("UICorner")
+LogoCorner.CornerRadius = UDim.new(1, 0)
+LogoCorner.Parent = LogoCircle
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(0, 260, 0, 20)
+TitleLabel.Position = UDim2.new(0, 54, 0, 8)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "Volleyball Legends"
+TitleLabel.TextColor3 = Color3.fromRGB(240, 248, 255)
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextSize = 15
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = TopBar
+
+local SubTitleLabel = Instance.new("TextLabel")
+SubTitleLabel.Size = UDim2.new(0, 260, 0, 16)
+SubTitleLabel.Position = UDim2.new(0, 54, 0, 27)
+SubTitleLabel.BackgroundTransparency = 1
+SubTitleLabel.Text = "SlimesHub • AutoSpin & Server Script"
+SubTitleLabel.TextColor3 = Color3.fromRGB(115, 165, 225)
+SubTitleLabel.Font = Enum.Font.Gotham
+SubTitleLabel.TextSize = 11
+SubTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+SubTitleLabel.Parent = TopBar
+
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0, 26, 0, 26)
+MinBtn.Position = UDim2.new(1, -64, 0.5, -13)
+MinBtn.BackgroundTransparency = 1
+MinBtn.Text = "—"
+MinBtn.TextColor3 = Color3.fromRGB(185, 210, 240)
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.TextSize = 14
+MinBtn.Parent = TopBar
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 26, 0, 26)
+CloseBtn.Position = UDim2.new(1, -34, 0.5, -13)
+CloseBtn.BackgroundTransparency = 1
+CloseBtn.Text = "✕"
+CloseBtn.TextColor3 = Color3.fromRGB(185, 210, 240)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 14
+CloseBtn.Parent = TopBar
+
+MinBtn.MouseButton1Click:Connect(function()
+    MainFrame.Visible = false
+end)
+CloseBtn.MouseButton1Click:Connect(function()
+    ScreenGui:Destroy()
+end)
+MiniButton.MouseButton1Click:Connect(function()
+    MainFrame.Visible = not MainFrame.Visible
+end)
+
+local Sidebar = Instance.new("Frame")
+Sidebar.Size = UDim2.new(0, 145, 1, -52)
+Sidebar.Position = UDim2.new(0, 0, 0, 52)
+Sidebar.BackgroundColor3 = Color3.fromRGB(12, 19, 34)
+Sidebar.BorderSizePixel = 0
+Sidebar.Parent = MainFrame
+
+local SideList = Instance.new("UIListLayout")
+SideList.Padding = UDim.new(0, 4)
+SideList.Parent = Sidebar
+
+local SidePad = Instance.new("UIPadding")
+SidePad.PaddingTop = UDim.new(0, 8)
+SidePad.PaddingLeft = UDim.new(0, 8)
+SidePad.PaddingRight = UDim.new(0, 8)
+SidePad.Parent = Sidebar
+
+local ContentArea = Instance.new("Frame")
+ContentArea.Size = UDim2.new(1, -157, 1, -64)
+ContentArea.Position = UDim2.new(0, 151, 0, 58)
+ContentArea.BackgroundColor3 = Color3.fromRGB(13, 22, 40)
+ContentArea.BorderSizePixel = 0
+ContentArea.Parent = MainFrame
+
+local ContentCorner = Instance.new("UICorner")
+ContentCorner.CornerRadius = UDim.new(0, 8)
+ContentCorner.Parent = ContentArea
+
+local ContentStroke = Instance.new("UIStroke")
+ContentStroke.Color = Color3.fromRGB(28, 65, 115)
+ContentStroke.Thickness = 1
+ContentStroke.Parent = ContentArea
+
+local SectionHeader = Instance.new("TextLabel")
+SectionHeader.Size = UDim2.new(1, -16, 0, 24)
+SectionHeader.Position = UDim2.new(0, 12, 0, 8)
+SectionHeader.BackgroundTransparency = 1
+SectionHeader.Text = "⚙  Main Functions"
+SectionHeader.TextColor3 = Color3.fromRGB(64, 178, 255)
+SectionHeader.Font = Enum.Font.GothamBold
+SectionHeader.TextSize = 13
+SectionHeader.TextXAlignment = Enum.TextXAlignment.Left
+SectionHeader.Parent = ContentArea
+
+local pages = {}
+local tabButtons = {}
+
+local function createPage(name)
+    local page = Instance.new("ScrollingFrame")
+    page.Name = name .. "Page"
+    page.Size = UDim2.new(1, -16, 1, -38)
+    page.Position = UDim2.new(0, 8, 0, 34)
+    page.BackgroundTransparency = 1
+    page.ScrollBarThickness = 3
+    page.CanvasSize = UDim2.new(0, 0, 0, 260)
+    page.Visible = false
+    page.Parent = ContentArea
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 8)
+    layout.Parent = page
+
+    pages[name] = page
+    return page
+end
+
+local function createTab(name, icon, order)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 34)
+    btn.BackgroundColor3 = order == 1 and Color3.fromRGB(0, 122, 255) or Color3.fromRGB(16, 26, 46)
+    btn.BorderSizePixel = 0
+    btn.Text = "  " .. icon .. "   " .. name
+    btn.TextColor3 = Color3.fromRGB(235, 245, 255)
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 12
+    btn.TextXAlignment = Enum.TextXAlignment.Left
+    btn.LayoutOrder = order
+    btn.Parent = Sidebar
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 6)
+    c.Parent = btn
+
+    tabButtons[name] = btn
+    btn.MouseButton1Click:Connect(function()
+        for pName, pFrame in pairs(pages) do
+            pFrame.Visible = (pName == name)
+        end
+        for tName, tBtn in pairs(tabButtons) do
+            tBtn.BackgroundColor3 = (tName == name) and Color3.fromRGB(0, 122, 255) or Color3.fromRGB(16, 26, 46)
+        end
+        SectionHeader.Text = "⚙  " .. name .. " Functions"
+    end)
+end
+
+local mainPage = createPage("Main")
+mainPage.Visible = true
+local autoSpinPage = createPage("AutoSpin")
+local serverPage = createPage("Server")
+local settingsPage = createPage("Settings")
+
+createTab("Main", "🏠", 1)
+createTab("AutoSpin", "🎰", 2)
+createTab("Server", "🌐", 3)
+createTab("Settings", "⚙", 4)
+
+local styleButtons = {}
+
+local function syncStyleLabels()
+    for _, btn in ipairs(styleButtons) do
+        btn.Text = State.SelectedStyle .. " ▾"
+    end
+end
+
+local function addToggle(parent, labelText, initialState, onChanged)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, -6, 0, 38)
+    row.BackgroundColor3 = Color3.fromRGB(17, 29, 52)
+    row.BorderSizePixel = 0
+    row.Parent = parent
+
+    local rCorner = Instance.new("UICorner")
+    rCorner.CornerRadius = UDim.new(0, 8)
+    rCorner.Parent = row
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -70, 1, 0)
+    lbl.Position = UDim2.new(0, 12, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = labelText
+    lbl.TextColor3 = Color3.fromRGB(235, 242, 255)
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local pill = Instance.new("TextButton")
+    pill.Size = UDim2.new(0, 44, 0, 22)
+    pill.Position = UDim2.new(1, -54, 0.5, -11)
+    pill.Text = ""
+    pill.AutoButtonColor = false
+    pill.BackgroundColor3 = initialState and Color3.fromRGB(0, 132, 255) or Color3.fromRGB(52, 66, 92)
+    pill.Parent = row
+
+    local pCorner = Instance.new("UICorner")
+    pCorner.CornerRadius = UDim.new(1, 0)
+    pCorner.Parent = pill
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 18, 0, 18)
+    knob.Position = initialState and UDim2.new(1, -20, 0.5, -9) or UDim2.new(0, 2, 0.5, -9)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.Parent = pill
+
+    local kCorner = Instance.new("UICorner")
+    kCorner.CornerRadius = UDim.new(1, 0)
+    kCorner.Parent = knob
+
+    local active = initialState
+    pill.MouseButton1Click:Connect(function()
+        active = not active
+        pill.BackgroundColor3 = active and Color3.fromRGB(0, 132, 255) or Color3.fromRGB(52, 66, 92)
+        knob.Position = active and UDim2.new(1, -20, 0.5, -9) or UDim2.new(0, 2, 0.5, -9)
+        onChanged(active)
+    end)
+end
+
+local function addStyleSelector(parent)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, -6, 0, 38)
+    row.BackgroundColor3 = Color3.fromRGB(17, 29, 52)
+    row.BorderSizePixel = 0
+    row.Parent = parent
+
+    local rCorner = Instance.new("UICorner")
+    rCorner.CornerRadius = UDim.new(0, 8)
+    rCorner.Parent = row
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0.45, -10, 1, 0)
+    lbl.Position = UDim2.new(0, 12, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = "Chọn Style"
+    lbl.TextColor3 = Color3.fromRGB(235, 242, 255)
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local selectBtn = Instance.new("TextButton")
+    selectBtn.Size = UDim2.new(0.51, 0, 0, 26)
+    selectBtn.Position = UDim2.new(0.47, 0, 0.5, -13)
+    selectBtn.BackgroundColor3 = Color3.fromRGB(0, 122, 255)
+    selectBtn.Text = State.SelectedStyle .. " ▾"
+    selectBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    selectBtn.Font = Enum.Font.GothamBold
+    selectBtn.TextSize = 11
+    selectBtn.Parent = row
+
+    local sCorner = Instance.new("UICorner")
+    sCorner.CornerRadius = UDim.new(0, 6)
+    sCorner.Parent = selectBtn
+
+    table.insert(styleButtons, selectBtn)
+
+    selectBtn.MouseButton1Click:Connect(function()
+        State.StyleIndex = (State.StyleIndex % #StyleList) + 1
+        State.SelectedStyle = StyleList[State.StyleIndex]
+        syncStyleLabels()
+        saveCheckpoint()
+    end)
+end
+
+-- Tab Main
+addToggle(mainPage, "AutoSpin", State.AutoSpin, function(v)
+    State.AutoSpin = v
+    if v then
+        saveCheckpoint()
+    end
+end)
+
+addStyleSelector(mainPage)
+
+addToggle(mainPage, "Dùng Lucky Spin", State.UseLuckySpin, function(v)
+    State.UseLuckySpin = v
+end)
+
+addToggle(mainPage, "Auto Rollback", State.AutoRollback, function(v)
+    State.AutoRollback = v
+end)
+
+addToggle(mainPage, "Hết Lucky Spin -> Đổi Server", State.HopWhenNoLucky, function(v)
+    State.HopWhenNoLucky = v
+end)
+
+local StatusRow = Instance.new("TextLabel")
+StatusRow.Size = UDim2.new(1, -6, 0, 26)
+StatusRow.BackgroundTransparency = 1
+StatusRow.Text = "Trạng thái: " .. State.StatusText
+StatusRow.TextColor3 = Color3.fromRGB(130, 195, 255)
+StatusRow.Font = Enum.Font.Gotham
+StatusRow.TextSize = 11
+StatusRow.TextXAlignment = Enum.TextXAlignment.Left
+StatusRow.Parent = mainPage
+
+-- Tab AutoSpin & các tab phụ
+addToggle(autoSpinPage, "AutoSpin", State.AutoSpin, function(v)
+    State.AutoSpin = v
+    if v then
+        saveCheckpoint()
+    end
+end)
+addStyleSelector(autoSpinPage)
+addToggle(autoSpinPage, "Dùng Lucky Spin", State.UseLuckySpin, function(v)
+    State.UseLuckySpin = v
+end)
+
+addToggle(serverPage, "Auto Rollback Trạng Thái", State.AutoRollback, function(v)
+    State.AutoRollback = v
+end)
+addToggle(serverPage, "Đổi Server Khi Hết Lucky Spin", State.HopWhenNoLucky, function(v)
+    State.HopWhenNoLucky = v
+end)
+
+-- Vòng lặp chính
+task.spawn(function()
+    local spinRemote = findSpinRemote()
+    while task.wait(0.65) do
+        StatusRow.Text = "Trạng thái: " .. State.StatusText
+
+        if not State.AutoSpin then
+            continue
+        end
+
+        local curStyle = getCurrentStyle()
+        if curStyle ~= "" and curStyle == State.SelectedStyle then
+            State.AutoSpin = false
+            State.StatusText = "Đã trúng Style: " .. curStyle
+            StatusRow.Text = "Trạng thái: " .. State.StatusText
+            continue
+        end
+
+        local luckySpins = getLuckySpins()
+        if State.UseLuckySpin and luckySpins ~= nil and luckySpins <= 0 then
+            State.StatusText = "Hết Lucky Spin -> Rollback & Đổi Server..."
+            StatusRow.Text = "Trạng thái: " .. State.StatusText
+
+            if State.AutoRollback then
+                rollbackState()
+            end
+
+            if State.HopWhenNoLucky then
+                task.wait(0.8)
+                serverHop()
+                break
+            else
+                State.AutoSpin = false
+            end
+            continue
+        end
+
+        spinRemote = findSpinRemote() or spinRemote
+        if spinRemote then
+            local spinCountLabel = luckySpins ~= nil and (" (" .. tostring(luckySpins) .. " Lucky)") or ""
+            State.StatusText = "Đang quay [" .. State.SelectedStyle .. "]" .. spinCountLabel
+            triggerSpin(spinRemote)
+        else
+            State.StatusText = "Đang dò Remote Spin..."
+        end
+    end
+end)
