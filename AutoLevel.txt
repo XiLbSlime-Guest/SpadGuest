@@ -7,10 +7,13 @@ local TeleportService = game:GetService("TeleportService")
 local Lighting = game:GetService("Lighting")
 local GuiService = game:GetService("GuiService")
 local ContentProvider = game:GetService("ContentProvider")
+local VirtualUser = game:GetService("VirtualUser")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local cam = workspace.CurrentCamera
+local originPlaceId = game.PlaceId
+local originJobId = game.JobId
 
 local function getRF(serviceName, name)
 	local ok, rf = pcall(function()
@@ -64,30 +67,24 @@ sg.ResetOnSpawn = false
 sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = playerGui
 
--- Fix loi avatar tren Cloud: thu nhieu dinh dang + preload + tu doi nguon neu chua load xong
 local function applyAvatarImage(imgObj)
 	if not imgObj then return end
 	local idx = 1
 	imgObj.Image = AVATAR_CANDIDATES[idx]
 
 	task.spawn(function()
-		while imgObj and imgObj.Parent do
+		for _ = 1, 6 do
+			if not imgObj or not imgObj.Parent then break end
 			pcall(function()
 				ContentProvider:PreloadAsync({ imgObj })
 			end)
 			if imgObj.IsLoaded then
 				break
 			end
-			task.wait(1.5)
+			task.wait(1.8)
 			if imgObj and imgObj.Parent and not imgObj.IsLoaded then
-				idx += 1
-				if idx <= #AVATAR_CANDIDATES then
-					imgObj.Image = AVATAR_CANDIDATES[idx]
-				else
-					idx = 1
-					imgObj.Image = AVATAR_CANDIDATES[idx]
-					task.wait(2.5)
-				end
+				idx = (idx % #AVATAR_CANDIDATES) + 1
+				imgObj.Image = AVATAR_CANDIDATES[idx]
 			end
 		end
 	end)
@@ -117,8 +114,8 @@ circleStroke.Parent = circleBtn
 
 local main = Instance.new("Frame")
 main.Name = "Main"
-main.Size = UDim2.new(0, 218, 0, 198)
-main.Position = UDim2.new(0.5, -109, 0.5, -99)
+main.Size = UDim2.new(0, 218, 0, 246)
+main.Position = UDim2.new(0.5, -109, 0.5, -123)
 main.BackgroundColor3 = Color3.fromRGB(15, 20, 29)
 main.BackgroundTransparency = 0.06
 main.BorderSizePixel = 0
@@ -143,7 +140,7 @@ header.BorderSizePixel = 0
 header.Parent = main
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(0, 82, 1, 0)
+title.Size = UDim2.new(1, -54, 1, 0)
 title.Position = UDim2.new(0, 14, 0, 0)
 title.BackgroundTransparency = 1
 title.Text = "SlimesFarm"
@@ -152,28 +149,6 @@ title.TextSize = 14
 title.TextColor3 = Color3.fromRGB(245, 248, 255)
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = header
-
-local afterIconWrap = Instance.new("Frame")
-afterIconWrap.Size = UDim2.new(0, 22, 0, 22)
-afterIconWrap.Position = UDim2.new(0, 98, 0.5, -11)
-afterIconWrap.BackgroundColor3 = Color3.fromRGB(28, 36, 50)
-afterIconWrap.BorderSizePixel = 0
-afterIconWrap.Parent = header
-
-local afterIconCorner = Instance.new("UICorner")
-afterIconCorner.CornerRadius = UDim.new(1, 0)
-afterIconCorner.Parent = afterIconWrap
-
-local afterIcon = Instance.new("ImageLabel")
-afterIcon.Size = UDim2.new(1, 0, 1, 0)
-afterIcon.BackgroundTransparency = 1
-afterIcon.ScaleType = Enum.ScaleType.Crop
-afterIcon.Parent = afterIconWrap
-applyAvatarImage(afterIcon)
-
-local afterImgCorner = Instance.new("UICorner")
-afterImgCorner.CornerRadius = UDim.new(1, 0)
-afterImgCorner.Parent = afterIcon
 
 local closeBtn = Instance.new("ImageButton")
 closeBtn.Name = "CloseBtn"
@@ -278,8 +253,8 @@ local function createCardToggle(iconText, iconColor, labelText, y, defaultOn)
 			knob.Position = goalPos
 			track.BackgroundColor3 = goalColor
 		else
-			TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = goalPos}):Play()
-			TweenService:Create(track, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = goalColor}):Play()
+			TweenService:Create(knob, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = goalPos}):Play()
+			TweenService:Create(track, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = goalColor}):Play()
 		end
 		for _, fn in ipairs(callbacks) do
 			task.spawn(fn, state)
@@ -303,9 +278,85 @@ local function createCardToggle(iconText, iconColor, labelText, y, defaultOn)
 	end
 end
 
+local function createActionCard(iconText, iconColor, labelText, y, onClick)
+	local card = Instance.new("TextButton")
+	card.Size = UDim2.new(1, 0, 0, 42)
+	card.Position = UDim2.new(0, 0, 0, y)
+	card.BackgroundColor3 = Color3.fromRGB(24, 31, 44)
+	card.BackgroundTransparency = 0.15
+	card.BorderSizePixel = 0
+	card.Text = ""
+	card.AutoButtonColor = false
+	card.Parent = content
+
+	local cardCorner = Instance.new("UICorner")
+	cardCorner.CornerRadius = UDim.new(0, 10)
+	cardCorner.Parent = card
+
+	local cardStroke = Instance.new("UIStroke")
+	cardStroke.Color = Color3.fromRGB(52, 64, 84)
+	cardStroke.Transparency = 0.45
+	cardStroke.Thickness = 1
+	cardStroke.Parent = card
+
+	local iconLabel = Instance.new("TextLabel")
+	iconLabel.Size = UDim2.new(0, 22, 0, 22)
+	iconLabel.Position = UDim2.new(0, 10, 0.5, -11)
+	iconLabel.BackgroundTransparency = 1
+	iconLabel.Text = iconText
+	iconLabel.Font = Enum.Font.GothamBold
+	iconLabel.TextSize = 14
+	iconLabel.TextColor3 = iconColor
+	iconLabel.Parent = card
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Size = UDim2.new(1, -46, 1, 0)
+	nameLabel.Position = UDim2.new(0, 36, 0, 0)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Text = labelText
+	nameLabel.Font = Enum.Font.GothamSemibold
+	nameLabel.TextSize = 13
+	nameLabel.TextColor3 = Color3.fromRGB(240, 244, 252)
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nameLabel.Parent = card
+
+	card.MouseButton1Click:Connect(function()
+		TweenService:Create(card, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundColor3 = Color3.fromRGB(45, 135, 255)
+		}):Play()
+		task.delay(0.15, function()
+			if card and card.Parent then
+				TweenService:Create(card, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					BackgroundColor3 = Color3.fromRGB(24, 31, 44)
+				}):Play()
+			end
+		end)
+		if onClick then
+			task.spawn(onClick)
+		end
+	end)
+end
+
 local autoFarmOn = createCardToggle("⚡", Color3.fromRGB(255, 200, 45), "AutoFarm", 0, false)
 local _, onAutoExecuChanged = createCardToggle("🔄", Color3.fromRGB(90, 175, 255), "Auto Execute", 48, false)
 local _, onFixLagChanged = createCardToggle("⚙️", Color3.fromRGB(165, 180, 205), "Fix Lag", 96, false)
+
+local manualRejoining = false
+local function rejoinOldServer()
+	if manualRejoining then return end
+	manualRejoining = true
+	pcall(function()
+		TeleportService:TeleportToPlaceInstance(originPlaceId, originJobId, player)
+	end)
+	task.wait(3.5)
+	pcall(function()
+		TeleportService:Teleport(originPlaceId, player)
+	end)
+	task.wait(3.5)
+	manualRejoining = false
+end
+
+createActionCard("↩️", Color3.fromRGB(100, 210, 255), "Rejoin", 144, rejoinOldServer)
 
 closeBtn.MouseButton1Click:Connect(function()
 	main.Visible = false
@@ -367,12 +418,27 @@ onAutoExecuChanged(function(enabled)
 	end
 end)
 
--- Fix Lag toi uu nhe
+-- Fix Lag toi uu muot hon (ngan sach thoi gian moi frame, khong cham bong)
 local fixLagActive = false
 local fixLagConn = nil
+local strippedObjects = setmetatable({}, { __mode = "k" })
+
+local function isBallObject(obj)
+	if not obj then return false end
+	if typeof(obj.Name) == "string" and obj.Name:sub(1, 12) == "CLIENT_BALL_" then
+		return true
+	end
+	if obj:IsA("BasePart") and obj.Parent and typeof(obj.Parent.Name) == "string" and obj.Parent.Name:sub(1, 12) == "CLIENT_BALL_" then
+		return true
+	end
+	return false
+end
 
 local function stripVisualEffect(obj)
-	if not obj or not obj.Parent then return end
+	if not obj or not obj.Parent or strippedObjects[obj] then return end
+	if isBallObject(obj) then return end
+	strippedObjects[obj] = true
+
 	if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles") then
 		obj.Enabled = false
 	elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
@@ -432,19 +498,24 @@ onFixLagChanged(function(enabled)
 
 	task.spawn(function()
 		local all = workspace:GetDescendants()
-		for i = 1, #all do
-			if not fixLagActive then break end
-			pcall(stripVisualEffect, all[i])
-			if i % 150 == 0 then
-				task.wait()
+		local idx = 1
+		local total = #all
+		while fixLagActive and idx <= total do
+			local frameStart = os.clock()
+			while idx <= total and (os.clock() - frameStart) < 0.0015 do
+				stripVisualEffect(all[idx])
+				idx += 1
+			end
+			if idx <= total then
+				RunService.Heartbeat:Wait()
 			end
 		end
 	end)
 
 	if not fixLagConn then
 		fixLagConn = workspace.DescendantAdded:Connect(function(obj)
-			if fixLagActive then
-				pcall(stripVisualEffect, obj)
+			if fixLagActive and not isBallObject(obj) then
+				stripVisualEffect(obj)
 			end
 		end)
 	end
@@ -452,24 +523,23 @@ end)
 
 -- Anti-AFK
 player.Idled:Connect(function()
-	local VirtualUser = game:GetService("VirtualUser")
 	pcall(function()
 		VirtualUser:CaptureController()
 		VirtualUser:ClickButton2(Vector2.new())
 	end)
 end)
 
--- Auto Rejoin
+-- Auto Rejoin khi mat ket noi/loi teleport
 local rejoining = false
 local function triggerRejoin()
 	if rejoining or not autoFarmOn() then return end
 	rejoining = true
 	pcall(function()
-		TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+		TeleportService:TeleportToPlaceInstance(originPlaceId, originJobId, player)
 	end)
 	task.wait(4)
 	pcall(function()
-		TeleportService:Teleport(game.PlaceId, player)
+		TeleportService:Teleport(originPlaceId, player)
 	end)
 	task.wait(4)
 	rejoining = false
@@ -548,10 +618,19 @@ local function getBall()
 	return cachedBallPart, cachedBallId
 end
 
+local cachedHRP = nil
 local function getHRP()
+	if cachedHRP and cachedHRP.Parent and cachedHRP.Parent == player.Character then
+		return cachedHRP
+	end
 	local c = player.Character
-	return c and c:FindFirstChild("HumanoidRootPart")
+	cachedHRP = c and c:FindFirstChild("HumanoidRootPart") or nil
+	return cachedHRP
 end
+
+player.CharacterAdded:Connect(function(c)
+	cachedHRP = c:WaitForChild("HumanoidRootPart", 5)
+end)
 
 local function getTimestamp()
 	local ok, t = pcall(function()
@@ -561,31 +640,58 @@ local function getTimestamp()
 	return tick()
 end
 
--- Chi ap dung khi CHINH MINH la nguoi phuc vu ("You are now serving!"); neu team ban phuc vu se cho TP lai binh thuong
+local cachedMyServe = false
+local lastServeCheck = 0
+
 local function isMyOwnServeTurn()
-	local ok, myTurn = pcall(function()
-		if player:GetAttribute("Serving") == true
-			or player:GetAttribute("IsServing") == true
-			or player:GetAttribute("ServerTurn") == player.Name
-			or player:GetAttribute("CurrentServer") == player.Name then
-			return true
-		end
-		for _, gui in ipairs(playerGui:GetDescendants()) do
-			if gui:IsA("TextLabel") and gui.Visible and typeof(gui.Text) == "string" then
-				local lower = gui.Text:lower()
-				if lower:find("you are now serving") or lower:find("you are serving") then
-					return true
+	local now = os.clock()
+	if now - lastServeCheck < 0.25 then
+		return cachedMyServe
+	end
+	lastServeCheck = now
+
+	if player:GetAttribute("Serving") == true
+		or player:GetAttribute("IsServing") == true
+		or player:GetAttribute("ServerTurn") == player.Name
+		or player:GetAttribute("CurrentServer") == player.Name then
+		cachedMyServe = true
+		return true
+	end
+
+	for _, gui in ipairs(playerGui:GetChildren()) do
+		if gui:IsA("ScreenGui") and gui.Enabled then
+			for _, desc in ipairs(gui:GetDescendants()) do
+				if desc:IsA("TextLabel") and desc.Visible and typeof(desc.Text) == "string" then
+					local lower = desc.Text:lower()
+					if lower:find("you are now serving") or lower:find("you are serving") then
+						cachedMyServe = true
+						return true
+					end
 				end
 			end
 		end
-		return false
-	end)
-	return ok and myTurn or false
+	end
+
+	cachedMyServe = false
+	return false
+end
+
+local cachedNetPart = nil
+local lastNetLookup = 0
+
+local function getNetPart()
+	local now = os.clock()
+	if cachedNetPart and cachedNetPart.Parent and (now - lastNetLookup < 5) then
+		return cachedNetPart
+	end
+	lastNetLookup = now
+	cachedNetPart = workspace:FindFirstChild("Net", true) or workspace:FindFirstChild("Court", true)
+	return cachedNetPart
 end
 
 local function hasBallCrossedCourt(ball, hrp)
 	if not ball or not hrp then return false end
-	local netPart = workspace:FindFirstChild("Net", true) or workspace:FindFirstChild("Court", true)
+	local netPart = getNetPart()
 	if netPart and netPart:IsA("BasePart") then
 		local ballSide = math.sign(ball.Position.Z - netPart.Position.Z)
 		local playerSide = math.sign(hrp.Position.Z - netPart.Position.Z)
@@ -593,59 +699,61 @@ local function hasBallCrossedCourt(ball, hrp)
 			return true
 		end
 	end
-	local toBall = ball.Position - hrp.Position
-	local flatLook = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
-	if flatLook.Magnitude > 0.01 and toBall.Magnitude > 14 then
-		local dot = Vector3.new(toBall.X, 0, toBall.Z).Unit:Dot(flatLook.Unit)
-		if dot > 0.65 and ball.Position.Y < (hrp.Position.Y + 4) then
-			return true
-		end
-	end
 	return false
 end
 
--- Aim huong ve bong tich hop san trong AutoFarm
-local function getAimDirection(ball, hrp)
+local function getAimDirection(ball, hrp, servingNow)
 	if not ball or not hrp then
 		return cam and cam.CFrame.LookVector or Vector3.new(0, 0, -1)
 	end
-	local targetDir = ball.Position - hrp.Position
-	if targetDir.Magnitude < 0.05 then
-		return cam and cam.CFrame.LookVector or Vector3.new(0, 0, -1)
+	local netPart = getNetPart()
+	if servingNow then
+		local fwd = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+		if netPart and netPart:IsA("BasePart") then
+			local toNet = Vector3.new(netPart.Position.X - ball.Position.X, 0, netPart.Position.Z - ball.Position.Z)
+			if toNet.Magnitude > 0.1 then
+				fwd = toNet.Unit
+			end
+		elseif fwd.Magnitude < 0.05 then
+			fwd = Vector3.new(0, 0, -1)
+		else
+			fwd = fwd.Unit
+		end
+		return (fwd * 0.72 + Vector3.new(0, 0.68, 0)).Unit
 	end
-	local aimDir = targetDir.Unit
-	if cam then
-		pcall(function()
-			local camPos = cam.CFrame.Position
-			cam.CFrame = CFrame.lookAt(camPos, ball.Position + Vector3.new(0, 1.5, 0))
-		end)
+
+	local targetPos = ball.Position
+	if netPart and netPart:IsA("BasePart") then
+		local sideSign = math.sign(netPart.Position.Z - hrp.Position.Z)
+		if sideSign == 0 then sideSign = -1 end
+		targetPos = Vector3.new(ball.Position.X * 0.5, ball.Position.Y + 0.5, netPart.Position.Z + (sideSign * 18))
+	else
+		local flatForward = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+		if flatForward.Magnitude > 0.01 then
+			targetPos = ball.Position + (flatForward.Unit * 16)
+		end
 	end
-	return aimDir
+	local dir = targetPos - ball.Position
+	if dir.Magnitude < 0.05 then
+		return hrp.CFrame.LookVector
+	end
+	return dir.Unit
 end
 
--- TP dinh sat tam bong nhu cu (chi giu khi chinh minh phuc vu va bong chua qua san; team ban phuc vu se TP lai binh thuong)
-local function stickToBall()
+RunService.Heartbeat:Connect(function(dt)
 	if not autoFarmOn() then return end
 	local ball = select(1, getBall())
 	local hrp = getHRP()
 	if not ball or not hrp then return end
 
-	if isMyOwnServeTurn() and not hasBallCrossedCourt(ball, hrp) then
-		return
-	end
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	local alpha = math.clamp(1 - math.exp(-32 * dt), 0.25, 0.92)
+	local smoothPos = hrp.Position:Lerp(ball.Position, alpha)
+	local _, yaw, roll = hrp.CFrame:ToOrientation()
+	hrp.CFrame = CFrame.new(smoothPos) * CFrame.fromOrientation(0, yaw, roll)
+end)
 
-	pcall(function()
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		local keepRot = hrp.CFrame - hrp.CFrame.Position
-		hrp.CFrame = CFrame.new(ball.Position) * keepRot
-	end)
-end
-
-RunService.RenderStepped:Connect(stickToBall)
-RunService.Heartbeat:Connect(stickToBall)
-
--- Vong lap phuc vu/bump khi chinh minh phuc vu cho toi khi bong qua san + Block/Aim toc do cao
 local inFlight = 0
 local lastTiltSent = 0
 
@@ -654,36 +762,13 @@ task.spawn(function()
 		if autoFarmOn() then
 			local ball, bid = getBall()
 			local hrp = getHRP()
-			if ball and bid ~= 0 and hrp and inFlight < 6 then
-				local aiming = getAimDirection(ball, hrp)
+			if ball and bid ~= 0 and hrp and inFlight < 4 then
 				local myServingNow = isMyOwnServeTurn() and not hasBallCrossedCourt(ball, hrp)
+				local aiming = getAimDirection(ball, hrp, myServingNow)
 				local moveName = myServingNow and "Serve" or "Block"
-				local tilt = Vector3.new(0, 1, 0)
+				local tilt = myServingNow and Vector3.new(0, 1, 0.35).Unit or Vector3.new(0, 1, 0)
 				local ts = getTimestamp()
 				local key = moveName .. math.random(1000000, 9999999)
-
-				if myServingNow and Interact then
-					inFlight += 1
-					task.spawn(function()
-						pcall(function()
-							Interact:InvokeServer({
-								Charge = 1,
-								Move = "Serve",
-								SpecialCharge = 0,
-								TiltDirection = aiming,
-								BallId = bid,
-								MoveDirection = aiming,
-								Key = key,
-								From = "Client",
-								LookVector = aiming,
-								Timestamp = ts,
-								ClientCanRunSpecial = false,
-								CustomClient = {}
-							})
-						end)
-						inFlight -= 1
-					end)
-				end
 
 				if CreateHitbox then
 					inFlight += 1
@@ -724,8 +809,9 @@ task.spawn(function()
 					end)
 				end
 
-				if UpdateTilt and (tick() - lastTiltSent > 0.25) then
-					lastTiltSent = tick()
+				local nowTick = os.clock()
+				if UpdateTilt and (nowTick - lastTiltSent > 0.3) then
+					lastTiltSent = nowTick
 					task.spawn(function()
 						pcall(function()
 							UpdateTilt:InvokeServer(tilt)
@@ -733,14 +819,13 @@ task.spawn(function()
 					end)
 				end
 			end
-			task.wait(0.015)
+			task.wait(0.025)
 		else
-			task.wait(0.08)
+			task.wait(0.12)
 		end
 	end
 end)
 
--- Tu dong vao 1 team ngau nhien ngay khi bat script
 local function isInMatchTeam()
 	if player.Team and player.Team.Name ~= "Neutral" and player.Team.Name ~= "Lobby" then
 		return true
@@ -754,10 +839,7 @@ end
 
 local function joinRandomTeamOnce()
 	if not RequestJoin or isInMatchTeam() then return end
-	local teams = {1, 2}
-	if math.random(1, 2) == 2 then
-		teams = {2, 1}
-	end
+	local teams = math.random(1, 2) == 2 and {2, 1} or {1, 2}
 	local positions = {1, 2, 3, 4, 5, 6}
 	for i = #positions, 2, -1 do
 		local j = math.random(1, i)
@@ -770,7 +852,7 @@ local function joinRandomTeamOnce()
 			pcall(function()
 				RequestJoin:InvokeServer(teamId, pos)
 			end)
-			task.wait(0.08)
+			task.wait(0.1)
 		end
 	end
 end
@@ -778,7 +860,7 @@ end
 task.spawn(function()
 	joinRandomTeamOnce()
 	while true do
-		task.wait(2.5)
+		task.wait(3)
 		if autoFarmOn() and not isInMatchTeam() then
 			joinRandomTeamOnce()
 		end
