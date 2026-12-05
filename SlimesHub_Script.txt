@@ -1,0 +1,571 @@
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local TeleportService = game:GetService("TeleportService")
+local Lighting = game:GetService("Lighting")
+local GuiService = game:GetService("GuiService")
+
+local player = Players.LocalPlayer
+
+local function getRF(serviceName, name)
+	local ok, rf = pcall(function()
+		return RS.Packages._Index["sleitnick_knit@1.7.0"].knit.Services[serviceName].RF[name]
+	end)
+	if ok and rf then return rf end
+
+	local ok2, rf2 = pcall(function()
+		local packages = RS:FindFirstChild("Packages")
+		if not packages then return nil end
+		local index = packages:FindFirstChild("_Index")
+		if not index then return nil end
+		for _, folder in index:GetChildren() do
+			if folder.Name:find("knit") then
+				local path = folder:FindFirstChild("knit")
+				if path then
+					local svc = path:FindFirstChild("Services") and path.Services:FindFirstChild(serviceName)
+					if svc then
+						local folderRF = svc:FindFirstChild("RF")
+						if folderRF then return folderRF:FindFirstChild(name) end
+					end
+				end
+			end
+		end
+		return nil
+	end)
+	return ok2 and rf2 or nil
+end
+
+local CreateHitbox = getRF("BallService", "CreateHitbox")
+local Interact = getRF("BallService", "Interact")
+local UpdateTilt = getRF("BallService", "UpdateTilt")
+local RequestJoin = getRF("GameService", "RequestJoin")
+
+local AVATAR_ID = "rbxassetid://102358855796513"
+local ICON_CLOSE = "rbxassetid://110786993356448"
+
+-- Xoa GUI cu neu da ton tai
+local playerGui = player:WaitForChild("PlayerGui")
+local existingGui = playerGui:FindFirstChild("SlimesHub")
+if existingGui then
+	existingGui:Destroy()
+end
+
+local sg = Instance.new("ScreenGui")
+sg.Name = "SlimesHub"
+sg.ResetOnSpawn = false
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.Parent = playerGui
+
+-- Nut buton tron thu gon/mo menu
+local circleBtn = Instance.new("ImageButton")
+circleBtn.Name = "CircleToggle"
+circleBtn.Size = UDim2.new(0, 52, 0, 52)
+circleBtn.Position = UDim2.new(0.14, 0, 0.14, 0)
+circleBtn.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+circleBtn.BackgroundTransparency = 0.08
+circleBtn.Image = AVATAR_ID
+circleBtn.ScaleType = Enum.ScaleType.Crop
+circleBtn.BorderSizePixel = 0
+circleBtn.Visible = true
+circleBtn.Parent = sg
+
+local circleCorner = Instance.new("UICorner")
+circleCorner.CornerRadius = UDim.new(1, 0)
+circleCorner.Parent = circleBtn
+
+local circleStroke = Instance.new("UIStroke")
+circleStroke.Color = Color3.fromRGB(95, 115, 145)
+circleStroke.Transparency = 0.25
+circleStroke.Thickness = 1.6
+circleStroke.Parent = circleBtn
+
+-- Khung menu chinh giong anh
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.new(0, 260, 0, 214)
+main.Position = UDim2.new(0.5, -130, 0.5, -107)
+main.BackgroundColor3 = Color3.fromRGB(15, 20, 29)
+main.BackgroundTransparency = 0.06
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Parent = sg
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 14)
+mainCorner.Parent = main
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(58, 70, 90)
+mainStroke.Transparency = 0.35
+mainStroke.Thickness = 1.2
+mainStroke.Parent = main
+
+-- Thanh Header: Logo tron + SLIMESHUB + nut X
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 46)
+header.BackgroundTransparency = 1
+header.BorderSizePixel = 0
+header.Parent = main
+
+local logoWrap = Instance.new("Frame")
+logoWrap.Size = UDim2.new(0, 24, 0, 24)
+logoWrap.Position = UDim2.new(0, 14, 0.5, -12)
+logoWrap.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+logoWrap.BorderSizePixel = 0
+logoWrap.Parent = header
+
+local logoWrapCorner = Instance.new("UICorner")
+logoWrapCorner.CornerRadius = UDim.new(1, 0)
+logoWrapCorner.Parent = logoWrap
+
+local logo = Instance.new("ImageLabel")
+logo.Size = UDim2.new(1, 0, 1, 0)
+logo.BackgroundTransparency = 1
+logo.Image = AVATAR_ID
+logo.ScaleType = Enum.ScaleType.Crop
+logo.Parent = logoWrap
+
+local logoCorner = Instance.new("UICorner")
+logoCorner.CornerRadius = UDim.new(1, 0)
+logoCorner.Parent = logo
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(0, 150, 1, 0)
+title.Position = UDim2.new(0, 46, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "SLIMESHUB"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextColor3 = Color3.fromRGB(245, 248, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = header
+
+local closeBtn = Instance.new("ImageButton")
+closeBtn.Name = "CloseBtn"
+closeBtn.Size = UDim2.new(0, 26, 0, 26)
+closeBtn.Position = UDim2.new(1, -38, 0.5, -13)
+closeBtn.BackgroundColor3 = Color3.fromRGB(36, 44, 58)
+closeBtn.BackgroundTransparency = 0.2
+closeBtn.Image = ICON_CLOSE
+closeBtn.ImageColor3 = Color3.fromRGB(220, 228, 240)
+closeBtn.ScaleType = Enum.ScaleType.Fit
+closeBtn.BorderSizePixel = 0
+closeBtn.Parent = header
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 7)
+closeCorner.Parent = closeBtn
+
+local headerDivider = Instance.new("Frame")
+headerDivider.Size = UDim2.new(1, 0, 0, 1)
+headerDivider.Position = UDim2.new(0, 0, 1, -1)
+headerDivider.BackgroundColor3 = Color3.fromRGB(45, 55, 72)
+headerDivider.BorderSizePixel = 0
+headerDivider.Parent = header
+
+-- Khu vuc 3 dong tinh nang
+local content = Instance.new("Frame")
+content.Name = "Content"
+content.Size = UDim2.new(1, -24, 1, -58)
+content.Position = UDim2.new(0, 12, 0, 52)
+content.BackgroundTransparency = 1
+content.Parent = main
+
+local function createCardToggle(iconText, iconColor, labelText, y, defaultOn)
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, 0, 0, 44)
+	card.Position = UDim2.new(0, 0, 0, y)
+	card.BackgroundColor3 = Color3.fromRGB(24, 31, 44)
+	card.BackgroundTransparency = 0.15
+	card.BorderSizePixel = 0
+	card.Parent = content
+
+	local cardCorner = Instance.new("UICorner")
+	cardCorner.CornerRadius = UDim.new(0, 10)
+	cardCorner.Parent = card
+
+	local cardStroke = Instance.new("UIStroke")
+	cardStroke.Color = Color3.fromRGB(52, 64, 84)
+	cardStroke.Transparency = 0.45
+	cardStroke.Thickness = 1
+	cardStroke.Parent = card
+
+	local iconLabel = Instance.new("TextLabel")
+	iconLabel.Size = UDim2.new(0, 24, 0, 24)
+	iconLabel.Position = UDim2.new(0, 12, 0.5, -12)
+	iconLabel.BackgroundTransparency = 1
+	iconLabel.Text = iconText
+	iconLabel.Font = Enum.Font.GothamBold
+	iconLabel.TextSize = 15
+	iconLabel.TextColor3 = iconColor
+	iconLabel.Parent = card
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Size = UDim2.new(0, 130, 1, 0)
+	nameLabel.Position = UDim2.new(0, 42, 0, 0)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Text = labelText
+	nameLabel.Font = Enum.Font.GothamSemibold
+	nameLabel.TextSize = 14
+	nameLabel.TextColor3 = Color3.fromRGB(240, 244, 252)
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nameLabel.Parent = card
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(0, 44, 0, 24)
+	track.Position = UDim2.new(1, -56, 0.5, -12)
+	track.BackgroundColor3 = Color3.fromRGB(48, 56, 72)
+	track.BorderSizePixel = 0
+	track.Parent = card
+
+	local trackCorner = Instance.new("UICorner")
+	trackCorner.CornerRadius = UDim.new(1, 0)
+	trackCorner.Parent = track
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 18, 0, 18)
+	knob.Position = UDim2.new(0, 3, 0.5, -9)
+	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	knob.BorderSizePixel = 0
+	knob.Parent = track
+
+	local knobCorner = Instance.new("UICorner")
+	knobCorner.CornerRadius = UDim.new(1, 0)
+	knobCorner.Parent = knob
+
+	local state = false
+	local callbacks = {}
+
+	local function setState(on, skipAnim)
+		state = on
+		local goalPos = on and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+		local goalColor = on and Color3.fromRGB(45, 135, 255) or Color3.fromRGB(48, 56, 72)
+		if skipAnim then
+			knob.Position = goalPos
+			track.BackgroundColor3 = goalColor
+		else
+			TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = goalPos}):Play()
+			TweenService:Create(track, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = goalColor}):Play()
+		end
+		for _, fn in callbacks do
+			task.spawn(fn, state)
+		end
+	end
+
+	card.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			setState(not state, false)
+		end
+	end)
+
+	if defaultOn then
+		setState(true, true)
+	end
+
+	return function()
+		return state
+	end, function(fn)
+		table.insert(callbacks, fn)
+	end
+end
+
+local autoFarmOn = createCardToggle("⚡", Color3.fromRGB(255, 200, 45), "AutoFarm", 0, false)
+local _, onAutoExecuChanged = createCardToggle("🔄", Color3.fromRGB(90, 175, 255), "Auto Execute", 52, false)
+local _, onFixLagChanged = createCardToggle("⚙️", Color3.fromRGB(165, 180, 205), "Fix Lag", 104, false)
+
+-- Dong/mo menu bang nut X va nut tron
+closeBtn.MouseButton1Click:Connect(function()
+	main.Visible = false
+end)
+
+circleBtn.MouseButton1Click:Connect(function()
+	main.Visible = not main.Visible
+end)
+
+local function makeDraggable(target, handle)
+	local dragging = false
+	local dragStart, startPos
+
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = target.Position
+		end
+	end)
+
+	handle.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+end
+
+makeDraggable(main, header)
+makeDraggable(circleBtn, circleBtn)
+
+-- Auto Execute qua queue_on_teleport
+local queueTp = queue_on_teleport or (syn and syn.queue_on_teleport)
+local queuedOnce = false
+
+local function ensureQueueTeleport()
+	if queuedOnce or not queueTp then return end
+	queuedOnce = true
+	pcall(function()
+		queueTp([[
+			task.wait(1.5)
+			local src = raw_src
+			if src and src ~= "" then
+				loadstring(src)()
+			end
+		]])
+	end)
+end
+
+onAutoExecuChanged(function(enabled)
+	if enabled then
+		ensureQueueTeleport()
+	end
+end)
+
+-- Fix Lag nhe
+local fixLagApplied = false
+onFixLagChanged(function(enabled)
+	if not enabled or fixLagApplied then return end
+	fixLagApplied = true
+	pcall(function()
+		Lighting.GlobalShadows = false
+		Lighting.EnvironmentSpecularScale = 0
+		Lighting.EnvironmentDiffuseScale = 0
+		for _, eff in Lighting:GetChildren() do
+			if eff:IsA("PostEffect") or eff:IsA("Atmosphere") then
+				eff.Enabled = false
+			end
+		end
+		for _, obj in workspace:GetDescendants() do
+			if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
+				obj.Enabled = false
+			elseif obj:IsA("BasePart") then
+				obj.CastShadow = false
+				if obj.Material == Enum.Material.Glass or obj.Material == Enum.Material.Neon then
+					obj.Material = Enum.Material.SmoothPlastic
+				end
+			end
+		end
+	end)
+end)
+
+-- Anti-AFK
+player.Idled:Connect(function()
+	local VirtualUser = game:GetService("VirtualUser")
+	pcall(function()
+		VirtualUser:CaptureController()
+		VirtualUser:ClickButton2(Vector2.new())
+	end)
+end)
+
+-- Auto Rejoin khi bi kick hoac mat ket noi
+local rejoining = false
+local function triggerRejoin()
+	if rejoining or not autoFarmOn() then return end
+	rejoining = true
+	pcall(function()
+		TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+	end)
+	task.wait(4)
+	pcall(function()
+		TeleportService:Teleport(game.PlaceId, player)
+	end)
+	task.wait(4)
+	rejoining = false
+end
+
+if GuiService then
+	GuiService.ErrorMessageChanged:Connect(function(msg)
+		if msg and msg ~= "" and autoFarmOn() then
+			triggerRejoin()
+		end
+	end)
+end
+
+player.OnTeleport:Connect(function(state)
+	if state == Enum.TeleportState.Failed and autoFarmOn() then
+		rejoining = false
+		triggerRejoin()
+	end
+end)
+
+local function getBall()
+	for _, v in workspace:GetDescendants() do
+		if typeof(v.Name) == "string" and v.Name:sub(1, 12) == "CLIENT_BALL_" then
+			local part = v:IsA("BasePart") and v or v:FindFirstChildWhichIsA("BasePart", true)
+			if part then
+				local id = v:GetAttribute("ServerId")
+					or part:GetAttribute("ServerId")
+					or v:GetAttribute("Id")
+					or part:GetAttribute("Id")
+					or tonumber(v.Name:sub(13))
+				if id then
+					return part, id
+				end
+			end
+		end
+	end
+	return nil, 0
+end
+
+local function getHRP()
+	local c = player.Character
+	return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function getTimestamp()
+	local ok, t = pcall(function()
+		return workspace:GetServerTimeNow()
+	end)
+	if ok and typeof(t) == "number" then return t end
+	return tick()
+end
+
+-- Kiem tra xem co dang toi luot minh giao bong ("You are now serving") hay khong
+local function isMyServeTurn()
+	for _, guiObj in playerGui:GetDescendants() do
+		if (guiObj:IsA("TextLabel") or guiObj:IsA("TextButton")) and guiObj.Visible then
+			local txt = string.lower(guiObj.Text or "")
+			if txt:find("you are now serving") or txt:find("your turn to serve") then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function performMove(moveName, bid, dir, tilt)
+	local ts = getTimestamp()
+	local key = moveName .. math.random(1000000, 9999999)
+
+	if CreateHitbox then
+		task.spawn(function()
+			pcall(function()
+				CreateHitbox:InvokeServer({
+					BallId = bid,
+					Charge = 1,
+					Key = key,
+					ClientTimestamp = ts,
+					Move = moveName
+				})
+			end)
+		end)
+	end
+	if Interact then
+		task.spawn(function()
+			pcall(function()
+				Interact:InvokeServer({
+					Charge = 1,
+					Move = moveName,
+					SpecialCharge = 0,
+					TiltDirection = tilt,
+					BallId = bid,
+					MoveDirection = dir,
+					Key = key,
+					From = "Client",
+					LookVector = dir,
+					Timestamp = ts,
+					ClientCanRunSpecial = false,
+					CustomClient = {}
+				})
+			end)
+		end)
+	end
+	if UpdateTilt then
+		task.spawn(function()
+			pcall(function()
+				UpdateTilt:InvokeServer(tilt)
+			end)
+		end)
+	end
+end
+
+-- TP hut dinh vao qua bong giong video (khong xoay camera/nhan vat, giu vi tri giao bong khi toi luot)
+local function magnetAttachToBall()
+	if not autoFarmOn() then return end
+	local ball = select(1, getBall())
+	local hrp = getHRP()
+	if not ball or not hrp then return end
+
+	if isMyServeTurn() and ball.AssemblyLinearVelocity.Magnitude < 2 then
+		return
+	end
+
+	pcall(function()
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		local keepRot = hrp.CFrame - hrp.CFrame.Position
+		local leadPos = ball.Position + (ball.AssemblyLinearVelocity * 0.016)
+		hrp.CFrame = CFrame.new(leadPos) * keepRot
+	end)
+end
+
+RunService.Heartbeat:Connect(magnetAttachToBall)
+RunService.RenderStepped:Connect(magnetAttachToBall)
+
+-- Auto Serve (tu dong bump khi toi luot) + Auto Block toc do 0
+local lastServeBump = 0
+task.spawn(function()
+	while true do
+		if autoFarmOn() then
+			local ball, bid = getBall()
+			local hrp = getHRP()
+			if ball and bid ~= 0 and hrp then
+				local look = hrp.CFrame.LookVector
+				local flatLook = Vector3.new(look.X, 0, look.Z)
+				if flatLook.Magnitude > 0.01 then
+					flatLook = flatLook.Unit
+				else
+					flatLook = Vector3.new(0, 0, -1)
+				end
+
+				if isMyServeTurn() then
+					if tick() - lastServeBump >= 0.35 then
+						lastServeBump = tick()
+						local bumpTilt = Vector3.new(flatLook.X, 1, flatLook.Z)
+						performMove("Bump", bid, flatLook, bumpTilt)
+						performMove("Serve", bid, flatLook, bumpTilt)
+					end
+				else
+					performMove("Block", bid, look, Vector3.new(0, 1, 0))
+				end
+			end
+		end
+		task.wait(0)
+	end
+end)
+
+-- Tu dong vao san khi AutoFarm bat
+task.spawn(function()
+	while true do
+		if autoFarmOn() and RequestJoin then
+			for pos = 1, 6 do
+				pcall(function()
+					RequestJoin:InvokeServer(1, pos)
+				end)
+			end
+			for pos = 1, 6 do
+				pcall(function()
+					RequestJoin:InvokeServer(2, pos)
+				end)
+			end
+		end
+		task.wait(2)
+	end
+end)
