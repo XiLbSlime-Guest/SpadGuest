@@ -6,10 +6,10 @@ local UserInputService = game:GetService("UserInputService")
 local TeleportService = game:GetService("TeleportService")
 local Lighting = game:GetService("Lighting")
 local GuiService = game:GetService("GuiService")
-local ContentProvider = game:GetService("ContentProvider")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
+local cam = workspace.CurrentCamera
 
 local function getRF(serviceName, name)
 	local ok, rf = pcall(function()
@@ -44,13 +44,13 @@ local Interact = getRF("BallService", "Interact")
 local UpdateTilt = getRF("BallService", "UpdateTilt")
 local RequestJoin = getRF("GameService", "RequestJoin")
 
-local ASSET_NUM = "76589176339960"
-local AVATAR_THUMB = "rbxthumb://type=Asset&id=" .. ASSET_NUM .. "&w=420&h=420"
-local AVATAR_DIRECT = "rbxassetid://" .. ASSET_NUM
+local ASSET_NUMERIC_ID = "76589176339960"
+local AVATAR_THUMB = "rbxthumb://type=Asset&id=" .. ASSET_NUMERIC_ID .. "&w=420&h=420"
+local AVATAR_FALLBACK = "rbxassetid://" .. ASSET_NUMERIC_ID
 local ICON_CLOSE = "rbxassetid://110786993356448"
 
 -- Xoa GUI cu neu da ton tai
-local existingGui = playerGui:FindFirstChild("SlimesFarm")
+local existingGui = playerGui:FindFirstChild("SlimesFarm") or playerGui:FindFirstChild("SlimesHub")
 if existingGui then
 	existingGui:Destroy()
 end
@@ -61,18 +61,27 @@ sg.ResetOnSpawn = false
 sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = playerGui
 
+local function applyAvatarImage(imgObj)
+	imgObj.Image = AVATAR_THUMB
+	task.delay(2, function()
+		if imgObj and imgObj.Parent and not imgObj.IsLoaded then
+			imgObj.Image = AVATAR_FALLBACK
+		end
+	end)
+end
+
 -- Nut buton tron thu gon/mo menu
 local circleBtn = Instance.new("ImageButton")
 circleBtn.Name = "CircleToggle"
-circleBtn.Size = UDim2.new(0, 52, 0, 52)
+circleBtn.Size = UDim2.new(0, 50, 0, 50)
 circleBtn.Position = UDim2.new(0.14, 0, 0.14, 0)
 circleBtn.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
 circleBtn.BackgroundTransparency = 0.08
-circleBtn.Image = AVATAR_THUMB
 circleBtn.ScaleType = Enum.ScaleType.Crop
 circleBtn.BorderSizePixel = 0
 circleBtn.Visible = true
 circleBtn.Parent = sg
+applyAvatarImage(circleBtn)
 
 local circleCorner = Instance.new("UICorner")
 circleCorner.CornerRadius = UDim.new(1, 0)
@@ -84,11 +93,11 @@ circleStroke.Transparency = 0.25
 circleStroke.Thickness = 1.6
 circleStroke.Parent = circleBtn
 
--- Khung menu chinh
+-- Khung menu chinh thu gon chieu ngang (218 x 198)
 local main = Instance.new("Frame")
 main.Name = "Main"
-main.Size = UDim2.new(0, 260, 0, 214)
-main.Position = UDim2.new(0.5, -130, 0.5, -107)
+main.Size = UDim2.new(0, 218, 0, 198)
+main.Position = UDim2.new(0.5, -109, 0.5, -99)
 main.BackgroundColor3 = Color3.fromRGB(15, 20, 29)
 main.BackgroundTransparency = 0.06
 main.BorderSizePixel = 0
@@ -105,17 +114,17 @@ mainStroke.Transparency = 0.35
 mainStroke.Thickness = 1.2
 mainStroke.Parent = main
 
--- Header
+-- Header: Logo truoc + SLIMESFARM + Icon sau chu SlimesFarm + nut X
 local header = Instance.new("Frame")
 header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, 46)
+header.Size = UDim2.new(1, 0, 0, 44)
 header.BackgroundTransparency = 1
 header.BorderSizePixel = 0
 header.Parent = main
 
 local logoWrap = Instance.new("Frame")
-logoWrap.Size = UDim2.new(0, 24, 0, 24)
-logoWrap.Position = UDim2.new(0, 14, 0.5, -12)
+logoWrap.Size = UDim2.new(0, 22, 0, 22)
+logoWrap.Position = UDim2.new(0, 10, 0.5, -11)
 logoWrap.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 logoWrap.BorderSizePixel = 0
 logoWrap.Parent = header
@@ -127,41 +136,52 @@ logoWrapCorner.Parent = logoWrap
 local logo = Instance.new("ImageLabel")
 logo.Size = UDim2.new(1, 0, 1, 0)
 logo.BackgroundTransparency = 1
-logo.Image = AVATAR_THUMB
 logo.ScaleType = Enum.ScaleType.Crop
 logo.Parent = logoWrap
+applyAvatarImage(logo)
 
 local logoCorner = Instance.new("UICorner")
 logoCorner.CornerRadius = UDim.new(1, 0)
 logoCorner.Parent = logo
 
--- Kiem tra tai anh avatar, tu chuyen sang rbxassetid neu rbxthumb chua tai xong
-task.spawn(function()
-	pcall(function()
-		ContentProvider:PreloadAsync({circleBtn, logo})
-	end)
-	task.wait(1.5)
-	if not circleBtn.IsLoaded then
-		circleBtn.Image = AVATAR_DIRECT
-		logo.Image = AVATAR_DIRECT
-	end
-end)
-
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(0, 150, 1, 0)
-title.Position = UDim2.new(0, 46, 0, 0)
+title.Size = UDim2.new(0, 92, 1, 0)
+title.Position = UDim2.new(0, 38, 0, 0)
 title.BackgroundTransparency = 1
 title.Text = "SLIMESFARM"
 title.Font = Enum.Font.GothamBold
-title.TextSize = 14
+title.TextSize = 13
 title.TextColor3 = Color3.fromRGB(245, 248, 255)
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = header
 
+-- Icon nam ngay sau chu SLIMESFARM
+local afterIconWrap = Instance.new("Frame")
+afterIconWrap.Size = UDim2.new(0, 20, 0, 20)
+afterIconWrap.Position = UDim2.new(0, 132, 0.5, -10)
+afterIconWrap.BackgroundColor3 = Color3.fromRGB(28, 36, 50)
+afterIconWrap.BorderSizePixel = 0
+afterIconWrap.Parent = header
+
+local afterIconCorner = Instance.new("UICorner")
+afterIconCorner.CornerRadius = UDim.new(1, 0)
+afterIconCorner.Parent = afterIconWrap
+
+local afterIcon = Instance.new("ImageLabel")
+afterIcon.Size = UDim2.new(1, 0, 1, 0)
+afterIcon.BackgroundTransparency = 1
+afterIcon.ScaleType = Enum.ScaleType.Crop
+afterIcon.Parent = afterIconWrap
+applyAvatarImage(afterIcon)
+
+local afterImgCorner = Instance.new("UICorner")
+afterImgCorner.CornerRadius = UDim.new(1, 0)
+afterImgCorner.Parent = afterIcon
+
 local closeBtn = Instance.new("ImageButton")
 closeBtn.Name = "CloseBtn"
-closeBtn.Size = UDim2.new(0, 26, 0, 26)
-closeBtn.Position = UDim2.new(1, -38, 0.5, -13)
+closeBtn.Size = UDim2.new(0, 24, 0, 24)
+closeBtn.Position = UDim2.new(1, -34, 0.5, -12)
 closeBtn.BackgroundColor3 = Color3.fromRGB(36, 44, 58)
 closeBtn.BackgroundTransparency = 0.2
 closeBtn.Image = ICON_CLOSE
@@ -183,14 +203,14 @@ headerDivider.Parent = header
 
 local content = Instance.new("Frame")
 content.Name = "Content"
-content.Size = UDim2.new(1, -24, 1, -58)
-content.Position = UDim2.new(0, 12, 0, 52)
+content.Size = UDim2.new(1, -20, 1, -54)
+content.Position = UDim2.new(0, 10, 0, 50)
 content.BackgroundTransparency = 1
 content.Parent = main
 
 local function createCardToggle(iconText, iconColor, labelText, y, defaultOn)
 	local card = Instance.new("Frame")
-	card.Size = UDim2.new(1, 0, 0, 44)
+	card.Size = UDim2.new(1, 0, 0, 42)
 	card.Position = UDim2.new(0, 0, 0, y)
 	card.BackgroundColor3 = Color3.fromRGB(24, 31, 44)
 	card.BackgroundTransparency = 0.15
@@ -208,29 +228,29 @@ local function createCardToggle(iconText, iconColor, labelText, y, defaultOn)
 	cardStroke.Parent = card
 
 	local iconLabel = Instance.new("TextLabel")
-	iconLabel.Size = UDim2.new(0, 24, 0, 24)
-	iconLabel.Position = UDim2.new(0, 12, 0.5, -12)
+	iconLabel.Size = UDim2.new(0, 22, 0, 22)
+	iconLabel.Position = UDim2.new(0, 10, 0.5, -11)
 	iconLabel.BackgroundTransparency = 1
 	iconLabel.Text = iconText
 	iconLabel.Font = Enum.Font.GothamBold
-	iconLabel.TextSize = 15
+	iconLabel.TextSize = 14
 	iconLabel.TextColor3 = iconColor
 	iconLabel.Parent = card
 
 	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Size = UDim2.new(0, 130, 1, 0)
-	nameLabel.Position = UDim2.new(0, 42, 0, 0)
+	nameLabel.Size = UDim2.new(0, 105, 1, 0)
+	nameLabel.Position = UDim2.new(0, 36, 0, 0)
 	nameLabel.BackgroundTransparency = 1
 	nameLabel.Text = labelText
 	nameLabel.Font = Enum.Font.GothamSemibold
-	nameLabel.TextSize = 14
+	nameLabel.TextSize = 13
 	nameLabel.TextColor3 = Color3.fromRGB(240, 244, 252)
 	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 	nameLabel.Parent = card
 
 	local track = Instance.new("Frame")
-	track.Size = UDim2.new(0, 44, 0, 24)
-	track.Position = UDim2.new(1, -56, 0.5, -12)
+	track.Size = UDim2.new(0, 40, 0, 22)
+	track.Position = UDim2.new(1, -48, 0.5, -11)
 	track.BackgroundColor3 = Color3.fromRGB(48, 56, 72)
 	track.BorderSizePixel = 0
 	track.Parent = card
@@ -240,8 +260,8 @@ local function createCardToggle(iconText, iconColor, labelText, y, defaultOn)
 	trackCorner.Parent = track
 
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 18, 0, 18)
-	knob.Position = UDim2.new(0, 3, 0.5, -9)
+	knob.Size = UDim2.new(0, 16, 0, 16)
+	knob.Position = UDim2.new(0, 3, 0.5, -8)
 	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	knob.BorderSizePixel = 0
 	knob.Parent = track
@@ -255,7 +275,7 @@ local function createCardToggle(iconText, iconColor, labelText, y, defaultOn)
 
 	local function setState(on, skipAnim)
 		state = on
-		local goalPos = on and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+		local goalPos = on and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
 		local goalColor = on and Color3.fromRGB(45, 135, 255) or Color3.fromRGB(48, 56, 72)
 		if skipAnim then
 			knob.Position = goalPos
@@ -287,8 +307,8 @@ local function createCardToggle(iconText, iconColor, labelText, y, defaultOn)
 end
 
 local autoFarmOn = createCardToggle("⚡", Color3.fromRGB(255, 200, 45), "AutoFarm", 0, false)
-local _, onAutoExecuChanged = createCardToggle("🔄", Color3.fromRGB(90, 175, 255), "Auto Execute", 52, false)
-local _, onFixLagChanged = createCardToggle("⚙️", Color3.fromRGB(165, 180, 205), "Fix Lag", 104, false)
+local _, onAutoExecuChanged = createCardToggle("🔄", Color3.fromRGB(90, 175, 255), "Auto Execute", 48, false)
+local _, onFixLagChanged = createCardToggle("⚙️", Color3.fromRGB(165, 180, 205), "Fix Lag", 96, false)
 
 closeBtn.MouseButton1Click:Connect(function()
 	main.Visible = false
@@ -418,7 +438,7 @@ player.OnTeleport:Connect(function(state)
 	end
 end)
 
--- Cache danh sach bong de KHONG quet workspace:GetDescendants() moi khung hinh
+-- Cache bong qua su kien de khong quet toan bo workspace moi khung hinh
 local cachedBallPart = nil
 local cachedBallId = 0
 
@@ -489,117 +509,38 @@ local function getTimestamp()
 	return tick()
 end
 
--- Cache trang thai giao bong
-local servingActive = false
-local function checkServeLabel(obj)
-	if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible then
-		local txt = string.lower(obj.Text or "")
-		if txt:find("you are now serving") or txt:find("your turn to serve") then
-			return true
-		end
-	end
-	return false
-end
-
-task.spawn(function()
-	while true do
-		local found = false
-		for _, guiObj in playerGui:GetDescendants() do
-			if checkServeLabel(guiObj) then
-				found = true
-				break
-			end
-		end
-		servingActive = found
-		task.wait(0.25)
-	end
-end)
-
--- TP hut dinh vao qua bong muot tren Heartbeat
+-- TP dinh thang vao ball.CFrame
 RunService.Heartbeat:Connect(function()
 	if not autoFarmOn() then return end
 	local ball = select(1, getBall())
 	local hrp = getHRP()
-	if not ball or not hrp then return end
-
-	if servingActive and ball.AssemblyLinearVelocity.Magnitude < 2 then
-		return
+	if ball and hrp then
+		pcall(function()
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.CFrame = ball.CFrame
+		end)
 	end
-
-	pcall(function()
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		local keepRot = hrp.CFrame - hrp.CFrame.Position
-		local leadPos = ball.Position + (ball.AssemblyLinearVelocity * 0.015)
-		hrp.CFrame = CFrame.new(leadPos) * keepRot
-	end)
 end)
 
--- Auto Serve (tu dong bump khi toi luot) + Auto Block
-local lastServeBump = 0
-local tiltDone = false
+-- Vong lap Block toc do cao
+local inFlight = 0
+local lastTiltSent = 0
 
 task.spawn(function()
 	while true do
 		if autoFarmOn() then
 			local ball, bid = getBall()
 			local hrp = getHRP()
-			if ball and bid ~= 0 and hrp then
-				local look = hrp.CFrame.LookVector
-				local flatLook = Vector3.new(look.X, 0, look.Z)
-				flatLook = flatLook.Magnitude > 0.01 and flatLook.Unit or Vector3.new(0, 0, -1)
+			if ball and bid ~= 0 and hrp and inFlight < 4 then
+				local look = cam and cam.CFrame.LookVector or hrp.CFrame.LookVector
+				local move = hrp.CFrame.LookVector
+				local tilt = Vector3.new(0, 1, 0)
+				local ts = getTimestamp()
+				local key = "Block" .. math.random(1000000, 9999999)
 
-				if servingActive then
-					if tick() - lastServeBump >= 0.35 then
-						lastServeBump = tick()
-						local bumpTilt = Vector3.new(flatLook.X, 1, flatLook.Z)
-						local ts = getTimestamp()
-						local key = "Bump" .. math.random(1000000, 9999999)
-						if CreateHitbox then
-							pcall(function()
-								CreateHitbox:InvokeServer({
-									BallId = bid,
-									Charge = 1,
-									Key = key,
-									ClientTimestamp = ts,
-									Move = "Bump"
-								})
-							end)
-						end
-						if Interact then
-							pcall(function()
-								Interact:InvokeServer({
-									Charge = 1,
-									Move = "Bump",
-									SpecialCharge = 0,
-									TiltDirection = bumpTilt,
-									BallId = bid,
-									MoveDirection = flatLook,
-									Key = key,
-									From = "Client",
-									LookVector = flatLook,
-									Timestamp = ts,
-									ClientCanRunSpecial = false,
-									CustomClient = {}
-								})
-							end)
-						end
-					end
-					task.wait(0.05)
-				else
-					local tilt = Vector3.new(0, 1, 0)
-					if UpdateTilt and not tiltDone then
-						tiltDone = true
-						task.spawn(function()
-							pcall(function()
-								UpdateTilt:InvokeServer(tilt)
-							end)
-						end)
-					end
-
-					local ts = getTimestamp()
-					local key = "Block" .. math.random(1000000, 9999999)
-
+				inFlight += 1
+				task.spawn(function()
 					if CreateHitbox then
 						pcall(function()
 							CreateHitbox:InvokeServer({
@@ -619,7 +560,7 @@ task.spawn(function()
 								SpecialCharge = 0,
 								TiltDirection = tilt,
 								BallId = bid,
-								MoveDirection = look,
+								MoveDirection = move,
 								Key = key,
 								From = "Client",
 								LookVector = look,
@@ -629,15 +570,21 @@ task.spawn(function()
 							})
 						end)
 					end
-					task.wait(0.03)
+					inFlight -= 1
+				end)
+
+				if UpdateTilt and (tick() - lastTiltSent > 0.25) then
+					lastTiltSent = tick()
+					task.spawn(function()
+						pcall(function()
+							UpdateTilt:InvokeServer(tilt)
+						end)
+					end)
 				end
-			else
-				tiltDone = false
-				task.wait(0.05)
 			end
+			task.wait(0.02)
 		else
-			tiltDone = false
-			task.wait(0.1)
+			task.wait(0.08)
 		end
 	end
 end)
