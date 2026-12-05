@@ -92,32 +92,49 @@ local function bindAvatarVisibility(btnObj)
 
 	local function syncBadge()
 		if fallbackBadge and fallbackBadge.Parent then
-			fallbackBadge.Visible = not btnObj.IsLoaded
+			local loaded = pcall(function() return btnObj.IsLoaded end) and btnObj.IsLoaded or false
+			fallbackBadge.Visible = not loaded
 		end
 	end
 
-	btnObj:GetPropertyChangedSignal("IsLoaded"):Connect(syncBadge)
+	pcall(function()
+		btnObj:GetPropertyChangedSignal("IsLoaded"):Connect(syncBadge)
+	end)
 
 	task.spawn(function()
 		local idx = 1
-		btnObj.Image = AVATAR_SOURCES[idx]
-		syncBadge()
-
-		for _ = 1, 8 do
+		local maxAttempts = #AVATAR_SOURCES * 3
+		for _ = 1, maxAttempts do
 			if not btnObj or not btnObj.Parent then break end
+			local src = AVATAR_SOURCES[idx]
 			pcall(function()
-				ContentProvider:PreloadAsync({ btnObj })
+				btnObj.Image = src
 			end)
 			syncBadge()
-			if btnObj.IsLoaded then
-				break
+
+			pcall(function()
+				ContentProvider:PreloadAsync({ btnObj }, function(_, status)
+					if status == Enum.AssetFetchStatus.Success then
+						syncBadge()
+					end
+				end)
+			end)
+
+			local waited = 0
+			while waited < 1.5 and btnObj and btnObj.Parent do
+				local okLoaded, isLoaded = pcall(function()
+					return btnObj.IsLoaded
+				end)
+				if okLoaded and isLoaded then
+					syncBadge()
+					return
+				end
+				task.wait(0.25)
+				waited += 0.25
 			end
-			task.wait(1.5)
-			if btnObj and btnObj.Parent and not btnObj.IsLoaded then
-				idx = (idx % #AVATAR_SOURCES) + 1
-				btnObj.Image = AVATAR_SOURCES[idx]
-				syncBadge()
-			end
+
+			syncBadge()
+			idx = (idx % #AVATAR_SOURCES) + 1
 		end
 	end)
 end
@@ -128,6 +145,7 @@ circleBtn.Size = UDim2.new(0, 54, 0, 54)
 circleBtn.Position = UDim2.new(0.14, 0, 0.14, 0)
 circleBtn.BackgroundColor3 = Color3.fromRGB(20, 27, 40)
 circleBtn.BackgroundTransparency = 0
+circleBtn.Image = ""
 circleBtn.ImageColor3 = Color3.fromRGB(255, 255, 255)
 circleBtn.ScaleType = Enum.ScaleType.Crop
 circleBtn.BorderSizePixel = 0
@@ -766,7 +784,6 @@ local function hasBallCrossedCourt(ball, hrp)
 	return false
 end
 
--- TP bam sat tam bong (khong gioi han do cao, giu tu the dung thang)
 local function stickToBall()
 	if not autoFarmOn() then return end
 	local ball = select(1, getBall())
@@ -854,7 +871,6 @@ task.spawn(function()
 	end
 end)
 
--- Tu dong vao 1 team ngau nhien ngay khi bat script
 local function isInMatchTeam()
 	if player.Team and player.Team.Name ~= "Neutral" and player.Team.Name ~= "Lobby" then
 		return true
