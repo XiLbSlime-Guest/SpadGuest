@@ -1,0 +1,541 @@
+-- ==========================================
+-- SLIMESFARM - FLUENT TRANSLUCENT + VI/EN + BLOCK & SERVE SPIKE
+-- ==========================================
+
+local AVATAR_IMAGE_ID = "rbxassetid://122586514570419"
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local VirtualUser = game:GetService("VirtualUser")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+
+for _, v in ipairs(CoreGui:GetChildren()) do
+    if v.Name == "SlimesFarmUI" then
+        v:Destroy()
+    end
+end
+
+-- ==========================================
+-- 1. TRẠNG THÁI & NGÔN NGỮ (VI / EN)
+-- ==========================================
+local State = {
+    AutoFarm = false,
+    AutoExec = false,
+    FixLag = false,
+    Lang = "VI"
+}
+
+local Locale = {
+    VI = {
+        ChooseTitle = "Chọn Ngôn Ngữ",
+        ChooseSub = "Thiết lập ngôn ngữ hiển thị cho SlimesFarm",
+        AutoFarm = "Tự Động Level",
+        AutoExec = "Auto Execu",
+        FixLag = "Fix Lag",
+        On = "Bật",
+        Off = "Tắt",
+        SwitchLabel = "VI"
+    },
+    EN = {
+        ChooseTitle = "Select Language",
+        ChooseSub = "Choose display language for SlimesFarm",
+        AutoFarm = "Auto Level",
+        AutoExec = "Auto Execu",
+        FixLag = "Fix Lag",
+        On = "On",
+        Off = "Off",
+        SwitchLabel = "EN"
+    }
+}
+
+-- ==========================================
+-- 2. TÌM REMOTES & ĐỐI TƯỢNG BÓNG
+-- ==========================================
+local function getRemotes()
+    local list = {
+        Block = {},
+        Spike = {},
+        Serve = {},
+        Team = {}
+    }
+
+    for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+            local n = obj.Name:lower()
+            if n:find("block") then
+                table.insert(list.Block, obj)
+            elseif n:find("spike") or n:find("hit") or n:find("bump") then
+                table.insert(list.Spike, obj)
+            elseif n:find("serve") then
+                table.insert(list.Serve, obj)
+            elseif n:find("team") or n:find("join") then
+                table.insert(list.Team, obj)
+            end
+        end
+    end
+
+    return list
+end
+
+local Remotes = getRemotes()
+
+local function getActiveBalls()
+    local balls = {}
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            local n = obj.Name:lower()
+            if n == "ball" or n:find("volleyball") or (obj.Shape == Enum.PartType.Ball and obj.Size.Magnitude > 1.5 and obj.Size.Magnitude < 12) then
+                if obj.Parent and not obj.Parent:FindFirstChildOfClass("Humanoid") then
+                    table.insert(balls, obj)
+                end
+            end
+        end
+    end
+    return balls
+end
+
+local function isServePhase(ball, hrp)
+    local serveVal = workspace:FindFirstChild("Serving", true) or ReplicatedStorage:FindFirstChild("Serving", true)
+    if serveVal and serveVal:IsA("BoolValue") and serveVal.Value then
+        return true
+    end
+
+    local statusVal = workspace:FindFirstChild("ServePlayer", true) or ReplicatedStorage:FindFirstChild("ServePlayer", true)
+    if statusVal and statusVal:IsA("ObjectValue") and statusVal.Value == LocalPlayer then
+        return true
+    end
+
+    local dist = (ball.Position - hrp.Position).Magnitude
+    local speed = ball.AssemblyLinearVelocity.Magnitude
+    if dist < 14 and speed < 26 and math.abs(ball.Position.Z) > 22 then
+        return true
+    end
+
+    return false
+end
+
+local function getOpponentSpikeDirection(ballPos, hrpPos)
+    local targetZ = (hrpPos.Z > 0) and -45 or 45
+    local targetX = ballPos.X * 0.65
+    local targetY = math.max(2, ballPos.Y - 6)
+    return (Vector3.new(targetX, targetY, targetZ) - ballPos).Unit
+end
+
+-- ==========================================
+-- 3. LOGIC BLOCK CHÍNH & HẨY + SPIKE KHI PHỤC VỤ
+-- ==========================================
+local function doBlock(ball, hrp)
+    if firetouchinterest then
+        pcall(function()
+            firetouchinterest(hrp, ball, 0)
+            firetouchinterest(hrp, ball, 1)
+        end)
+    end
+
+    for _, remote in ipairs(Remotes.Block) do
+        if remote:IsA("RemoteEvent") then
+            pcall(function()
+                remote:FireServer(ball)
+                remote:FireServer("Block", ball)
+                remote:FireServer()
+            end)
+        end
+    end
+end
+
+local function doServeLiftAndSpike(ball, hrp)
+    local spikeDir = getOpponentSpikeDirection(ball.Position, hrp.Position)
+
+    if not ball.Anchored then
+        pcall(function()
+            if ball.Position.Y < hrp.Position.Y + 4.5 then
+                ball.AssemblyLinearVelocity = Vector3.new(spikeDir.X * 14, 34, spikeDir.Z * 14)
+            else
+                ball.AssemblyLinearVelocity = spikeDir * 78 + Vector3.new(0, -10, 0)
+            end
+        end)
+    end
+
+    if firetouchinterest then
+        pcall(function()
+            firetouchinterest(hrp, ball, 0)
+            firetouchinterest(hrp, ball, 1)
+        end)
+    end
+
+    for _, remote in ipairs(Remotes.Serve) do
+        if remote:IsA("RemoteEvent") then
+            pcall(function()
+                remote:FireServer(ball, spikeDir)
+                remote:FireServer()
+            end)
+        end
+    end
+
+    for _, remote in ipairs(Remotes.Spike) do
+        if remote:IsA("RemoteEvent") then
+            pcall(function()
+                remote:FireServer(ball, spikeDir, ball.Position + spikeDir * 20)
+                remote:FireServer("Spike", spikeDir)
+                remote:FireServer()
+            end)
+        end
+    end
+end
+
+RunService.Heartbeat:Connect(function()
+    if not State.AutoFarm then return end
+
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.Health <= 0 then return end
+
+    hrp.AssemblyAngularVelocity = Vector3.zero
+    hum.PlatformStand = false
+
+    local balls = getActiveBalls()
+    if #balls == 0 then return end
+
+    local targetBall = balls[1]
+    local bestDist = (targetBall.Position - hrp.Position).Magnitude
+    for i = 2, #balls do
+        local d = (balls[i].Position - hrp.Position).Magnitude
+        if d < bestDist then
+            bestDist = d
+            targetBall = balls[i]
+        end
+    end
+
+    local predictedPos = targetBall.Position + (targetBall.AssemblyLinearVelocity * 0.035)
+
+    if isServePhase(targetBall, hrp) then
+        hrp.CFrame = CFrame.lookAt(
+            predictedPos - Vector3.new(0, 1.2, 0),
+            predictedPos + getOpponentSpikeDirection(predictedPos, hrp.Position) * 15
+        )
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        doServeLiftAndSpike(targetBall, hrp)
+    else
+        hrp.CFrame = CFrame.new(predictedPos - Vector3.new(0, 0.5, 0))
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        doBlock(targetBall, hrp)
+    end
+end)
+
+-- ==========================================
+-- 4. AUTO VÀO ĐỘI & ANTI-AFK
+-- ==========================================
+LocalPlayer.Idled:Connect(function()
+    VirtualUser:CaptureController()
+    VirtualUser:ClickButton2(Vector2.new())
+end)
+
+task.spawn(function()
+    while task.wait(2.5) do
+        if State.AutoFarm then
+            for _, remote in ipairs(Remotes.Team) do
+                if remote:IsA("RemoteEvent") then
+                    pcall(function()
+                        remote:FireServer("Random")
+                        remote:FireServer()
+                    end)
+                end
+            end
+        end
+    end
+end)
+
+-- ==========================================
+-- 5. FIX LAG NHẸ (KHÔNG LÀM CHẬM BLOCK)
+-- ==========================================
+local function applyFixLag()
+    for _, v in ipairs(workspace:GetDescendants()) do
+        if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke") or v:IsA("Fire") or v:IsA("Sparkles") then
+            v.Enabled = false
+        elseif v:IsA("Decal") or v:IsA("Texture") then
+            v.Transparency = 1
+        elseif v:IsA("BasePart") then
+            v.Material = Enum.Material.SmoothPlastic
+            v.CastShadow = false
+        end
+    end
+    settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+end
+
+-- ==========================================
+-- 6. GIAO DIỆN SLIMESFARM (NỀN NHẠT KIỂU FLUENT + MÀU ĐỎ-VÀNG CŨ)
+-- ==========================================
+local sg = Instance.new("ScreenGui")
+sg.Name = "SlimesFarmUI"
+sg.ResetOnSpawn = false
+sg.Parent = CoreGui
+
+-- Nút tròn Avatar (Ẩn lúc đang chọn ngôn ngữ)
+local circleBtn = Instance.new("ImageButton")
+circleBtn.Name = "CircleToggle"
+circleBtn.Size = UDim2.new(0, 58, 0, 58)
+circleBtn.Position = UDim2.new(0.12, 0, 0.15, 0)
+circleBtn.BackgroundColor3 = Color3.fromRGB(28, 24, 34)
+circleBtn.BackgroundTransparency = 0.12
+circleBtn.Image = AVATAR_IMAGE_ID
+circleBtn.ScaleType = Enum.ScaleType.Crop
+circleBtn.AutoButtonColor = false
+circleBtn.ZIndex = 100
+circleBtn.Visible = false
+circleBtn.Parent = sg
+
+Instance.new("UICorner", circleBtn).CornerRadius = UDim.new(1, 0)
+
+local btnStroke = Instance.new("UIStroke")
+btnStroke.Color = Color3.fromRGB(235, 75, 92)
+btnStroke.Thickness = 2.4
+btnStroke.Transparency = 0.1
+btnStroke.Parent = circleBtn
+
+local fallbackLabel = Instance.new("TextLabel")
+fallbackLabel.Size = UDim2.new(1, 0, 1, 0)
+fallbackLabel.BackgroundTransparency = 1
+fallbackLabel.Text = "SF"
+fallbackLabel.Font = Enum.Font.GothamBlack
+fallbackLabel.TextSize = 18
+fallbackLabel.TextColor3 = Color3.fromRGB(255, 200, 90)
+fallbackLabel.ZIndex = 99
+fallbackLabel.Visible = (AVATAR_IMAGE_ID == "" or AVATAR_IMAGE_ID == "rbxassetid://0")
+fallbackLabel.Parent = circleBtn
+
+-- Khung Menu chính (Nền nhạt dịu xuyên thấu kiểu Fluent, giữ sắc đỏ-vàng cũ)
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 236, 0, 208)
+mainFrame.Position = UDim2.new(0.5, -118, 0.5, -104)
+mainFrame.BackgroundColor3 = Color3.fromRGB(34, 32, 42)
+mainFrame.BackgroundTransparency = 0.22
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Visible = false
+mainFrame.Parent = sg
+
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
+local frameStroke = Instance.new("UIStroke", mainFrame)
+frameStroke.Color = Color3.fromRGB(225, 70, 88)
+frameStroke.Thickness = 1.6
+frameStroke.Transparency = 0.2
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(0.7, 0, 0, 36)
+title.Position = UDim2.new(0.06, 0, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "SlimesFarm"
+title.Font = Enum.Font.GothamBlack
+title.TextSize = 16
+title.TextColor3 = Color3.fromRGB(255, 245, 240)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = mainFrame
+
+-- Nút đổi nhanh ngôn ngữ VI / EN ngay trên thanh tiêu đề
+local langSwitchBtn = Instance.new("TextButton")
+langSwitchBtn.Size = UDim2.new(0, 42, 0, 22)
+langSwitchBtn.Position = UDim2.new(1, -54, 0, 7)
+langSwitchBtn.BackgroundColor3 = Color3.fromRGB(54, 48, 64)
+langSwitchBtn.BackgroundTransparency = 0.15
+langSwitchBtn.Text = "VI"
+langSwitchBtn.Font = Enum.Font.GothamBold
+langSwitchBtn.TextSize = 11
+langSwitchBtn.TextColor3 = Color3.fromRGB(255, 205, 100)
+langSwitchBtn.AutoButtonColor = false
+langSwitchBtn.Parent = mainFrame
+Instance.new("UICorner", langSwitchBtn).CornerRadius = UDim.new(0, 6)
+
+local langSwitchStroke = Instance.new("UIStroke", langSwitchBtn)
+langSwitchStroke.Color = Color3.fromRGB(225, 70, 88)
+langSwitchStroke.Thickness = 1
+langSwitchStroke.Transparency = 0.35
+
+local divider = Instance.new("Frame")
+divider.Size = UDim2.new(0.88, 0, 0, 1)
+divider.Position = UDim2.new(0.06, 0, 0, 36)
+divider.BackgroundColor3 = Color3.fromRGB(225, 70, 88)
+divider.BackgroundTransparency = 0.65
+divider.BorderSizePixel = 0
+divider.Parent = mainFrame
+
+local UIUpdaters = {}
+
+local function createToggleRow(keyName, yPos, callback)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(0.88, 0, 0, 40)
+    row.Position = UDim2.new(0.06, 0, 0, yPos)
+    row.BackgroundColor3 = Color3.fromRGB(46, 44, 58)
+    row.BackgroundTransparency = 0.25
+    row.BorderSizePixel = 0
+    row.Parent = mainFrame
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+    local rowStroke = Instance.new("UIStroke", row)
+    rowStroke.Color = Color3.fromRGB(255, 255, 255)
+    rowStroke.Thickness = 1
+    rowStroke.Transparency = 0.9
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0.62, 0, 1, 0)
+    lbl.Position = UDim2.new(0.05, 0, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = Locale[State.Lang][keyName]
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 13
+    lbl.TextColor3 = Color3.fromRGB(242, 242, 248)
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local toggleBtn = Instance.new("TextButton")
+    toggleBtn.Size = UDim2.new(0, 58, 0, 26)
+    toggleBtn.Position = UDim2.new(1, -64, 0.5, -13)
+    toggleBtn.BackgroundColor3 = Color3.fromRGB(68, 65, 82)
+    toggleBtn.BackgroundTransparency = 0.1
+    toggleBtn.Text = Locale[State.Lang].Off
+    toggleBtn.Font = Enum.Font.GothamBold
+    toggleBtn.TextSize = 12
+    toggleBtn.TextColor3 = Color3.fromRGB(215, 215, 225)
+    toggleBtn.AutoButtonColor = false
+    toggleBtn.Parent = row
+    Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 6)
+
+    local isOn = false
+
+    local function refreshRow()
+        local L = Locale[State.Lang]
+        lbl.Text = L[keyName]
+        if isOn then
+            toggleBtn.BackgroundColor3 = Color3.fromRGB(220, 65, 85)
+            toggleBtn.BackgroundTransparency = 0.05
+            toggleBtn.Text = L.On
+            toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        else
+            toggleBtn.BackgroundColor3 = Color3.fromRGB(68, 65, 82)
+            toggleBtn.BackgroundTransparency = 0.1
+            toggleBtn.Text = L.Off
+            toggleBtn.TextColor3 = Color3.fromRGB(215, 215, 225)
+        end
+    end
+
+    table.insert(UIUpdaters, refreshRow)
+
+    toggleBtn.MouseButton1Click:Connect(function()
+        isOn = not isOn
+        refreshRow()
+        callback(isOn)
+    end)
+end
+
+createToggleRow("AutoFarm", 48, function(state)
+    State.AutoFarm = state
+end)
+
+createToggleRow("AutoExec", 98, function(state)
+    State.AutoExec = state
+    if state and queue_on_teleport then
+        pcall(function()
+            queue_on_teleport('loadstring(game:HttpGet("LINK_RAW_CUA_BAN"))()')
+        end)
+    end
+end)
+
+createToggleRow("FixLag", 148, function(state)
+    State.FixLag = state
+    if state then
+        applyFixLag()
+    end
+end)
+
+local function applyLanguage(langCode)
+    State.Lang = langCode
+    langSwitchBtn.Text = Locale[langCode].SwitchLabel
+    for _, updateFn in ipairs(UIUpdaters) do
+        updateFn()
+    end
+end
+
+langSwitchBtn.MouseButton1Click:Connect(function()
+    applyLanguage(State.Lang == "VI" and "EN" or "VI")
+end)
+
+-- ==========================================
+-- 7. BẢNG CHỌN NGÔN NGỮ LÚC BẬT SCRIPT
+-- ==========================================
+local langFrame = Instance.new("Frame")
+langFrame.Name = "LanguageSelector"
+langFrame.Size = UDim2.new(0, 250, 0, 148)
+langFrame.Position = UDim2.new(0.5, -125, 0.5, -74)
+langFrame.BackgroundColor3 = Color3.fromRGB(34, 32, 42)
+langFrame.BackgroundTransparency = 0.2
+langFrame.BorderSizePixel = 0
+langFrame.Active = true
+langFrame.Draggable = true
+langFrame.Parent = sg
+
+Instance.new("UICorner", langFrame).CornerRadius = UDim.new(0, 12)
+local langStroke = Instance.new("UIStroke", langFrame)
+langStroke.Color = Color3.fromRGB(225, 70, 88)
+langStroke.Thickness = 1.6
+langStroke.Transparency = 0.2
+
+local langTitle = Instance.new("TextLabel")
+langTitle.Size = UDim2.new(1, 0, 0, 34)
+langTitle.Position = UDim2.new(0, 0, 0, 8)
+langTitle.BackgroundTransparency = 1
+langTitle.Text = "SlimesFarm • Language"
+langTitle.Font = Enum.Font.GothamBlack
+langTitle.TextSize = 15
+langTitle.TextColor3 = Color3.fromRGB(255, 245, 240)
+langTitle.Parent = langFrame
+
+local langSub = Instance.new("TextLabel")
+langSub.Size = UDim2.new(0.9, 0, 0, 28)
+langSub.Position = UDim2.new(0.05, 0, 0, 40)
+langSub.BackgroundTransparency = 1
+langSub.Text = "Chọn ngôn ngữ / Choose your language"
+langSub.Font = Enum.Font.Gotham
+langSub.TextSize = 12
+langSub.TextColor3 = Color3.fromRGB(210, 210, 222)
+langSub.Parent = langFrame
+
+local function createLangOption(btnText, xPos, langCode)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 104, 0, 38)
+    btn.Position = UDim2.new(0, xPos, 0, 86)
+    btn.BackgroundColor3 = Color3.fromRGB(52, 48, 64)
+    btn.BackgroundTransparency = 0.15
+    btn.Text = btnText
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 13
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.AutoButtonColor = false
+    btn.Parent = langFrame
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+    local s = Instance.new("UIStroke", btn)
+    s.Color = Color3.fromRGB(225, 70, 88)
+    s.Thickness = 1.2
+    s.Transparency = 0.3
+
+    btn.MouseButton1Click:Connect(function()
+        applyLanguage(langCode)
+        langFrame:Destroy()
+        circleBtn.Visible = true
+        mainFrame.Visible = true
+    end)
+end
+
+createLangOption("Tiếng Việt", 16, "VI")
+createLangOption("English", 130, "EN")
+
+circleBtn.Draggable = true
+circleBtn.Active = true
+circleBtn.MouseButton1Click:Connect(function()
+    mainFrame.Visible = not mainFrame.Visible
+end)
