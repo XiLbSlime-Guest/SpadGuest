@@ -602,17 +602,26 @@ local function getBall()
 end
 
 local cachedHRP = nil
-local function getHRP()
-	if cachedHRP and cachedHRP.Parent and cachedHRP.Parent == player.Character then
-		return cachedHRP
-	end
+local cachedHum = nil
+local function getCharParts()
 	local c = player.Character
-	cachedHRP = c and c:FindFirstChild("HumanoidRootPart") or nil
-	return cachedHRP
+	if not c then
+		cachedHRP = nil
+		cachedHum = nil
+		return nil, nil
+	end
+	if not cachedHRP or cachedHRP.Parent ~= c then
+		cachedHRP = c:FindFirstChild("HumanoidRootPart")
+	end
+	if not cachedHum or cachedHum.Parent ~= c then
+		cachedHum = c:FindFirstChildOfClass("Humanoid")
+	end
+	return cachedHRP, cachedHum
 end
 
 player.CharacterAdded:Connect(function(c)
 	cachedHRP = c:WaitForChild("HumanoidRootPart", 5)
+	cachedHum = c:FindFirstChildOfClass("Humanoid")
 end)
 
 local function getTimestamp()
@@ -623,13 +632,14 @@ local function getTimestamp()
 	return tick()
 end
 
-local cachedMyServe = false
+-- Phat hien luot phuc vu/giao bong khi vao auto server giong video 1
+local cachedServeActive = false
 local lastServeCheck = 0
 
-local function isMyOwnServeTurn()
+local function isServeTurnActive(ball, hrp)
 	local now = os.clock()
-	if now - lastServeCheck < 0.2 then
-		return cachedMyServe
+	if now - lastServeCheck < 0.15 then
+		return cachedServeActive
 	end
 	lastServeCheck = now
 
@@ -637,7 +647,7 @@ local function isMyOwnServeTurn()
 		or player:GetAttribute("IsServing") == true
 		or player:GetAttribute("ServerTurn") == player.Name
 		or player:GetAttribute("CurrentServer") == player.Name then
-		cachedMyServe = true
+		cachedServeActive = true
 		return true
 	end
 
@@ -646,8 +656,8 @@ local function isMyOwnServeTurn()
 			for _, desc in ipairs(gui:GetDescendants()) do
 				if desc:IsA("TextLabel") and desc.Visible and typeof(desc.Text) == "string" then
 					local lower = desc.Text:lower()
-					if lower:find("you are now serving") or lower:find("you are serving") then
-						cachedMyServe = true
+					if lower:find("now serving") or lower:find("you are serving") or lower:find("serve") then
+						cachedServeActive = true
 						return true
 					end
 				end
@@ -655,7 +665,12 @@ local function isMyOwnServeTurn()
 		end
 	end
 
-	cachedMyServe = false
+	if ball and hrp and ball.AssemblyLinearVelocity.Magnitude < 2.5 and ball.Position.Y < (hrp.Position.Y + 5.5) then
+		cachedServeActive = true
+		return true
+	end
+
+	cachedServeActive = false
 	return false
 end
 
@@ -685,44 +700,39 @@ local function hasBallCrossedCourt(ball, hrp)
 	return false
 end
 
--- Huong danh: khi phuc vu se tung/hay bong len va qua luoi; khi rally se danh qua lai sang san doi dien
+-- Huong danh zick-zack qua lai san doi dien nhu video 2
 local function getAimDirection(ball, hrp, servingNow)
 	if not ball or not hrp then
 		return cam and cam.CFrame.LookVector or Vector3.new(0, 0, -1)
 	end
 	local netPart = getNetPart()
+	local zigzagX = math.sign(math.sin(os.clock() * 9)) * 7.5
 	if servingNow then
-		local fwd = Vector3.new(0, 0, -1)
+		local signZ = -1
 		if netPart and netPart:IsA("BasePart") then
 			local deltaZ = netPart.Position.Z - hrp.Position.Z
-			local signZ = math.abs(deltaZ) > 0.05 and math.sign(deltaZ) or -1
-			fwd = Vector3.new(-ball.Position.X * 0.04, 0, signZ * 18)
-			if fwd.Magnitude > 0.05 then
-				fwd = fwd.Unit
-			else
-				fwd = Vector3.new(0, 0, signZ)
-			end
-		else
-			local flatLook = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
-			if flatLook.Magnitude > 0.05 then
-				fwd = flatLook.Unit
+			if math.abs(deltaZ) > 0.05 then
+				signZ = math.sign(deltaZ)
 			end
 		end
-		-- Tung/hay len cao va day qua luoi
-		return (fwd * 0.76 + Vector3.new(0, 0.65, 0)).Unit
+		return Vector3.new(zigzagX * 0.25, 9.5, signZ * 16).Unit
 	end
 
 	local targetPos = ball.Position
 	if netPart and netPart:IsA("BasePart") then
 		local sideSign = math.sign(netPart.Position.Z - hrp.Position.Z)
 		if sideSign == 0 then sideSign = -1 end
-		targetPos = Vector3.new(ball.Position.X * 0.45, ball.Position.Y + 0.35, netPart.Position.Z + (sideSign * 22))
+		targetPos = Vector3.new(zigzagX, ball.Position.Y - 0.8, netPart.Position.Z + (sideSign * 18))
 	else
 		local flatForward = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
-		if flatForward.Magnitude > 0.01 then
-			targetPos = ball.Position + (flatForward.Unit * 20)
+		if flatForward.Magnitude < 0.01 then
+			flatForward = Vector3.new(0, 0, -1)
+		else
+			flatForward = flatForward.Unit
 		end
+		targetPos = ball.Position + (flatForward * 18) + Vector3.new(zigzagX, -0.8, 0)
 	end
+
 	local dir = targetPos - ball.Position
 	if dir.Magnitude < 0.05 then
 		return hrp.CFrame.LookVector
@@ -730,19 +740,30 @@ local function getAimDirection(ball, hrp, servingNow)
 	return dir.Unit
 end
 
--- Bam sat bong on dinh khi len cao va khi phuc vu, khong bi giat
+-- Bam sat bong zick-zack nhip nhang khi banh bay len cao, tranh bi giat nguoc o do cao lon
 RunService.Heartbeat:Connect(function(dt)
 	if not autoFarmOn() then return end
 	local ball = select(1, getBall())
-	local hrp = getHRP()
+	local hrp, hum = getCharParts()
 	if not ball or not hrp then return end
+
+	if hum then
+		hum.PlatformStand = false
+	end
 
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
-	local alpha = math.clamp(1 - math.exp(-55 * dt), 0.75, 0.96)
-	local pos = hrp.Position:Lerp(ball.Position, alpha)
+
+	local servingNow = isServeTurnActive(ball, hrp) and not hasBallCrossedCourt(ball, hrp)
+	local zigzagOffset = servingNow
+		and Vector3.new(math.sin(os.clock() * 14) * 1.4, 0.35, 0)
+		or Vector3.new(math.sin(os.clock() * 18) * 1.8, math.cos(os.clock() * 14) * 0.45, 0)
+
+	local goalPos = ball.Position + zigzagOffset
+	local alpha = math.clamp(1 - math.exp(-36 * dt), 0.35, 0.82)
+	local smoothPos = hrp.Position:Lerp(goalPos, alpha)
 	local _, yaw, roll = hrp.CFrame:ToOrientation()
-	hrp.CFrame = CFrame.new(pos) * CFrame.fromOrientation(0, yaw, roll)
+	hrp.CFrame = CFrame.new(smoothPos) * CFrame.fromOrientation(0, yaw, roll)
 end)
 
 local inFlight = 0
@@ -752,12 +773,12 @@ task.spawn(function()
 	while true do
 		if autoFarmOn() then
 			local ball, bid = getBall()
-			local hrp = getHRP()
+			local hrp = select(1, getCharParts())
 			if ball and bid ~= 0 and hrp and inFlight < 5 then
-				local myServingNow = isMyOwnServeTurn() and not hasBallCrossedCourt(ball, hrp)
-				local aiming = getAimDirection(ball, hrp, myServingNow)
-				local moveName = myServingNow and "Serve" or "Block"
-				local tilt = myServingNow and aiming or Vector3.new(0, 1, 0)
+				local servingNow = isServeTurnActive(ball, hrp) and not hasBallCrossedCourt(ball, hrp)
+				local aiming = getAimDirection(ball, hrp, servingNow)
+				local moveName = servingNow and "Serve" or "Block"
+				local tilt = servingNow and Vector3.new(0, 1, 0.4).Unit or Vector3.new(0, 1, 0)
 				local ts = getTimestamp()
 				local key = moveName .. math.random(1000000, 9999999)
 
