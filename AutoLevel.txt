@@ -6,7 +6,6 @@ local UserInputService = game:GetService("UserInputService")
 local TeleportService = game:GetService("TeleportService")
 local Lighting = game:GetService("Lighting")
 local GuiService = game:GetService("GuiService")
-local ContentProvider = game:GetService("ContentProvider")
 local VirtualUser = game:GetService("VirtualUser")
 
 local player = Players.LocalPlayer
@@ -48,12 +47,8 @@ local Interact = getRF("BallService", "Interact")
 local UpdateTilt = getRF("BallService", "UpdateTilt")
 local RequestJoin = getRF("GameService", "RequestJoin")
 
-local ASSET_NUMERIC_ID = "76589176339960"
-local AVATAR_CANDIDATES = {
-	"rbxthumb://type=Asset&id=" .. ASSET_NUMERIC_ID .. "&w=420&h=420",
-	"rbxassetid://" .. ASSET_NUMERIC_ID,
-	"https://www.roblox.com/asset-thumbnail/image?assetId=" .. ASSET_NUMERIC_ID .. "&width=420&height=420&format=png",
-}
+local PRIMARY_AVATAR = "rbxassetid://122586514570419"
+local FALLBACK_AVATAR = "rbxassetid://76589176339960"
 local ICON_CLOSE = "rbxassetid://110786993356448"
 
 local existingGui = playerGui:FindFirstChild("SlimesFarm") or playerGui:FindFirstChild("SlimesHub")
@@ -67,49 +62,37 @@ sg.ResetOnSpawn = false
 sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = playerGui
 
-local function applyAvatarImage(imgObj)
+local function applyAvatarSafe(imgObj)
 	if not imgObj then return end
-	local idx = 1
-	imgObj.Image = AVATAR_CANDIDATES[idx]
-
-	task.spawn(function()
-		for _ = 1, 6 do
-			if not imgObj or not imgObj.Parent then break end
-			pcall(function()
-				ContentProvider:PreloadAsync({ imgObj })
-			end)
-			if imgObj.IsLoaded then
-				break
-			end
-			task.wait(1.8)
-			if imgObj and imgObj.Parent and not imgObj.IsLoaded then
-				idx = (idx % #AVATAR_CANDIDATES) + 1
-				imgObj.Image = AVATAR_CANDIDATES[idx]
-			end
+	imgObj.Image = PRIMARY_AVATAR
+	task.delay(2.5, function()
+		if imgObj and imgObj.Parent and not imgObj.IsLoaded then
+			imgObj.Image = FALLBACK_AVATAR
 		end
 	end)
 end
 
 local circleBtn = Instance.new("ImageButton")
 circleBtn.Name = "CircleToggle"
-circleBtn.Size = UDim2.new(0, 50, 0, 50)
+circleBtn.Size = UDim2.new(0, 52, 0, 52)
 circleBtn.Position = UDim2.new(0.14, 0, 0.14, 0)
 circleBtn.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
-circleBtn.BackgroundTransparency = 0.08
+circleBtn.BackgroundTransparency = 0
+circleBtn.ImageColor3 = Color3.fromRGB(255, 255, 255)
 circleBtn.ScaleType = Enum.ScaleType.Crop
 circleBtn.BorderSizePixel = 0
 circleBtn.Visible = true
 circleBtn.Parent = sg
-applyAvatarImage(circleBtn)
+applyAvatarSafe(circleBtn)
 
 local circleCorner = Instance.new("UICorner")
 circleCorner.CornerRadius = UDim.new(1, 0)
 circleCorner.Parent = circleBtn
 
 local circleStroke = Instance.new("UIStroke")
-circleStroke.Color = Color3.fromRGB(95, 115, 145)
-circleStroke.Transparency = 0.25
-circleStroke.Thickness = 1.6
+circleStroke.Color = Color3.fromRGB(105, 130, 170)
+circleStroke.Transparency = 0.15
+circleStroke.Thickness = 1.8
 circleStroke.Parent = circleBtn
 
 local main = Instance.new("Frame")
@@ -418,7 +401,7 @@ onAutoExecuChanged(function(enabled)
 	end
 end)
 
--- Fix Lag toi uu muot hon (ngan sach thoi gian moi frame, khong cham bong)
+-- Fix Lag toi uu muot (ngan sach thoi gian moi frame, khong cham bong)
 local fixLagActive = false
 local fixLagConn = nil
 local strippedObjects = setmetatable({}, { __mode = "k" })
@@ -645,7 +628,7 @@ local lastServeCheck = 0
 
 local function isMyOwnServeTurn()
 	local now = os.clock()
-	if now - lastServeCheck < 0.25 then
+	if now - lastServeCheck < 0.2 then
 		return cachedMyServe
 	end
 	lastServeCheck = now
@@ -702,35 +685,42 @@ local function hasBallCrossedCourt(ball, hrp)
 	return false
 end
 
+-- Huong danh: khi phuc vu se tung/hay bong len va qua luoi; khi rally se danh qua lai sang san doi dien
 local function getAimDirection(ball, hrp, servingNow)
 	if not ball or not hrp then
 		return cam and cam.CFrame.LookVector or Vector3.new(0, 0, -1)
 	end
 	local netPart = getNetPart()
 	if servingNow then
-		local fwd = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+		local fwd = Vector3.new(0, 0, -1)
 		if netPart and netPart:IsA("BasePart") then
-			local toNet = Vector3.new(netPart.Position.X - ball.Position.X, 0, netPart.Position.Z - ball.Position.Z)
-			if toNet.Magnitude > 0.1 then
-				fwd = toNet.Unit
+			local deltaZ = netPart.Position.Z - hrp.Position.Z
+			local signZ = math.abs(deltaZ) > 0.05 and math.sign(deltaZ) or -1
+			fwd = Vector3.new(-ball.Position.X * 0.04, 0, signZ * 18)
+			if fwd.Magnitude > 0.05 then
+				fwd = fwd.Unit
+			else
+				fwd = Vector3.new(0, 0, signZ)
 			end
-		elseif fwd.Magnitude < 0.05 then
-			fwd = Vector3.new(0, 0, -1)
 		else
-			fwd = fwd.Unit
+			local flatLook = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+			if flatLook.Magnitude > 0.05 then
+				fwd = flatLook.Unit
+			end
 		end
-		return (fwd * 0.72 + Vector3.new(0, 0.68, 0)).Unit
+		-- Tung/hay len cao va day qua luoi
+		return (fwd * 0.76 + Vector3.new(0, 0.65, 0)).Unit
 	end
 
 	local targetPos = ball.Position
 	if netPart and netPart:IsA("BasePart") then
 		local sideSign = math.sign(netPart.Position.Z - hrp.Position.Z)
 		if sideSign == 0 then sideSign = -1 end
-		targetPos = Vector3.new(ball.Position.X * 0.5, ball.Position.Y + 0.5, netPart.Position.Z + (sideSign * 18))
+		targetPos = Vector3.new(ball.Position.X * 0.45, ball.Position.Y + 0.35, netPart.Position.Z + (sideSign * 22))
 	else
 		local flatForward = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
 		if flatForward.Magnitude > 0.01 then
-			targetPos = ball.Position + (flatForward.Unit * 16)
+			targetPos = ball.Position + (flatForward.Unit * 20)
 		end
 	end
 	local dir = targetPos - ball.Position
@@ -740,6 +730,7 @@ local function getAimDirection(ball, hrp, servingNow)
 	return dir.Unit
 end
 
+-- Bam sat bong on dinh khi len cao va khi phuc vu, khong bi giat
 RunService.Heartbeat:Connect(function(dt)
 	if not autoFarmOn() then return end
 	local ball = select(1, getBall())
@@ -748,10 +739,10 @@ RunService.Heartbeat:Connect(function(dt)
 
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
-	local alpha = math.clamp(1 - math.exp(-32 * dt), 0.25, 0.92)
-	local smoothPos = hrp.Position:Lerp(ball.Position, alpha)
+	local alpha = math.clamp(1 - math.exp(-55 * dt), 0.75, 0.96)
+	local pos = hrp.Position:Lerp(ball.Position, alpha)
 	local _, yaw, roll = hrp.CFrame:ToOrientation()
-	hrp.CFrame = CFrame.new(smoothPos) * CFrame.fromOrientation(0, yaw, roll)
+	hrp.CFrame = CFrame.new(pos) * CFrame.fromOrientation(0, yaw, roll)
 end)
 
 local inFlight = 0
@@ -762,11 +753,11 @@ task.spawn(function()
 		if autoFarmOn() then
 			local ball, bid = getBall()
 			local hrp = getHRP()
-			if ball and bid ~= 0 and hrp and inFlight < 4 then
+			if ball and bid ~= 0 and hrp and inFlight < 5 then
 				local myServingNow = isMyOwnServeTurn() and not hasBallCrossedCourt(ball, hrp)
 				local aiming = getAimDirection(ball, hrp, myServingNow)
 				local moveName = myServingNow and "Serve" or "Block"
-				local tilt = myServingNow and Vector3.new(0, 1, 0.35).Unit or Vector3.new(0, 1, 0)
+				local tilt = myServingNow and aiming or Vector3.new(0, 1, 0)
 				local ts = getTimestamp()
 				local key = moveName .. math.random(1000000, 9999999)
 
@@ -810,7 +801,7 @@ task.spawn(function()
 				end
 
 				local nowTick = os.clock()
-				if UpdateTilt and (nowTick - lastTiltSent > 0.3) then
+				if UpdateTilt and (nowTick - lastTiltSent > 0.22) then
 					lastTiltSent = nowTick
 					task.spawn(function()
 						pcall(function()
@@ -826,6 +817,7 @@ task.spawn(function()
 	end
 end)
 
+-- Tu dong vao 1 team ngau nhien ngay khi bat script
 local function isInMatchTeam()
 	if player.Team and player.Team.Name ~= "Neutral" and player.Team.Name ~= "Lobby" then
 		return true
