@@ -12,7 +12,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 local cam = workspace.CurrentCamera
 
 -- ==========================================
--- PHAN CHINH CUA SLIMESFARM (KHONG KEY)
+-- PHAN CHINH CUA SLIMESFARM (ORBIT TP + FAST BLOCK)
 -- ==========================================
 local function getRF(serviceName, name)
 	local ok, rf = pcall(function()
@@ -541,8 +541,55 @@ local function getTimestamp()
 	return tick()
 end
 
--- TP dinh sat tam bong voi tu the dung thang
-local function stickToBall()
+-- Du doan diem bong sap roi va TP xoay quanh (orbit) ngay cho do
+local ORBIT_RADIUS = 3.2
+local ORBIT_SPEED = 14
+local FALL_LOOKAHEAD = 0.14
+
+local function getLandingOrbitCFrame(ball)
+	local pos = ball.Position
+	local vel = ball.AssemblyLinearVelocity
+	local predictedPos = pos
+
+	if vel.Magnitude > 0.5 then
+		local tLook = FALL_LOOKAHEAD
+		predictedPos = Vector3.new(
+			pos.X + vel.X * tLook,
+			pos.Y + vel.Y * tLook - 0.5 * workspace.Gravity * tLook * tLook,
+			pos.Z + vel.Z * tLook
+		)
+	end
+
+	-- Neu bong dang roi xuong, bam sat cao do diem roi/chan bong de chan nhanh
+	local targetCenter = predictedPos
+	if vel.Y < -2 then
+		local rayParams = RaycastParams.new()
+		rayParams.FilterType = Enum.RaycastFilterType.Exclude
+		local ignoreList = {}
+		if player.Character then table.insert(ignoreList, player.Character) end
+		table.insert(ignoreList, ball)
+		rayParams.FilterDescendantsInstances = ignoreList
+
+		local hit = workspace:Raycast(predictedPos, Vector3.new(0, -35, 0), rayParams)
+		if hit then
+			local groundY = hit.Position.Y + 2.4
+			if predictedPos.Y < groundY + 4.5 then
+				targetCenter = Vector3.new(predictedPos.X, math.max(predictedPos.Y, groundY), predictedPos.Z)
+			end
+		end
+	end
+
+	local angle = tick() * ORBIT_SPEED
+	local offset = Vector3.new(
+		math.cos(angle) * ORBIT_RADIUS,
+		0,
+		math.sin(angle) * ORBIT_RADIUS
+	)
+	local orbitPos = targetCenter + offset
+	return CFrame.lookAt(orbitPos, Vector3.new(targetCenter.X, orbitPos.Y, targetCenter.Z))
+end
+
+local function orbitAroundLandingBall()
 	if not autoFarmOn() then return end
 	local ball = select(1, getBall())
 	local hrp = getHRP()
@@ -550,82 +597,100 @@ local function stickToBall()
 		pcall(function()
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
-			local keepRot = hrp.CFrame - hrp.CFrame.Position
-			hrp.CFrame = CFrame.new(ball.Position) * keepRot
+			hrp.CFrame = getLandingOrbitCFrame(ball)
 		end)
 	end
 end
 
-RunService.RenderStepped:Connect(stickToBall)
-RunService.Heartbeat:Connect(stickToBall)
+RunService.RenderStepped:Connect(orbitAroundLandingBall)
+RunService.Heartbeat:Connect(orbitAroundLandingBall)
 
--- Vong lap Block toc do cao song song CreateHitbox + Interact
+-- Vong lap Block nhanh nhat (burst song song CreateHitbox + Interact + UpdateTilt)
 local inFlight = 0
 local lastTiltSent = 0
+local blockSeq = 0
+
+local function fireBlockBurst(ball, bid, hrp)
+	local look = cam and cam.CFrame.LookVector or hrp.CFrame.LookVector
+	local move = hrp.CFrame.LookVector
+	local tilt = Vector3.new(0, 1, 0)
+	local ts = getTimestamp()
+
+	for _ = 1, 2 do
+		if inFlight >= 12 then break end
+		blockSeq += 1
+		local key = "Block" .. tostring(blockSeq) .. "_" .. tostring(math.random(1000, 9999))
+
+		if CreateHitbox then
+			inFlight += 1
+			task.spawn(function()
+				pcall(function()
+					CreateHitbox:InvokeServer({
+						BallId = bid,
+						Charge = 1,
+						Key = key,
+						ClientTimestamp = ts,
+						Move = "Block"
+					})
+				end)
+				inFlight -= 1
+			end)
+		end
+
+		if Interact then
+			inFlight += 1
+			task.spawn(function()
+				pcall(function()
+					Interact:InvokeServer({
+						Charge = 1,
+						Move = "Block",
+						SpecialCharge = 0,
+						TiltDirection = tilt,
+						BallId = bid,
+						MoveDirection = move,
+						Key = key,
+						From = "Client",
+						LookVector = look,
+						Timestamp = ts,
+						ClientCanRunSpecial = false,
+						CustomClient = {}
+					})
+				end)
+				inFlight -= 1
+			end)
+		end
+	end
+
+	if UpdateTilt and (tick() - lastTiltSent > 0.12) then
+		lastTiltSent = tick()
+		task.spawn(function()
+			pcall(function()
+				UpdateTilt:InvokeServer(tilt)
+			end)
+		end)
+	end
+end
+
+RunService.Heartbeat:Connect(function()
+	if not autoFarmOn() then return end
+	local ball, bid = getBall()
+	local hrp = getHRP()
+	if ball and bid ~= 0 and hrp then
+		fireBlockBurst(ball, bid, hrp)
+	end
+end)
 
 task.spawn(function()
 	while true do
 		if autoFarmOn() then
 			local ball, bid = getBall()
 			local hrp = getHRP()
-			if ball and bid ~= 0 and hrp and inFlight < 6 then
-				local look = cam and cam.CFrame.LookVector or hrp.CFrame.LookVector
-				local move = hrp.CFrame.LookVector
-				local tilt = Vector3.new(0, 1, 0)
-				local ts = getTimestamp()
-				local key = "Block" .. math.random(1000000, 9999999)
-
-				if CreateHitbox then
-					inFlight += 1
-					task.spawn(function()
-						pcall(function()
-							CreateHitbox:InvokeServer({
-								BallId = bid,
-								Charge = 1,
-								Key = key,
-								ClientTimestamp = ts,
-								Move = "Block"
-							})
-						end)
-						inFlight -= 1
-					end)
-				end
-
-				if Interact then
-					inFlight += 1
-					task.spawn(function()
-						pcall(function()
-							Interact:InvokeServer({
-								Charge = 1,
-								Move = "Block",
-								SpecialCharge = 0,
-								TiltDirection = tilt,
-								BallId = bid,
-								MoveDirection = move,
-								Key = key,
-								From = "Client",
-								LookVector = look,
-								Timestamp = ts,
-								ClientCanRunSpecial = false,
-								CustomClient = {}
-							})
-						end)
-						inFlight -= 1
-					end)
-				end
-
-				if UpdateTilt and (tick() - lastTiltSent > 0.25) then
-					lastTiltSent = tick()
-					task.spawn(function()
-						pcall(function()
-							UpdateTilt:InvokeServer(tilt)
-						end)
-					end)
-				end
+			if ball and bid ~= 0 and hrp then
+				fireBlockBurst(ball, bid, hrp)
 			end
-			task.wait(0.015)
+			task.wait()
 		else
-			task.wait(0.08)
+			task.wait(0.05)
 		end
 	end
 end)
