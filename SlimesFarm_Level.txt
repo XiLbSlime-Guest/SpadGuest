@@ -1,774 +1,676 @@
-local _0xA1B2 = (function(...)
-	local _0xC3D4 = string.char
-	local _0xE5F6 = string.byte
-	local _0xG7H8 = table.concat
-	local _0xI9J0 = tonumber
-	local _0xK1L2 = pcall
-	local _0xM3N4 = tostring
-	local _0xO5P6 = type
-	local _0xQ7R8 = typeof
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local TeleportService = game:GetService("TeleportService")
+local Lighting = game:GetService("Lighting")
+local GuiService = game:GetService("GuiService")
 
-	local function _0xD(s)
-		local out = {}
-		for i = 1, #s do
-			local b = _0xE5F6(s, i)
-			out[i] = _0xC3D4(bit32.bxor(b, 0x5A))
-		end
-		return _0xG7H8(out)
-	end
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local cam = workspace.CurrentCamera
 
-	local _0xS = {
-		Players = _0xD("\x0a\x36\x3b\x23\x3f\x28\x29"),
-		RS = _0xD("\x08\x3f\x2a\x33\x28\x3b\x3e\x3b\x2e\x3f\x3d\x09\x2e\x35\x3b\x3d\x3f"),
-		RunService = _0xD("\x08\x2f\x34\x09\x33\x28\x2c\x33\x39\x3f"),
-		TweenService = _0xD("\x0e\x2d\x3f\x3f\x34\x09\x33\x28\x2c\x33\x39\x3f"),
-		UserInputService = _0xD("\x0f\x29\x3f\x28\x13\x34\x2a\x2f\x2e\x09\x33\x28\x2c\x33\x39\x3f"),
-		TeleportService = _0xD("\x0e\x3f\x36\x3f\x2a\x35\x28\x2e\x09\x33\x28\x2c\x33\x39\x3f"),
-		Lighting = _0xD("\x16\x33\x3d\x32\x2e\x33\x34\x3d"),
-		GuiService = _0xD("\x1d\x2f\x33\x09\x33\x28\x2c\x33\x39\x3f"),
-		RbxAnalytics = _0xD("\x08\x38\x22\x1b\x34\x3b\x36\x23\x2e\x33\x39\x29\x09\x33\x28\x2c\x33\x39\x3f"),
-		KeyUrl = _0xD("\x32\x2e\x2e\x2a\x22\x60\x75\x75\x28\x3b\x2d\x74\x3d\x33\x2e\x38\x2f\x36\x35\x39\x74\x3d\x35\x32\x75\x02\x33\x16\x38\x09\x36\x33\x37\x3f\x77\x1d\x2f\x3f\x29\x2e\x75\x09\x2a\x3b\x3e\x1d\x2f\x3f\x29\x2e\x75\x37\x3b\x33\x34\x75\x31\x3f\x23\x29\x74\x2e\x22\x2e"),
-		GetKeyUrl = _0xD("\x32\x2e\x2e\x2a\x22\x60\x75\x75\x3d\x33\x2e\x38\x2f\x36\x35\x39\x74\x3d\x35\x37\x75\x02\x33\x16\x38\x09\x36\x33\x37\x3f\x77\x1d\x2f\x3f\x29\x2e\x75\x09\x2a\x3b\x3e\x1d\x2f\x3f\x29\x2e"),
-		SaveFile = _0xD("\x09\x36\x33\x37\x3f\x28\x1c\x3b\x28\x37\x05\x11\x3f\x23\x05\x2e\x22\x2e"),
-		GuiName = _0xD("\x09\x36\x33\x37\x3f\x28\x1c\x3b\x28\x37"),
-		KeyGuiName = _0xD("\x09\x36\x33\x37\x3f\x28\x1c\x3b\x28\x37\x11\x3f\x23"),
-		AssetId = _0xD("\x6d\x6c\x6f\x62\x63\x6d\x6d\x69\x69\x6c\x63\x6a"),
-		CloseIcon = _0xD("\x6b\x6b\x6a\x62\x6c\x63\x63\x69\x69\x69\x6e\x6e\x62\x62"),
-	}
+-- ==========================================
+-- PHAN CHINH CUA SLIMESFARM (KHONG KEY)
+-- ==========================================
+local function getRF(serviceName, name)
+	local ok, rf = pcall(function()
+		return RS.Packages._Index["sleitnick_knit@1.7.0"].knit.Services[serviceName].RF[name]
+	end)
+	if ok and rf then return rf end
 
-	local function _0xSVC(n)
-		return game:GetService(n)
-	end
-
-	local Players = _0xSVC(_0xS.Players)
-	local RS = _0xSVC(_0xS.RS)
-	local RunService = _0xSVC(_0xS.RunService)
-	local TweenService = _0xSVC(_0xS.TweenService)
-	local UserInputService = _0xSVC(_0xS.UserInputService)
-	local TeleportService = _0xSVC(_0xS.TeleportService)
-	local Lighting = _0xSVC(_0xS.Lighting)
-	local GuiService = _0xSVC(_0xS.GuiService)
-	local RbxAnalytics = _0xSVC(_0xS.RbxAnalytics)
-
-	local player = Players.LocalPlayer
-	local playerGui = player:WaitForChild(_0xD("\x0a\x36\x3b\x23\x3f\x28\x1d\x2f\x33"))
-	local cam = workspace.CurrentCamera
-
-	local function _0xHWID()
-		if _0xQ7R8(gethwid) == _0xD("\x3c\x2f\x34\x39\x2e\x33\x35\x34") then
-			local ok, id = _0xK1L2(gethwid)
-			if ok and id and _0xM3N4(id) ~= "" then
-				return _0xM3N4(id)
-			end
-		end
-		local ok2, cid = _0xK1L2(function()
-			return RbxAnalytics:GetClientId()
-		end)
-		return (ok2 and cid and _0xM3N4(cid) ~= "") and _0xM3N4(cid) or _0xD("\x0f\x14\x11\x15\x1f\x14\x14\x05\x1e\x3f\x2c\x33\x39\x3f")
-	end
-
-	local CUR_HWID = _0xHWID()
-
-	local function _0xCHK(inpKey)
-		if not inpKey or inpKey == "" then
-			return false, _0xD("\x0c\x2f\x33\x36\x33\x34\x3d\x7a\x36\x35\x34\x3d\x7a\x34\x32\x3b\x2a\x7a\x11\x3f\x23\x7b")
-		end
-		if CUR_HWID == _0xD("\x0f\x14\x11\x15\x1f\x14\x14\x05\x1e\x3f\x2c\x33\x39\x3f") then
-			return false, _0xD("\x11\x32\x35\x34\x3d\x7a\x36\x3b\x23\x7a\x3e\x2f\x35\x39\x7a\x37\x3b\x7a\x12\x0d\x13\x1e\x7a\x2e\x32\x33\x3f\x2e\x38\x33\x7b")
-		end
-		local ok, body = _0xK1L2(function()
-			return game:HttpGet(_0xS.KeyUrl .. _0xD("\x65\x2e\x67") .. _0xM3N4(os.time()))
-		end)
-		if not ok or _0xO5P6(body) ~= _0xD("\x29\x2e\x28\x33\x34\x3d") then
-			return false, _0xD("\x11\x32\x35\x34\x3d\x7a\x2e\x3b\x33\x7a\x3e\x2f\x35\x39\x7a\x3e\x3b\x34\x32\x7a\x39\x3b\x22\x7a\x11\x3f\x23\x7b")
-		end
-		for line in body:gmatch(_0xD("\x06\x28\x28\x34\x28\x06")) do
-			local tr = line:match(_0xD("\x7e\x25\x29\x2a\x72\x25\x29\x2a\x74\x25\x29\x2a\x7f"))
-			if tr and tr ~= "" and tr:sub(1, 1) ~= _0xD("\x79") then
-				local k, h = tr:match(_0xD("\x7e\x25\x72\x25\x60\x29\x2a\x7f\x25\x29\x2a\x60\x25\x29\x2a\x74\x25\x29\x2a\x7f"))
-				if k and h and k == inpKey then
-					if h == CUR_HWID then
-						return true, _0xD("\x02\x3b\x39\x2e\x32\x2f\x39\x7a\x2e\x32\x3b\x34\x32\x7a\x39\x35\x34\x3d\x7b")
-					else
-						return false, _0xD("\x11\x3f\x23\x7a\x34\x3b\x23\x7a\x3e\x3b\x7a\x31\x36\x35\x22\x3b\x7a\x39\x32\x35\x7a\x2e\x32\x33\x3f\x2e\x7a\x31\x32\x35\x39\x7b")
+	local ok2, rf2 = pcall(function()
+		local packages = RS:FindFirstChild("Packages")
+		if not packages then return nil end
+		local index = packages:FindFirstChild("_Index")
+		if not index then return nil end
+		for _, folder in index:GetChildren() do
+			if folder.Name:find("knit") then
+				local path = folder:FindFirstChild("knit")
+				if path then
+					local svc = path:FindFirstChild("Services") and path.Services:FindFirstChild(serviceName)
+					if svc then
+						local folderRF = svc:FindFirstChild("RF")
+						if folderRF then return folderRF:FindFirstChild(name) end
 					end
 				end
 			end
 		end
-		return false, _0xD("\x11\x3f\x23\x7a\x29\x3b\x33\x7b\x7a\x39\x32\x2f\x3b\x7a\x3d\x3b\x34\x7a\x12\x0d\x13\x1e\x7a\x32\x35\x39\x7a\x3e\x3b\x7a\x38\x33\x7a\x22\x33\x35\x3b\x7b")
-	end
+		return nil
+	end)
+	return ok2 and rf2 or nil
+end
 
-	local exKey = playerGui:FindFirstChild(_0xS.KeyGuiName)
-	if exKey then exKey:Destroy() end
+local CreateHitbox = getRF("BallService", "CreateHitbox")
+local Interact = getRF("BallService", "Interact")
+local UpdateTilt = getRF("BallService", "UpdateTilt")
+local RequestJoin = getRF("GameService", "RequestJoin")
 
-	local activeKey = nil
-	if _0xQ7R8(isfile) == _0xD("\x3c\x2f\x34\x39\x2e\x33\x35\x34") and _0xQ7R8(readfile) == _0xD("\x3c\x2f\x34\x39\x2e\x33\x35\x34") and isfile(_0xS.SaveFile) then
-		local okR, sv = _0xK1L2(readfile, _0xS.SaveFile)
-		if okR and _0xO5P6(sv) == _0xD("\x29\x2e\x28\x33\x34\x3d") then
-			local cl = sv:match(_0xD("\x7e\x25\x29\x2a\x72\x25\x29\x2a\x74\x25\x29\x2a\x7f"))
-			if _0xCHK(cl) then activeKey = cl end
+local ASSET_NUMERIC_ID = "76589176339960"
+local AVATAR_THUMB = "rbxthumb://type=Asset&id=" .. ASSET_NUMERIC_ID .. "&w=420&h=420"
+local AVATAR_FALLBACK = "rbxassetid://" .. ASSET_NUMERIC_ID
+local ICON_CLOSE = "rbxassetid://110786993356448"
+
+local existingGui = playerGui:FindFirstChild("SlimesFarm") or playerGui:FindFirstChild("SlimesHub")
+if existingGui then
+	existingGui:Destroy()
+end
+
+local sg = Instance.new("ScreenGui")
+sg.Name = "SlimesFarm"
+sg.ResetOnSpawn = false
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.Parent = playerGui
+
+local function applyAvatarImage(imgObj)
+	imgObj.Image = AVATAR_THUMB
+	task.delay(2, function()
+		if imgObj and imgObj.Parent and not imgObj.IsLoaded then
+			imgObj.Image = AVATAR_FALLBACK
+		end
+	end)
+end
+
+local circleBtn = Instance.new("ImageButton")
+circleBtn.Name = "CircleToggle"
+circleBtn.Size = UDim2.new(0, 50, 0, 50)
+circleBtn.Position = UDim2.new(0.14, 0, 0.14, 0)
+circleBtn.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+circleBtn.BackgroundTransparency = 0.08
+circleBtn.ScaleType = Enum.ScaleType.Crop
+circleBtn.BorderSizePixel = 0
+circleBtn.Visible = true
+circleBtn.Parent = sg
+applyAvatarImage(circleBtn)
+
+local circleCorner = Instance.new("UICorner")
+circleCorner.CornerRadius = UDim.new(1, 0)
+circleCorner.Parent = circleBtn
+
+local circleStroke = Instance.new("UIStroke")
+circleStroke.Color = Color3.fromRGB(95, 115, 145)
+circleStroke.Transparency = 0.25
+circleStroke.Thickness = 1.6
+circleStroke.Parent = circleBtn
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.new(0, 218, 0, 198)
+main.Position = UDim2.new(0.5, -109, 0.5, -99)
+main.BackgroundColor3 = Color3.fromRGB(15, 20, 29)
+main.BackgroundTransparency = 0.06
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Parent = sg
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 14)
+mainCorner.Parent = main
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(58, 70, 90)
+mainStroke.Transparency = 0.35
+mainStroke.Thickness = 1.2
+mainStroke.Parent = main
+
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 44)
+header.BackgroundTransparency = 1
+header.BorderSizePixel = 0
+header.Parent = main
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(0, 82, 1, 0)
+title.Position = UDim2.new(0, 14, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "SlimesFarm"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextColor3 = Color3.fromRGB(245, 248, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = header
+
+local afterIconWrap = Instance.new("Frame")
+afterIconWrap.Size = UDim2.new(0, 22, 0, 22)
+afterIconWrap.Position = UDim2.new(0, 98, 0.5, -11)
+afterIconWrap.BackgroundColor3 = Color3.fromRGB(28, 36, 50)
+afterIconWrap.BorderSizePixel = 0
+afterIconWrap.Parent = header
+
+local afterIconCorner = Instance.new("UICorner")
+afterIconCorner.CornerRadius = UDim.new(1, 0)
+afterIconCorner.Parent = afterIconWrap
+
+local afterIcon = Instance.new("ImageLabel")
+afterIcon.Size = UDim2.new(1, 0, 1, 0)
+afterIcon.BackgroundTransparency = 1
+afterIcon.ScaleType = Enum.ScaleType.Crop
+afterIcon.Parent = afterIconWrap
+applyAvatarImage(afterIcon)
+
+local afterImgCorner = Instance.new("UICorner")
+afterImgCorner.CornerRadius = UDim.new(1, 0)
+afterImgCorner.Parent = afterIcon
+
+local closeBtn = Instance.new("ImageButton")
+closeBtn.Name = "CloseBtn"
+closeBtn.Size = UDim2.new(0, 24, 0, 24)
+closeBtn.Position = UDim2.new(1, -34, 0.5, -12)
+closeBtn.BackgroundColor3 = Color3.fromRGB(36, 44, 58)
+closeBtn.BackgroundTransparency = 0.2
+closeBtn.Image = ICON_CLOSE
+closeBtn.ImageColor3 = Color3.fromRGB(220, 228, 240)
+closeBtn.ScaleType = Enum.ScaleType.Fit
+closeBtn.BorderSizePixel = 0
+closeBtn.Parent = header
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 7)
+closeCorner.Parent = closeBtn
+
+local headerDivider = Instance.new("Frame")
+headerDivider.Size = UDim2.new(1, 0, 0, 1)
+headerDivider.Position = UDim2.new(0, 0, 1, -1)
+headerDivider.BackgroundColor3 = Color3.fromRGB(45, 55, 72)
+headerDivider.BorderSizePixel = 0
+headerDivider.Parent = header
+
+local content = Instance.new("Frame")
+content.Name = "Content"
+content.Size = UDim2.new(1, -20, 1, -54)
+content.Position = UDim2.new(0, 10, 0, 50)
+content.BackgroundTransparency = 1
+content.Parent = main
+
+local function createCardToggle(iconText, iconColor, labelText, y, defaultOn)
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, 0, 0, 42)
+	card.Position = UDim2.new(0, 0, 0, y)
+	card.BackgroundColor3 = Color3.fromRGB(24, 31, 44)
+	card.BackgroundTransparency = 0.15
+	card.BorderSizePixel = 0
+	card.Parent = content
+
+	local cardCorner = Instance.new("UICorner")
+	cardCorner.CornerRadius = UDim.new(0, 10)
+	cardCorner.Parent = card
+
+	local cardStroke = Instance.new("UIStroke")
+	cardStroke.Color = Color3.fromRGB(52, 64, 84)
+	cardStroke.Transparency = 0.45
+	cardStroke.Thickness = 1
+	cardStroke.Parent = card
+
+	local iconLabel = Instance.new("TextLabel")
+	iconLabel.Size = UDim2.new(0, 22, 0, 22)
+	iconLabel.Position = UDim2.new(0, 10, 0.5, -11)
+	iconLabel.BackgroundTransparency = 1
+	iconLabel.Text = iconText
+	iconLabel.Font = Enum.Font.GothamBold
+	iconLabel.TextSize = 14
+	iconLabel.TextColor3 = iconColor
+	iconLabel.Parent = card
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Size = UDim2.new(0, 105, 1, 0)
+	nameLabel.Position = UDim2.new(0, 36, 0, 0)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Text = labelText
+	nameLabel.Font = Enum.Font.GothamSemibold
+	nameLabel.TextSize = 13
+	nameLabel.TextColor3 = Color3.fromRGB(240, 244, 252)
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nameLabel.Parent = card
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(0, 40, 0, 22)
+	track.Position = UDim2.new(1, -48, 0.5, -11)
+	track.BackgroundColor3 = Color3.fromRGB(48, 56, 72)
+	track.BorderSizePixel = 0
+	track.Parent = card
+
+	local trackCorner = Instance.new("UICorner")
+	trackCorner.CornerRadius = UDim.new(1, 0)
+	trackCorner.Parent = track
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 16, 0, 16)
+	knob.Position = UDim2.new(0, 3, 0.5, -8)
+	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	knob.BorderSizePixel = 0
+	knob.Parent = track
+
+	local knobCorner = Instance.new("UICorner")
+	knobCorner.CornerRadius = UDim.new(1, 0)
+	knobCorner.Parent = knob
+
+	local state = false
+	local callbacks = {}
+
+	local function setState(on, skipAnim)
+		state = on
+		local goalPos = on and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
+		local goalColor = on and Color3.fromRGB(45, 135, 255) or Color3.fromRGB(48, 56, 72)
+		if skipAnim then
+			knob.Position = goalPos
+			track.BackgroundColor3 = goalColor
+		else
+			TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = goalPos}):Play()
+			TweenService:Create(track, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = goalColor}):Play()
+		end
+		for _, fn in callbacks do
+			task.spawn(fn, state)
 		end
 	end
 
-	if not activeKey then
-		local kg = Instance.new(_0xD("\x09\x39\x28\x3f\x3f\x34\x1d\x2f\x33"))
-		kg.Name = _0xS.KeyGuiName
-		kg.ResetOnSpawn = false
-		kg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-		kg.Parent = playerGui
-
-		local box = Instance.new(_0xD("\x1c\x28\x3b\x37\x3f"))
-		box.Size = UDim2.new(0, 260, 0, 186)
-		box.Position = UDim2.new(0.5, -130, 0.5, -93)
-		box.BackgroundColor3 = Color3.fromRGB(15, 20, 29)
-		box.BackgroundTransparency = 0.05
-		box.BorderSizePixel = 0
-		box.Parent = kg
-		Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), box).CornerRadius = UDim.new(0, 14)
-
-		local bSt = Instance.new(_0xD("\x0f\x13\x09\x2e\x28\x35\x31\x3f"), box)
-		bSt.Color = Color3.fromRGB(58, 70, 90)
-		bSt.Transparency = 0.35
-		bSt.Thickness = 1.2
-
-		local kh = Instance.new(_0xD("\x1c\x28\x3b\x37\x3f"))
-		kh.Size = UDim2.new(1, 0, 0, 38)
-		kh.BackgroundTransparency = 1
-		kh.Parent = box
-
-		local kt = Instance.new(_0xD("\x0e\x3f\x22\x2e\x16\x3b\x38\x3f\x36"))
-		kt.Size = UDim2.new(1, -24, 1, 0)
-		kt.Position = UDim2.new(0, 14, 0, 0)
-		kt.BackgroundTransparency = 1
-		kt.Text = _0xD("\x09\x36\x33\x37\x3f\x28\x1c\x3b\x28\x37\x7a\x77\x7a\x12\x0d\x13\x1e\x7a\x11\x3f\x23")
-		kt.Font = Enum.Font.GothamBold
-		kt.TextSize = 14
-		kt.TextColor3 = Color3.fromRGB(245, 248, 255)
-		kt.TextXAlignment = Enum.TextXAlignment.Left
-		kt.Parent = kh
-
-		local kd = Instance.new(_0xD("\x1c\x28\x3b\x37\x3f"))
-		kd.Size = UDim2.new(1, 0, 0, 1)
-		kd.Position = UDim2.new(0, 0, 1, -1)
-		kd.BackgroundColor3 = Color3.fromRGB(45, 55, 72)
-		kd.BorderSizePixel = 0
-		kd.Parent = kh
-
-		local inp = Instance.new(_0xD("\x0e\x3f\x22\x2e\x18\x35\x22"))
-		inp.Size = UDim2.new(1, -24, 0, 36)
-		inp.Position = UDim2.new(0, 12, 0, 48)
-		inp.BackgroundColor3 = Color3.fromRGB(24, 31, 44)
-		inp.Text = ""
-		inp.PlaceholderText = _0xD("\x14\x32\x3b\x2a\x7a\x11\x3f\x23\x7a\x72\x11\x31\x35\x3b\x7a\x6b\x7a\x2e\x32\x33\x3f\x2e\x7a\x38\x33\x74\x74\x74")
-		inp.TextColor3 = Color3.fromRGB(255, 255, 255)
-		inp.PlaceholderColor3 = Color3.fromRGB(135, 150, 175)
-		inp.Font = Enum.Font.GothamSemibold
-		inp.TextSize = 13
-		inp.ClearTextOnFocus = false
-		inp.Parent = box
-		Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), inp).CornerRadius = UDim.new(0, 8)
-
-		local hb = Instance.new(_0xD("\x0e\x3f\x22\x2e\x18\x2f\x2e\x2e\x35\x34"))
-		hb.Size = UDim2.new(0.47, -6, 0, 32)
-		hb.Position = UDim2.new(0, 12, 0, 92)
-		hb.BackgroundColor3 = Color3.fromRGB(36, 46, 64)
-		hb.Text = _0xD("\x19\x35\x2a\x23\x7a\x12\x0d\x13\x1e")
-		hb.Font = Enum.Font.GothamBold
-		hb.TextSize = 12
-		hb.TextColor3 = Color3.fromRGB(225, 235, 250)
-		hb.Parent = box
-		Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), hb).CornerRadius = UDim.new(0, 8)
-
-		local gb = Instance.new(_0xD("\x0e\x3f\x22\x2e\x18\x2f\x2e\x2e\x35\x34"))
-		gb.Size = UDim2.new(0.47, -6, 0, 32)
-		gb.Position = UDim2.new(0.53, -6, 0, 92)
-		gb.BackgroundColor3 = Color3.fromRGB(36, 46, 64)
-		gb.Text = _0xD("\x1d\x3f\x2e\x7a\x11\x3f\x23")
-		gb.Font = Enum.Font.GothamBold
-		gb.TextSize = 12
-		gb.TextColor3 = Color3.fromRGB(225, 235, 250)
-		gb.Parent = box
-		Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), gb).CornerRadius = UDim.new(0, 8)
-
-		local cb = Instance.new(_0xD("\x0e\x3f\x22\x2e\x18\x2f\x2e\x2e\x35\x34"))
-		cb.Size = UDim2.new(1, -24, 0, 34)
-		cb.Position = UDim2.new(0, 12, 0, 130)
-		cb.BackgroundColor3 = Color3.fromRGB(45, 135, 255)
-		cb.Text = _0xD("\x19\x32\x3f\x39\x31\x7a\x11\x3f\x23")
-		cb.Font = Enum.Font.GothamBold
-		cb.TextSize = 13
-		cb.TextColor3 = Color3.fromRGB(255, 255, 255)
-		cb.Parent = box
-		Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), cb).CornerRadius = UDim.new(0, 8)
-
-		local st = Instance.new(_0xD("\x0e\x3f\x22\x2e\x16\x3b\x38\x3f\x36"))
-		st.Size = UDim2.new(1, -24, 0, 16)
-		st.Position = UDim2.new(0, 12, 1, -18)
-		st.BackgroundTransparency = 1
-		st.Text = _0xD("\x18\x3b\x37\x7a\x19\x35\x2a\x23\x7a\x12\x0d\x13\x1e\x7a\x3e\x3f\x7a\x3d\x2f\x33\x7a\x37\x3b\x7a\x37\x3b\x23")
-		st.Font = Enum.Font.Gotham
-		st.TextSize = 11
-		st.TextColor3 = Color3.fromRGB(150, 165, 190)
-		st.Parent = box
-
-		hb.MouseButton1Click:Connect(function()
-			if _0xQ7R8(setclipboard) == _0xD("\x3c\x2f\x34\x39\x2e\x33\x35\x34") then
-				_0xK1L2(setclipboard, CUR_HWID)
-				st.TextColor3 = Color3.fromRGB(110, 220, 150)
-				st.Text = _0xD("\x1e\x3b\x7a\x39\x35\x2a\x23\x7a\x37\x3b\x7a\x12\x0d\x13\x1e\x7b")
-			else
-				inp.Text = CUR_HWID
-				st.Text = _0xD("\x17\x3b\x7a\x12\x0d\x13\x1e\x7a\x3e\x3b\x7a\x32\x33\x3f\x34\x7a\x35\x7a\x35\x7a\x2e\x28\x3f\x34")
-			end
-		end)
-
-		gb.MouseButton1Click:Connect(function()
-			if _0xQ7R8(setclipboard) == _0xD("\x3c\x2f\x34\x39\x2e\x33\x35\x34") then
-				_0xK1L2(setclipboard, _0xS.GetKeyUrl)
-				st.TextColor3 = Color3.fromRGB(110, 220, 150)
-				st.Text = _0xD("\x1e\x3b\x7a\x39\x35\x2a\x23\x7a\x36\x33\x34\x31\x7a\x1d\x3f\x2e\x7a\x11\x3f\x23\x7b")
-			else
-				st.Text = _0xS.GetKeyUrl
-			end
-		end)
-
-		cb.MouseButton1Click:Connect(function()
-			local en = inp.Text:match(_0xD("\x7e\x25\x29\x2a\x72\x25\x29\x2a\x74\x25\x29\x2a\x7f"))
-			st.TextColor3 = Color3.fromRGB(200, 215, 240)
-			st.Text = _0xD("\x1e\x3b\x34\x3d\x7a\x31\x33\x3f\x37\x7a\x2e\x28\x3b\x7a\x12\x0d\x13\x1e\x74\x74\x74")
-			local ok, msg = _0xCHK(en)
-			if ok then
-				if _0xQ7R8(writefile) == _0xD("\x3c\x2f\x34\x39\x2e\x33\x35\x34") then
-					_0xK1L2(writefile, _0xS.SaveFile, en)
-				end
-				activeKey = en
-				kg:Destroy()
-			else
-				st.TextColor3 = Color3.fromRGB(255, 95, 95)
-				st.Text = msg
-			end
-		end)
-
-		local dr, ds, sp = false, nil, nil
-		kh.InputBegan:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				dr = true ds = i.Position sp = box.Position
-			end
-		end)
-		kh.InputEnded:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				dr = false
-			end
-		end)
-		UserInputService.InputChanged:Connect(function(i)
-			if dr and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-				local d = i.Position - ds
-				box.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
-			end
-		end)
-
-		repeat task.wait(0.1) until activeKey ~= nil
-	end
-
-	local revoked = false
-
-	local function _0xRF(svcName, rName)
-		local ok, rf = _0xK1L2(function()
-			return RS.Packages._Index[_0xD("\x29\x36\x3f\x33\x2e\x34\x33\x39\x31\x1a\x34\x33\x2e\x65\x6b\x74\x6d\x6a").knit.Services[svcName].RF[rName]
-		end)
-		if ok and rf then return rf end
-		local ok2, rf2 = _0xK1L2(function()
-			local pkg = RS:FindFirstChild(_0xD("\x0a\x3b\x39\x31\x3b\x3d\x3f\x29"))
-			local idx = pkg and pkg:FindFirstChild(_0xD("\x05\x13\x34\x3f\x22"))
-			if not idx then return nil end
-			for _, f in idx:GetChildren() do
-				if f.Name:find(_0xD("\x31\x34\x33\x2e")) then
-					local p = f:FindFirstChild(_0xD("\x31\x34\x33\x2e"))
-					local s = p and p:FindFirstChild(_0xD("\x09\x3f\x28\x2c\x33\x39\x3f\x29")) and p.Services:FindFirstChild(svcName)
-					local fr = s and s:FindFirstChild(_0xD("\x08\x1c"))
-					if fr then return fr:FindFirstChild(rName) end
-				end
-			end
-			return nil
-		end)
-		return ok2 and rf2 or nil
-	end
-
-	local CreateHitbox = _0xRF(_0xD("\x18\x3b\x36\x36\x09\x3f\x28\x2c\x33\x39\x3f"), _0xD("\x19\x28\x3f\x3b\x2e\x3f\x12\x33\x2e\x38\x35\x22"))
-	local Interact = _0xRF(_0xD("\x18\x3b\x36\x36\x09\x3f\x28\x2c\x33\x39\x3f"), _0xD("\x13\x34\x2e\x3f\x28\x3b\x39\x2e"))
-	local UpdateTilt = _0xRF(_0xD("\x18\x3b\x36\x36\x09\x3f\x28\x2c\x33\x39\x3f"), _0xD("\x0f\x2a\x3e\x3b\x2e\x3f\x0e\x33\x36\x2e"))
-	local RequestJoin = _0xRF(_0xD("\x1d\x3b\x37\x3f\x09\x3f\x28\x2c\x33\x39\x3f"), _0xD("\x08\x3f\x2b\x2f\x3f\x29\x2e\x10\x35\x33\x34"))
-
-	local AV_THUMB = _0xD("\x28\x38\x22\x2e\x32\x2f\x37\x38\x67\x2e\x23\x2a\x3f\x65\x1b\x3e\x67") .. _0xS.AssetId .. _0xD("\x7c\x2d\x6b\x68\x6a\x7c\x32\x6e\x68\x6a")
-	local AV_FB = _0xD("\x28\x38\x22\x3b\x29\x29\x3f\x2e\x33\x3e\x60\x75\x75") .. _0xS.AssetId
-
-	local exMain = playerGui:FindFirstChild(_0xS.GuiName) or playerGui:FindFirstChild(_0xD("\x09\x36\x33\x37\x3f\x29\x12\x2f\x38"))
-	if exMain then exMain:Destroy() end
-
-	local sg = Instance.new(_0xD("\x09\x39\x28\x3f\x3f\x34\x1d\x2f\x33"))
-	sg.Name = _0xS.GuiName
-	sg.ResetOnSpawn = false
-	sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	sg.Parent = playerGui
-
-	local function _0xAV(im)
-		im.Image = AV_THUMB
-		task.delay(2, function()
-			if im and im.Parent and not im.IsLoaded then im.Image = AV_FB end
-		end)
-	end
-
-	local circleBtn = Instance.new(_0xD("\x13\x37\x3b\x3d\x3f\x18\x2f\x2e\x2e\x35\x34"))
-	circleBtn.Name = _0xD("\x19\x33\x28\x39\x36\x3f\x0e\x35\x3d\x3d\x36\x3f")
-	circleBtn.Size = UDim2.new(0, 50, 0, 50)
-	circleBtn.Position = UDim2.new(0.14, 0, 0.14, 0)
-	circleBtn.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
-	circleBtn.BackgroundTransparency = 0.08
-	circleBtn.ScaleType = Enum.ScaleType.Crop
-	circleBtn.BorderSizePixel = 0
-	circleBtn.Visible = true
-	circleBtn.Parent = sg
-	_0xAV(circleBtn)
-	Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), circleBtn).CornerRadius = UDim.new(1, 0)
-
-	local cSt = Instance.new(_0xD("\x0f\x13\x09\x2e\x28\x35\x31\x3f"), circleBtn)
-	cSt.Color = Color3.fromRGB(95, 115, 145)
-	cSt.Transparency = 0.25
-	cSt.Thickness = 1.6
-
-	local main = Instance.new(_0xD("\x1c\x28\x3b\x37\x3f"))
-	main.Name = _0xD("\x17\x3b\x33\x34")
-	main.Size = UDim2.new(0, 218, 0, 198)
-	main.Position = UDim2.new(0.5, -109, 0.5, -99)
-	main.BackgroundColor3 = Color3.fromRGB(15, 20, 29)
-	main.BackgroundTransparency = 0.06
-	main.BorderSizePixel = 0
-	main.ClipsDescendants = true
-	main.Parent = sg
-	Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), main).CornerRadius = UDim.new(0, 14)
-
-	local mSt = Instance.new(_0xD("\x0f\x13\x09\x2e\x28\x35\x31\x3f"), main)
-	mSt.Color = Color3.fromRGB(58, 70, 90)
-	mSt.Transparency = 0.35
-	mSt.Thickness = 1.2
-
-	local header = Instance.new(_0xD("\x1c\x28\x3b\x37\x3f"))
-	header.Name = _0xD("\x12\x3f\x3b\x3e\x3f\x28")
-	header.Size = UDim2.new(1, 0, 0, 44)
-	header.BackgroundTransparency = 1
-	header.BorderSizePixel = 0
-	header.Parent = main
-
-	local title = Instance.new(_0xD("\x0e\x3f\x22\x2e\x16\x3b\x38\x3f\x36"))
-	title.Size = UDim2.new(0, 82, 1, 0)
-	title.Position = UDim2.new(0, 14, 0, 0)
-	title.BackgroundTransparency = 1
-	title.Text = _0xS.GuiName
-	title.Font = Enum.Font.GothamBold
-	title.TextSize = 14
-	title.TextColor3 = Color3.fromRGB(245, 248, 255)
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Parent = header
-
-	local afW = Instance.new(_0xD("\x1c\x28\x3b\x37\x3f"))
-	afW.Size = UDim2.new(0, 22, 0, 22)
-	afW.Position = UDim2.new(0, 98, 0.5, -11)
-	afW.BackgroundColor3 = Color3.fromRGB(28, 36, 50)
-	afW.BorderSizePixel = 0
-	afW.Parent = header
-	Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), afW).CornerRadius = UDim.new(1, 0)
-
-	local afI = Instance.new(_0xD("\x13\x37\x3b\x3d\x3f\x16\x38\x3f\x36"))
-	afI.Size = UDim2.new(1, 0, 1, 0)
-	afI.BackgroundTransparency = 1
-	afI.ScaleType = Enum.ScaleType.Crop
-	afI.Parent = afW
-	_0xAV(afI)
-	Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), afI).CornerRadius = UDim.new(1, 0)
-
-	local closeBtn = Instance.new(_0xD("\x13\x37\x3b\x3d\x3f\x18\x2f\x2e\x2e\x35\x34"))
-	closeBtn.Name = _0xD("\x19\x36\x35\x29\x3f\x18\x2e\x34")
-	closeBtn.Size = UDim2.new(0, 24, 0, 24)
-	closeBtn.Position = UDim2.new(1, -34, 0.5, -12)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(36, 44, 58)
-	closeBtn.BackgroundTransparency = 0.2
-	closeBtn.Image = _0xD("\x28\x38\x22\x3b\x29\x29\x3f\x2e\x33\x3e\x60\x75\x75") .. _0xS.CloseIcon
-	closeBtn.ImageColor3 = Color3.fromRGB(220, 228, 240)
-	closeBtn.ScaleType = Enum.ScaleType.Fit
-	closeBtn.BorderSizePixel = 0
-	closeBtn.Parent = header
-	Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), closeBtn).CornerRadius = UDim.new(0, 7)
-
-	local hDiv = Instance.new(_0xD("\x1c\x28\x3b\x37\x3f"))
-	hDiv.Size = UDim2.new(1, 0, 0, 1)
-	hDiv.Position = UDim2.new(0, 0, 1, -1)
-	hDiv.BackgroundColor3 = Color3.fromRGB(45, 55, 72)
-	hDiv.BorderSizePixel = 0
-	hDiv.Parent = header
-
-	local content = Instance.new(_0xD("\x1c\x28\x3b\x37\x3f"))
-	content.Name = _0xD("\x19\x35\x34\x2e\x3f\x34\x2e")
-	content.Size = UDim2.new(1, -20, 1, -54)
-	content.Position = UDim2.new(0, 10, 0, 50)
-	content.BackgroundTransparency = 1
-	content.Parent = main
-
-	local function _0xTGL(ic, icCol, lbl, yPos, defOn)
-		local card = Instance.new(_0xD("\x1c\x28\x3b\x37\x3f"))
-		card.Size = UDim2.new(1, 0, 0, 42)
-		card.Position = UDim2.new(0, 0, 0, yPos)
-		card.BackgroundColor3 = Color3.fromRGB(24, 31, 44)
-		card.BackgroundTransparency = 0.15
-		card.BorderSizePixel = 0
-		card.Parent = content
-		Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), card).CornerRadius = UDim.new(0, 10)
-
-		local cs = Instance.new(_0xD("\x0f\x13\x09\x2e\x28\x35\x31\x3f"), card)
-		cs.Color = Color3.fromRGB(52, 64, 84)
-		cs.Transparency = 0.45
-		cs.Thickness = 1
-
-		local il = Instance.new(_0xD("\x0e\x3f\x22\x2e\x16\x3b\x38\x3f\x36"))
-		il.Size = UDim2.new(0, 22, 0, 22)
-		il.Position = UDim2.new(0, 10, 0.5, -11)
-		il.BackgroundTransparency = 1
-		il.Text = ic
-		il.Font = Enum.Font.GothamBold
-		il.TextSize = 14
-		il.TextColor3 = icCol
-		il.Parent = card
-
-		local nl = Instance.new(_0xD("\x0e\x3f\x22\x2e\x16\x3b\x38\x3f\x36"))
-		nl.Size = UDim2.new(0, 105, 1, 0)
-		nl.Position = UDim2.new(0, 36, 0, 0)
-		nl.BackgroundTransparency = 1
-		nl.Text = lbl
-		nl.Font = Enum.Font.GothamSemibold
-		nl.TextSize = 13
-		nl.TextColor3 = Color3.fromRGB(240, 244, 252)
-		nl.TextXAlignment = Enum.TextXAlignment.Left
-		nl.Parent = card
-
-		local trk = Instance.new(_0xD("\x1c\x28\x3b\x37\x3f"))
-		trk.Size = UDim2.new(0, 40, 0, 22)
-		trk.Position = UDim2.new(1, -48, 0.5, -11)
-		trk.BackgroundColor3 = Color3.fromRGB(48, 56, 72)
-		trk.BorderSizePixel = 0
-		trk.Parent = card
-		Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), trk).CornerRadius = UDim.new(1, 0)
-
-		local knb = Instance.new(_0xD("\x1c\x28\x3b\x37\x3f"))
-		knb.Size = UDim2.new(0, 16, 0, 16)
-		knb.Position = UDim2.new(0, 3, 0.5, -8)
-		knb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		knb.BorderSizePixel = 0
-		knb.Parent = trk
-		Instance.new(_0xD("\x0f\x13\x19\x15\x28\x34\x3f\x28"), knb).CornerRadius = UDim.new(1, 0)
-
-		local st = false
-		local cbs = {}
-
-		local function setSt(on, skip)
-			st = on
-			local gp = on and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
-			local gc = on and Color3.fromRGB(45, 135, 255) or Color3.fromRGB(48, 56, 72)
-			if skip then
-				knb.Position = gp trk.BackgroundColor3 = gc
-			else
-				TweenService:Create(knb, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = gp }):Play()
-				TweenService:Create(trk, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = gc }):Play()
-			end
-			for _, fn in cbs do task.spawn(fn, st) end
+	card.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			setState(not state, false)
 		end
+	end)
 
-		card.InputBegan:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				setSt(not st, false)
-			end
-		end)
-
-		if defOn then setSt(true, true) end
-
-		return function() return st and not revoked end, function(fn) table.insert(cbs, fn) end
+	if defaultOn then
+		setState(true, true)
 	end
 
-	local farmOn = _0xTGL(_0xD("\xba\xbf\xd8"), Color3.fromRGB(255, 200, 45), _0xD("\x1b\x2f\x2e\x35\x1c\x3b\x28\x37"), 0, false)
-	local _, onExec = _0xTGL(_0xD("\xba\xbf\xd2"), Color3.fromRGB(90, 175, 255), _0xD("\x1b\x2f\x2e\x35\x7a\x1f\x22\x3f\x39\x2f\x2e\x3f"), 48, false)
-	local _, onLag = _0xTGL(_0xD("\xba\xbf\xd4"), Color3.fromRGB(165, 180, 205), _0xD("\x1c\x33\x22\x7a\x16\x3b\x3d"), 96, false)
+	return function()
+		return state
+	end, function(fn)
+		table.insert(callbacks, fn)
+	end
+end
+
+local autoFarmOn = createCardToggle("⚡", Color3.fromRGB(255, 200, 45), "AutoFarm", 0, false)
+local _, onAutoExecuChanged = createCardToggle("🔄", Color3.fromRGB(90, 175, 255), "Auto Execute", 48, false)
+local _, onFixLagChanged = createCardToggle("⚙️", Color3.fromRGB(165, 180, 205), "Fix Lag", 96, false)
+
+closeBtn.MouseButton1Click:Connect(function()
+	main.Visible = false
+end)
+
+circleBtn.MouseButton1Click:Connect(function()
+	main.Visible = not main.Visible
+end)
+
+local function makeDraggable(target, handle)
+	local dragging = false
+	local dragStart, startPos
+
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = target.Position
+		end
+	end)
+
+	handle.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+end
+
+makeDraggable(main, header)
+makeDraggable(circleBtn, circleBtn)
+
+-- Auto Execute
+local queueTp = queue_on_teleport or (syn and syn.queue_on_teleport)
+local queuedOnce = false
+
+local function ensureQueueTeleport()
+	if queuedOnce or not queueTp then return end
+	queuedOnce = true
+	pcall(function()
+		queueTp([[
+			task.wait(1.5)
+			local src = raw_src
+			if src and src ~= "" then
+				loadstring(src)()
+			end
+		]])
+	end)
+end
+
+onAutoExecuChanged(function(enabled)
+	if enabled then
+		ensureQueueTeleport()
+	end
+end)
+
+-- Fix Lag toi uu nhe
+local fixLagActive = false
+local fixLagConn = nil
+
+local function stripVisualEffect(obj)
+	if not obj or not obj.Parent then return end
+	if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles") then
+		obj.Enabled = false
+	elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+		obj.Enabled = false
+	elseif obj:IsA("BasePart") then
+		obj.CastShadow = false
+		if obj.Material ~= Enum.Material.SmoothPlastic and obj.Material ~= Enum.Material.Plastic then
+			obj.Material = Enum.Material.SmoothPlastic
+		end
+		if obj:IsA("MeshPart") then
+			obj.RenderFidelity = Enum.RenderFidelity.Performance
+		end
+	elseif obj:IsA("Decal") or obj:IsA("Texture") then
+		if obj.Transparency < 0.85 then
+			obj.Transparency = 0.85
+		end
+	end
+end
+
+onFixLagChanged(function(enabled)
+	fixLagActive = enabled
+	if not enabled then
+		if fixLagConn then
+			fixLagConn:Disconnect()
+			fixLagConn = nil
+		end
+		return
+	end
+
+	pcall(function()
+		settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+	end)
+
+	pcall(function()
+		Lighting.GlobalShadows = false
+		Lighting.FogEnd = 9e9
+		Lighting.EnvironmentSpecularScale = 0
+		Lighting.EnvironmentDiffuseScale = 0
+		for _, eff in Lighting:GetChildren() do
+			if eff:IsA("PostEffect") or eff:IsA("Atmosphere") or eff:IsA("Sky") then
+				if eff:IsA("Sky") then
+					eff.CelestialBodiesShown = false
+				else
+					eff.Enabled = false
+				end
+			end
+		end
+		local terrain = workspace:FindFirstChildOfClass("Terrain")
+		if terrain then
+			terrain.WaterWaveSize = 0
+			terrain.WaterWaveSpeed = 0
+			terrain.WaterReflectance = 0
+			terrain.WaterTransparency = 0
+			terrain.Decoration = false
+		end
+	end)
 
 	task.spawn(function()
-		while not revoked do
-			task.wait(20)
-			if not _0xCHK(activeKey) then
-				revoked = true
-				if _0xQ7R8(delfile) == _0xD("\x3c\x2f\x34\x39\x2e\x33\x35\x34") and _0xQ7R8(isfile) == _0xD("\x3c\x2f\x34\x39\x2e\x33\x35\x34") and isfile(_0xS.SaveFile) then
-					_0xK1L2(delfile, _0xS.SaveFile)
-				end
-				if sg and sg.Parent then sg:Destroy() end
-				break
+		local all = workspace:GetDescendants()
+		for i = 1, #all do
+			if not fixLagActive then break end
+			pcall(stripVisualEffect, all[i])
+			if i % 150 == 0 then
+				task.wait()
 			end
 		end
 	end)
 
-	closeBtn.MouseButton1Click:Connect(function() main.Visible = false end)
-	circleBtn.MouseButton1Click:Connect(function() main.Visible = not main.Visible end)
-
-	local function _0xDRG(tgt, hdl)
-		local dr, ds, sp = false, nil, nil
-		hdl.InputBegan:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				dr = true ds = i.Position sp = tgt.Position
-			end
-		end)
-		hdl.InputEnded:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				dr = false
-			end
-		end)
-		UserInputService.InputChanged:Connect(function(i)
-			if dr and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-				local d = i.Position - ds
-				tgt.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
+	if not fixLagConn then
+		fixLagConn = workspace.DescendantAdded:Connect(function(obj)
+			if fixLagActive then
+				pcall(stripVisualEffect, obj)
 			end
 		end)
 	end
+end)
 
-	_0xDRG(main, header)
-	_0xDRG(circleBtn, circleBtn)
+-- Anti-AFK
+player.Idled:Connect(function()
+	local VirtualUser = game:GetService("VirtualUser")
+	pcall(function()
+		VirtualUser:CaptureController()
+		VirtualUser:ClickButton2(Vector2.new())
+	end)
+end)
 
-	local qtp = queue_on_teleport or (syn and syn.queue_on_teleport)
-	local qOnce = false
-	onExec(function(en)
-		if en and not qOnce and qtp then
-			qOnce = true
-			_0xK1L2(qtp, _0xD("\x2e\x3b\x29\x31\x72\x2d\x3b\x33\x2e\x72\x6b\x74\x6f\x73\x36\x35\x39\x3b\x36\x7a\x28\x3b\x2d\x76\x29\x28\x39\x73\x33\x36\x7a\x29\x28\x39\x7a\x7a\x7a\x7a\x3f\x7a\x2e\x32\x3f\x34\x7a\x36\x35\x3b\x3e\x29\x2e\x28\x33\x34\x3d\x72\x28\x3b\x2d\x73\x72\x35\x72\x35\x73\x72\x35\x73\x3f\x34\x3e"))
+-- Auto Rejoin
+local rejoining = false
+local function triggerRejoin()
+	if rejoining or not autoFarmOn() then return end
+	rejoining = true
+	pcall(function()
+		TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+	end)
+	task.wait(4)
+	pcall(function()
+		TeleportService:Teleport(game.PlaceId, player)
+	end)
+	task.wait(4)
+	rejoining = false
+end
+
+if GuiService then
+	GuiService.ErrorMessageChanged:Connect(function(msg)
+		if msg and msg ~= "" and autoFarmOn() then
+			triggerRejoin()
 		end
 	end)
+end
 
-	local lagOn = false
-	local lagConn = nil
-
-	local function _0xSTR(o)
-		if not o or not o.Parent then return end
-		if o:IsA(_0xD("\x0a\x3b\x28\x2e\x33\x39\x36\x3f\x1f\x37\x33\x2e\x2e\x3f\x28")) or o:IsA(_0xD("\x0e\x28\x3b\x33\x36")) or o:IsA(_0xD("\x18\x3f\x3b\x37")) or o:IsA(_0xD("\x09\x37\x35\x31\x3f")) or o:IsA(_0xD("\x1c\x33\x28\x3f")) or o:IsA(_0xD("\x09\x2a\x3b\x28\x31\x36\x3f\x29")) then
-			o.Enabled = false
-		elseif o:IsA(_0xD("\x0a\x35\x33\x34\x2e\x16\x33\x3d\x32\x2e")) or o:IsA(_0xD("\x09\x2a\x35\x2e\x16\x33\x3d\x32\x2e")) or o:IsA(_0xD("\x09\x2f\x28\x3c\x3b\x39\x3f\x16\x33\x3d\x32\x2e")) then
-			o.Enabled = false
-		elseif o:IsA(_0xD("\x18\x3b\x29\x3f\x0a\x3b\x28\x2e")) then
-			o.CastShadow = false
-			if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
-				o.Material = Enum.Material.SmoothPlastic
-			end
-			if o:IsA(_0xD("\x17\x3f\x29\x32\x0a\x3b\x28\x2e")) then
-				o.RenderFidelity = Enum.RenderFidelity.Performance
-			end
-		elseif o:IsA(_0xD("\x1e\x3f\x39\x3b\x36")) or o:IsA(_0xD("\x0e\x3f\x22\x2e\x2f\x28\x3f")) then
-			if o.Transparency < 0.85 then o.Transparency = 0.85 end
-		end
+player.OnTeleport:Connect(function(state)
+	if state == Enum.TeleportState.Failed and autoFarmOn() then
+		rejoining = false
+		triggerRejoin()
 	end
+end)
 
-	onLag(function(en)
-		lagOn = en
-		if not en then
-			if lagConn then lagConn:Disconnect() lagConn = nil end
+-- Cache bong qua su kien
+local cachedBallPart = nil
+local cachedBallId = 0
+
+local function extractBall(obj)
+	if not obj or typeof(obj.Name) ~= "string" then return nil, 0 end
+	if obj.Name:sub(1, 12) ~= "CLIENT_BALL_" then return nil, 0 end
+	local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+	if not part then return nil, 0 end
+	local id = obj:GetAttribute("ServerId")
+		or part:GetAttribute("ServerId")
+		or obj:GetAttribute("Id")
+		or part:GetAttribute("Id")
+		or tonumber(obj.Name:sub(13))
+	if id then
+		return part, id
+	end
+	return nil, 0
+end
+
+local function refreshBallCache()
+	for _, v in workspace:GetDescendants() do
+		local p, id = extractBall(v)
+		if p and id ~= 0 then
+			cachedBallPart = p
+			cachedBallId = id
 			return
 		end
-		_0xK1L2(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
-		_0xK1L2(function()
-			Lighting.GlobalShadows = false
-			Lighting.FogEnd = 9e9
-			Lighting.EnvironmentSpecularScale = 0
-			Lighting.EnvironmentDiffuseScale = 0
-			for _, eff in Lighting:GetChildren() do
-				if eff:IsA(_0xD("\x0a\x35\x29\x2e\x1f\x32\x38\x3f\x39\x2e")) or eff:IsA(_0xD("\x1b\x2e\x37\x35\x29\x28\x32\x3f\x28\x3f")) or eff:IsA(_0xD("\x09\x31\x23")) then
-					if eff:IsA(_0xD("\x09\x31\x23")) then eff.CelestialBodiesShown = false else eff.Enabled = false end
+	end
+	cachedBallPart = nil
+	cachedBallId = 0
+end
+
+workspace.DescendantAdded:Connect(function(obj)
+	local p, id = extractBall(obj)
+	if p and id ~= 0 then
+		cachedBallPart = p
+		cachedBallId = id
+	end
+end)
+
+workspace.DescendantRemoving:Connect(function(obj)
+	if cachedBallPart and (obj == cachedBallPart or obj:IsAncestorOf(cachedBallPart)) then
+		cachedBallPart = nil
+		cachedBallId = 0
+	end
+end)
+
+refreshBallCache()
+
+local function getBall()
+	if cachedBallPart and cachedBallPart.Parent and cachedBallId ~= 0 then
+		return cachedBallPart, cachedBallId
+	end
+	refreshBallCache()
+	return cachedBallPart, cachedBallId
+end
+
+local function getHRP()
+	local c = player.Character
+	return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function getTimestamp()
+	local ok, t = pcall(function()
+		return workspace:GetServerTimeNow()
+	end)
+	if ok and typeof(t) == "number" then return t end
+	return tick()
+end
+
+-- TP dinh sat tam bong voi tu the dung thang
+local function stickToBall()
+	if not autoFarmOn() then return end
+	local ball = select(1, getBall())
+	local hrp = getHRP()
+	if ball and hrp then
+		pcall(function()
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			local keepRot = hrp.CFrame - hrp.CFrame.Position
+			hrp.CFrame = CFrame.new(ball.Position) * keepRot
+		end)
+	end
+end
+
+RunService.RenderStepped:Connect(stickToBall)
+RunService.Heartbeat:Connect(stickToBall)
+
+-- Vong lap Block toc do cao song song CreateHitbox + Interact
+local inFlight = 0
+local lastTiltSent = 0
+
+task.spawn(function()
+	while true do
+		if autoFarmOn() then
+			local ball, bid = getBall()
+			local hrp = getHRP()
+			if ball and bid ~= 0 and hrp and inFlight < 6 then
+				local look = cam and cam.CFrame.LookVector or hrp.CFrame.LookVector
+				local move = hrp.CFrame.LookVector
+				local tilt = Vector3.new(0, 1, 0)
+				local ts = getTimestamp()
+				local key = "Block" .. math.random(1000000, 9999999)
+
+				if CreateHitbox then
+					inFlight += 1
+					task.spawn(function()
+						pcall(function()
+							CreateHitbox:InvokeServer({
+								BallId = bid,
+								Charge = 1,
+								Key = key,
+								ClientTimestamp = ts,
+								Move = "Block"
+							})
+						end)
+						inFlight -= 1
+					end)
+				end
+
+				if Interact then
+					inFlight += 1
+					task.spawn(function()
+						pcall(function()
+							Interact:InvokeServer({
+								Charge = 1,
+								Move = "Block",
+								SpecialCharge = 0,
+								TiltDirection = tilt,
+								BallId = bid,
+								MoveDirection = move,
+								Key = key,
+								From = "Client",
+								LookVector = look,
+								Timestamp = ts,
+								ClientCanRunSpecial = false,
+								CustomClient = {}
+							})
+						end)
+						inFlight -= 1
+					end)
+				end
+
+				if UpdateTilt and (tick() - lastTiltSent > 0.25) then
+					lastTiltSent = tick()
+					task.spawn(function()
+						pcall(function()
+							UpdateTilt:InvokeServer(tilt)
+						end)
+					end)
 				end
 			end
-			local tr = workspace:FindFirstChildOfClass(_0xD("\x0e\x3f\x28\x28\x3b\x33\x34"))
-			if tr then
-				tr.WaterWaveSize = 0 tr.WaterWaveSpeed = 0 tr.WaterReflectance = 0 tr.WaterTransparency = 0 tr.Decoration = false
-			end
-		end)
-		task.spawn(function()
-			local all = workspace:GetDescendants()
-			for i = 1, #all do
-				if not lagOn then break end
-				_0xK1L2(_0xSTR, all[i])
-				if i % 150 == 0 then task.wait() end
-			end
-		end)
-		if not lagConn then
-			lagConn = workspace.DescendantAdded:Connect(function(o)
-				if lagOn then _0xK1L2(_0xSTR, o) end
+			task.wait(0.015)
+		else
+			task.wait(0.08)
+		end
+	end
+end)
+
+-- Tu dong vao 1 team ngau nhien ngay khi bat script
+local function isInMatchTeam()
+	if player.Team and player.Team.Name ~= "Neutral" and player.Team.Name ~= "Lobby" then
+		return true
+	end
+	local teamAttr = player:GetAttribute("Team") or player:GetAttribute("Position")
+	if teamAttr ~= nil and teamAttr ~= 0 and teamAttr ~= "" then
+		return true
+	end
+	return false
+end
+
+local function joinRandomTeamOnce()
+	if not RequestJoin or isInMatchTeam() then return end
+	local teams = {1, 2}
+	if math.random(1, 2) == 2 then
+		teams = {2, 1}
+	end
+	local positions = {1, 2, 3, 4, 5, 6}
+	for i = #positions, 2, -1 do
+		local j = math.random(1, i)
+		positions[i], positions[j] = positions[j], positions[i]
+	end
+
+	for _, teamId in ipairs(teams) do
+		for _, pos in ipairs(positions) do
+			if isInMatchTeam() then return end
+			pcall(function()
+				RequestJoin:InvokeServer(teamId, pos)
 			end)
-		end
-	end)
-
-	player.Idled:Connect(function()
-		local vu = _0xSVC(_0xD("\x0c\x33\x28\x2e\x2f\x3b\x36\x0f\x29\x3f\x28"))
-		_0xK1L2(function() vu:CaptureController() vu:ClickButton2(Vector2.new()) end)
-	end)
-
-	local rj = false
-	local function _0xRJ()
-		if rj or not farmOn() then return end
-		rj = true
-		_0xK1L2(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player) end)
-		task.wait(4)
-		_0xK1L2(function() TeleportService:Teleport(game.PlaceId, player) end)
-		task.wait(4)
-		rj = false
-	end
-
-	if GuiService then
-		GuiService.ErrorMessageChanged:Connect(function(m)
-			if m and m ~= "" and farmOn() then _0xRJ() end
-		end)
-	end
-	player.OnTeleport:Connect(function(st)
-		if st == Enum.TeleportState.Failed and farmOn() then rj = false _0xRJ() end
-	end)
-
-	local cBall, cBid = nil, 0
-	local function _0xEXT(o)
-		if not o or _0xQ7R8(o.Name) ~= _0xD("\x29\x2e\x28\x33\x34\x3d") then return nil, 0 end
-		if o.Name:sub(1, 12) ~= _0xD("\x19\x16\x13\x1f\x14\x1f\x0e\x05\x18\x1b\x16\x16") then return nil, 0 end
-		local p = o:IsA(_0xD("\x18\x3b\x29\x3f\x0a\x3b\x28\x2e")) and o or o:FindFirstChildWhichIsA(_0xD("\x18\x3b\x29\x3f\x0a\x3b\x28\x2e"), true)
-		if not p then return nil, 0 end
-		local id = o:GetAttribute(_0xD("\x09\x3f\x28\x2c\x3f\x28\x33\x3e")) or p:GetAttribute(_0xD("\x09\x3f\x28\x2c\x3f\x28\x33\x3e")) or o:GetAttribute(_0xD("\x13\x3e")) or p:GetAttribute(_0xD("\x13\x3e")) or _0xI9J0(o.Name:sub(13))
-		if id then return p, id end
-		return nil, 0
-	end
-
-	local function _0xREF()
-		for _, v in workspace:GetDescendants() do
-			local p, id = _0xEXT(v)
-			if p and id ~= 0 then cBall = p cBid = id return end
-		end
-		cBall = nil cBid = 0
-	end
-
-	workspace.DescendantAdded:Connect(function(o)
-		local p, id = _0xEXT(o)
-		if p and id ~= 0 then cBall = p cBid = id end
-	end)
-	workspace.DescendantRemoving:Connect(function(o)
-		if cBall and (o == cBall or o:IsAncestorOf(cBall)) then cBall = nil cBid = 0 end
-	end)
-	_0xREF()
-
-	local function _0xGB()
-		if cBall and cBall.Parent and cBid ~= 0 then return cBall, cBid end
-		_0xREF()
-		return cBall, cBid
-	end
-
-	local function _0xHRP()
-		local c = player.Character
-		return c and c:FindFirstChild(_0xD("\x12\x2f\x37\x3b\x34\x35\x33\x3e\x08\x35\x35\x2e\x08\x3b\x28\x2e"))
-	end
-
-	local function _0xTS()
-		local ok, t = _0xK1L2(function() return workspace:GetServerTimeNow() end)
-		if ok and _0xQ7R8(t) == _0xD("\x34\x2f\x37\x38\x3f\x28") then return t end
-		return tick()
-	end
-
-	local function _0xSTK()
-		if not farmOn() then return end
-		local b = select(1, _0xGB())
-		local h = _0xHRP()
-		if b and h then
-			_0xK1L2(function()
-				h.AssemblyLinearVelocity = Vector3.zero
-				h.AssemblyAngularVelocity = Vector3.zero
-				local kr = h.CFrame - h.CFrame.Position
-				h.CFrame = CFrame.new(b.Position) * kr
-			end)
+			task.wait(0.08)
 		end
 	end
+end
 
-	RunService.RenderStepped:Connect(_0xSTK)
-	RunService.Heartbeat:Connect(_0xSTK)
-
-	local inf = 0
-	local lTilt = 0
-	task.spawn(function()
-		while not revoked do
-			if farmOn() then
-				local b, bid = _0xGB()
-				local h = _0xHRP()
-				if b and bid ~= 0 and h and inf < 6 then
-					local lk = cam and cam.CFrame.LookVector or h.CFrame.LookVector
-					local mv = h.CFrame.LookVector
-					local tl = Vector3.new(0, 1, 0)
-					local ts = _0xTS()
-					local ky = _0xD("\x18\x36\x35\x39\x31") .. _0xM3N4(math.random(1000000, 9999999))
-
-					if CreateHitbox then
-						inf += 1
-						task.spawn(function()
-							_0xK1L2(function()
-								CreateHitbox:InvokeServer({ BallId = bid, Charge = 1, Key = ky, ClientTimestamp = ts, Move = _0xD("\x18\x36\x35\x39\x31") })
-							end)
-							inf -= 1
-						end)
-					end
-
-					if Interact then
-						inf += 1
-						task.spawn(function()
-							_0xK1L2(function()
-								Interact:InvokeServer({ Charge = 1, Move = _0xD("\x18\x36\x35\x39\x31"), SpecialCharge = 0, TiltDirection = tl, BallId = bid, MoveDirection = mv, Key = ky, From = _0xD("\x19\x36\x33\x3f\x34\x2e"), LookVector = lk, Timestamp = ts, ClientCanRunSpecial = false, CustomClient = {} })
-							end)
-							inf -= 1
-						end)
-					end
-
-					if UpdateTilt and (tick() - lTilt > 0.25) then
-						lTilt = tick()
-						task.spawn(function() _0xK1L2(function() UpdateTilt:InvokeServer(tl) end) end)
-					end
-				end
-				task.wait(0.015)
-			else
-				task.wait(0.08)
-			end
-		end
-	end)
-
-	local function _0xINM()
-		if player.Team and player.Team.Name ~= _0xD("\x14\x3f\x2f\x28\x2e\x28\x3b\x36") and player.Team.Name ~= _0xD("\x16\x35\x38\x38\x23") then
-			return true
-		end
-		local ta = player:GetAttribute(_0xD("\x0e\x3f\x3b\x37")) or player:GetAttribute(_0xD("\x0a\x35\x29\x33\x2e\x33\x35\x34"))
-		if ta ~= nil and ta ~= 0 and ta ~= "" then return true end
-		return false
-	end
-
-	local function _0xJRN()
-		if not RequestJoin or _0xINM() then return end
-		local tms = { 1, 2 }
-		if math.random(1, 2) == 2 then tms = { 2, 1 } end
-		local pos = { 1, 2, 3, 4, 5, 6 }
-		for i = #pos, 2, -1 do
-			local j = math.random(1, i)
-			pos[i], pos[j] = pos[j], pos[i]
-		end
-		for _, tid in ipairs(tms) do
-			for _, p in ipairs(pos) do
-				if _0xINM() then return end
-				_0xK1L2(function() RequestJoin:InvokeServer(tid, p) end)
-				task.wait(0.08)
-			end
+task.spawn(function()
+	joinRandomTeamOnce()
+	while true do
+		task.wait(2.5)
+		if autoFarmOn() and not isInMatchTeam() then
+			joinRandomTeamOnce()
 		end
 	end
-
-	task.spawn(function()
-		_0xJRN()
-		while not revoked do
-			task.wait(2.5)
-			if farmOn() and not _0xINM() then _0xJRN() end
-		end
-	end)
-end)(...)
+end)
