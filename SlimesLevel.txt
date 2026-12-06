@@ -1,0 +1,92 @@
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+
+local DEFAULTS = {
+	MenuWidth = 260,
+	MenuHeight = 255,
+	ToggleAssetId = "rbxassetid://102358855796513",
+	RowHeight = 36,
+	RowGap = 8,
+}
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "SlimesLevel"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+local toggleBtn = Instance.new("ImageButton")
+toggleBtn.Name = "SlimesToggle"
+toggleBtn.Size = UDim2.fromOffset(48, 48)
+toggleBtn.Position = UDim2.new(0, 16, 0.5, -24)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+toggleBtn.Image = DEFAULTS.ToggleAssetId
+toggleBtn.ScaleType = Enum.ScaleType.Fit
+toggleBtn.Parent = screenGui
+
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(1, 0)
+toggleCorner.Parent = toggleBtn
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "SlimesLevelFrame"
+mainFrame.Size = UDim2.fromOffset(DEFAULTS.MenuWidth, DEFAULTS.MenuHeight)
+mainFrame.Position = UDim2.new(0, 74, 0.5, -math.floor(DEFAULTS.MenuHeight / 2))
+mainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+mainFrame.BorderSizePixel = 0
+mainFrame.Visible = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.fromOffset(10)
+mainCorner.Parent = mainFrame
+
+local listContainer = Instance.new("Frame")
+listContainer.Name = "Rows"
+listContainer.Size = UDim2.new(1, -20, 1, -20)
+listContainer.Position = UDim2.fromOffset(10, 10)
+listContainer.BackgroundTransparency = 1
+listContainer.Parent = mainFrame
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.fromOffset(0, DEFAULTS.RowGap)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = listContainer
+
+local function addRow(labelText, order, onToggle)
+	local row = Instance.new("TextButton")
+	row.Name = "Row_" .. tostring(order)
+	row.LayoutOrder = order
+	row.Size = UDim2.new(1, 0, 0, DEFAULTS.RowHeight)
+	row.BackgroundColor3 = Color3.fromRGB(30, 34, 44)
+	row.TextColor3 = Color3.fromRGB(240, 244, 248)
+	row.TextSize = 14
+	row.Font = Enum.Font.GothamMedium
+	row.Text = labelText .. ": Tắt"
+	row.Parent = listContainer
+
+	local rowCorner = Instance.new("UICorner")
+	rowCorner.CornerRadius = UDim.fromOffset(6)
+	rowCorner.Parent = row
+
+	local enabled = false
+	row.MouseButton1Click:Connect(function()
+		enabled = not enabled
+		row.Text = labelText .. ": " .. (enabled and "Bật" or "Tắt")
+		row.BackgroundColor3 = enabled and Color3.fromRGB(46, 125, 90) or Color3.fromRGB(30, 34, 44)
+		if onToggle then
+			onToggle(enabled)
+		end
+	end)
+end
+
+addRow("AutoFarm", 1, function(state)
+	-- Gắn logic AutoFarm của bạn tại đây
+end)
+
+addRow("Fix Lag", 2, function(state)
+	-- Gắn logic Fix Lag của bạn tại đây
+end)
+
+toggleBtn.MouseButton1Click:Connect(function()
+	mainFrame.Visible = not mainFrame.Visible
+end)
