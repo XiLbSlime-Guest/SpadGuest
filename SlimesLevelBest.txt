@@ -156,7 +156,7 @@ end
 -- =================================================================
 -- AVATAR BUTTON (Mặc định nằm ngay dưới logo Roblox & canh giữa cột nút bên trên)
 -- =================================================================
-local circleBtn = Instance.new("ImageButton")
+local circleBtn = Instance.new("TextButton")
 circleBtn.Name = "CircleToggle"
 circleBtn.AnchorPoint = Vector2.new(0.5, 0)
 circleBtn.Size = UDim2.new(0, 44, 0, 44)
@@ -164,15 +164,30 @@ circleBtn.Position = UDim2.new(0.5, 0, 0, 56)
 circleBtn.BackgroundColor3 = Color3.fromRGB(22, 11, 44)
 circleBtn.BackgroundTransparency = 0.02
 circleBtn.BorderSizePixel = 0
-circleBtn.ImageTransparency = 0
-circleBtn.ScaleType = Enum.ScaleType.Crop
-circleBtn.ZIndex = 30
+circleBtn.Text = ""
+circleBtn.AutoButtonColor = false
+circleBtn.Active = true
+circleBtn.ZIndex = 40
 circleBtn.Parent = sg
-applyShadowIcon(circleBtn, "SL", 150)
+
+local circleIcon = Instance.new("ImageLabel")
+circleIcon.Name = "CircleIcon"
+circleIcon.Size = UDim2.new(1, 0, 1, 0)
+circleIcon.BackgroundTransparency = 1
+circleIcon.BorderSizePixel = 0
+circleIcon.ImageTransparency = 0
+circleIcon.ScaleType = Enum.ScaleType.Crop
+circleIcon.ZIndex = 41
+circleIcon.Parent = circleBtn
+applyShadowIcon(circleIcon, "SL", 150)
 
 local circleCorner = Instance.new("UICorner")
 circleCorner.CornerRadius = UDim.new(1, 0)
 circleCorner.Parent = circleBtn
+
+local circleIconCorner = Instance.new("UICorner")
+circleIconCorner.CornerRadius = UDim.new(1, 0)
+circleIconCorner.Parent = circleIcon
 
 local circleOuterStroke = Instance.new("UIStroke")
 circleOuterStroke.Color = Color3.fromRGB(168, 85, 247)
@@ -199,6 +214,7 @@ main.BackgroundColor3 = Color3.fromRGB(16, 10, 30)
 main.BackgroundTransparency = 0.02
 main.BorderSizePixel = 0
 main.ClipsDescendants = true
+main.Active = true
 main.ZIndex = 10
 main.Parent = sg
 
@@ -220,6 +236,7 @@ header.Position = UDim2.new(0, 8, 0, 8)
 header.BackgroundColor3 = Color3.fromRGB(59, 7, 100)
 header.BackgroundTransparency = 0.04
 header.BorderSizePixel = 0
+header.Active = true
 header.ZIndex = 11
 header.Parent = main
 
@@ -530,42 +547,31 @@ unloadBtn.MouseButton1Click:Connect(function()
 	unloadScript()
 end)
 
--- Kéo thả mượt (chuột + cảm ứng Cloud Phone, tự bù tỉ lệ UIScale & bám theo pointer liên tục)
-local function makeDraggable(dragHandle, targetFrame, onTap)
+-- Kéo thả mượt cho khung menu
+local function makeDraggableFrame(dragHandle, targetFrame)
 	local dragging = false
-	local activeInput = nil
-	local dragStart, startPos
-	local moved = false
+	local dragStart = Vector2.zero
+	local startPos = targetFrame.Position
 
-	dragHandle.InputBegan:Connect(function(input)
+	trackConn(dragHandle.InputBegan:Connect(function(input)
 		if unloaded then return end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
-			activeInput = input
-			moved = false
-			dragStart = input.Position
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
 			startPos = targetFrame.Position
 		end
-	end)
+	end))
 
-	dragHandle.InputEnded:Connect(function(input)
-		if unloaded then return end
-		if input == activeInput or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
-			if dragging and not moved and onTap then
-				onTap()
-			end
+	trackConn(dragHandle.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = false
-			activeInput = nil
 		end
-	end)
+	end))
 
 	trackConn(UserInputService.InputChanged:Connect(function(input)
-		if unloaded then return end
-		if dragging and (input == activeInput or input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
-			local delta = input.Position - dragStart
-			if delta.Magnitude > 5 then
-				moved = true
-			end
+		if unloaded or not dragging then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
 			local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
 			targetFrame.Position = UDim2.new(
 				startPos.X.Scale,
@@ -577,11 +583,71 @@ local function makeDraggable(dragHandle, targetFrame, onTap)
 	end))
 end
 
-makeDraggable(main, main, nil)
-makeDraggable(header, main, nil)
-makeDraggable(circleBtn, circleBtn, function()
-	setMenuVisible(not menuVisible)
-end)
+makeDraggableFrame(main, main)
+makeDraggableFrame(header, main)
+
+-- Nút tròn vừa bấm Bật/Tắt menu chuẩn vừa kéo di chuyển dễ dàng
+do
+	local dragging = false
+	local moved = false
+	local pressBeganAt = 0
+	local dragStart = Vector2.zero
+	local startPos = circleBtn.Position
+
+	local function toggleMenuOnce()
+		if unloaded then return end
+		setMenuVisible(not menuVisible)
+	end
+
+	trackConn(circleBtn.InputBegan:Connect(function(input)
+		if unloaded then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			moved = false
+			pressBeganAt = os.clock()
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
+			startPos = circleBtn.Position
+		end
+	end))
+
+	trackConn(circleBtn.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			local wasDragging = dragging
+			local wasMoved = moved
+			local elapsed = os.clock() - pressBeganAt
+			dragging = false
+			if wasDragging and (not wasMoved) and elapsed < 0.8 then
+				toggleMenuOnce()
+			end
+		end
+	end))
+
+	trackConn(UserInputService.InputChanged:Connect(function(input)
+		if unloaded or not dragging then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+			if delta.Magnitude > 12 then
+				moved = true
+			end
+			if moved then
+				local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
+				circleBtn.Position = UDim2.new(
+					startPos.X.Scale,
+					startPos.X.Offset + (delta.X / s),
+					startPos.Y.Scale,
+					startPos.Y.Offset + (delta.Y / s)
+				)
+			end
+		end
+	end))
+
+	trackConn(circleBtn.Activated:Connect(function()
+		if unloaded then return end
+		if not moved then
+			toggleMenuOnce()
+		end
+	end))
+end
 
 local VirtualUser = nil
 pcall(function()
