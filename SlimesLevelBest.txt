@@ -154,13 +154,12 @@ if workspace.CurrentCamera then
 end
 
 -- =================================================================
--- AVATAR BUTTON (Mặc định đặt ngay dưới nút Roblox, tự thích ứng mọi cỡ màn hình)
+-- AVATAR BUTTON (Đặt đúng ngay dưới nút Roblox, tự thích ứng mọi cỡ màn hình)
 -- =================================================================
 local circleBtn = Instance.new("TextButton")
 circleBtn.Name = "CircleToggle"
 circleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
 circleBtn.Size = UDim2.new(0, 46, 0, 46)
-circleBtn.Position = UDim2.new(1, -34, 0, 86)
 circleBtn.BackgroundColor3 = Color3.fromRGB(22, 11, 44)
 circleBtn.BackgroundTransparency = 0.02
 circleBtn.BorderSizePixel = 0
@@ -176,9 +175,9 @@ local function placeCircleBelowRoblox()
 	local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
 	local virtualW = vp.X / s
 	local virtualH = vp.Y / s
-	-- Căn ngay dưới cụm nút Roblox góc trên bên phải theo kích thước thực tế từng máy
-	local targetX = math.clamp(virtualW - 34, 34, virtualW - 28)
-	local targetY = math.clamp(86, 48, math.max(92, virtualH - 40))
+	-- Căn thẳng hàng dưới nút Roblox theo kích thước màn hình từng máy
+	local targetX = math.clamp(virtualW - 34, 34, math.max(34, virtualW - 28))
+	local targetY = math.clamp(86, 48, math.max(86, virtualH - 40))
 	circleBtn.Position = UDim2.new(0, targetX, 0, targetY)
 end
 
