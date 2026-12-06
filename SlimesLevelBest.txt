@@ -154,20 +154,20 @@ if workspace.CurrentCamera then
 end
 
 -- =================================================================
--- AVATAR BUTTON (Mặc định nằm ngay dưới logo Roblox & canh giữa cột nút bên trên)
+-- AVATAR BUTTON (Mặc định đặt đúng vị trí trong ảnh: gần góc trên bên phải, cạnh logo Roblox)
 -- =================================================================
 local circleBtn = Instance.new("TextButton")
 circleBtn.Name = "CircleToggle"
-circleBtn.AnchorPoint = Vector2.new(0.5, 0)
-circleBtn.Size = UDim2.new(0, 44, 0, 44)
-circleBtn.Position = UDim2.new(0.5, 0, 0, 56)
+circleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+circleBtn.Size = UDim2.new(0, 48, 0, 48)
+circleBtn.Position = UDim2.new(0.76, 0, 0, 34)
 circleBtn.BackgroundColor3 = Color3.fromRGB(22, 11, 44)
 circleBtn.BackgroundTransparency = 0.02
 circleBtn.BorderSizePixel = 0
 circleBtn.Text = ""
 circleBtn.AutoButtonColor = false
 circleBtn.Active = true
-circleBtn.ZIndex = 40
+circleBtn.ZIndex = 50
 circleBtn.Parent = sg
 
 local circleIcon = Instance.new("ImageLabel")
@@ -177,7 +177,7 @@ circleIcon.BackgroundTransparency = 1
 circleIcon.BorderSizePixel = 0
 circleIcon.ImageTransparency = 0
 circleIcon.ScaleType = Enum.ScaleType.Crop
-circleIcon.ZIndex = 41
+circleIcon.ZIndex = 51
 circleIcon.Parent = circleBtn
 applyShadowIcon(circleIcon, "SL", 150)
 
@@ -511,9 +511,19 @@ local cachedBallId = 0
 local lastBallSearch = 0
 
 local menuVisible = true
+local lastToggleClock = 0
 local function setMenuVisible(vis)
 	menuVisible = vis
 	main.Visible = vis
+end
+
+local function toggleMenuInstant()
+	if unloaded then return end
+	local now = os.clock()
+	-- Giảm ngưỡng debounce xuống 0.06s để bấm/chạm liên tiếp luôn ăn ngay trên Cloud Phone lẫn máy chính
+	if (now - lastToggleClock) < 0.06 then return end
+	lastToggleClock = now
+	setMenuVisible(not menuVisible)
 end
 
 local function unloadScript()
@@ -570,7 +580,7 @@ local function makeDraggableFrame(dragHandle, targetFrame)
 
 	trackConn(UserInputService.InputChanged:Connect(function(input)
 		if unloaded or not dragging then return end
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch then
 			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
 			local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
 			targetFrame.Position = UDim2.new(
@@ -586,25 +596,20 @@ end
 makeDraggableFrame(main, main)
 makeDraggableFrame(header, main)
 
--- Nút tròn vừa bấm Bật/Tắt menu chuẩn vừa kéo di chuyển dễ dàng
+-- Nút tròn: chạm/nhấn bật-tắt menu luôn ăn ngay + kéo thả mượt trên Cloud Phone lẫn máy chính
 do
+	local holding = false
 	local dragging = false
-	local moved = false
-	local pressBeganAt = 0
+	local toggledThisPress = false
 	local dragStart = Vector2.zero
 	local startPos = circleBtn.Position
-
-	local function toggleMenuOnce()
-		if unloaded then return end
-		setMenuVisible(not menuVisible)
-	end
 
 	trackConn(circleBtn.InputBegan:Connect(function(input)
 		if unloaded then return end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			moved = false
-			pressBeganAt = os.clock()
+			holding = true
+			dragging = false
+			toggledThisPress = false
 			dragStart = Vector2.new(input.Position.X, input.Position.Y)
 			startPos = circleBtn.Position
 		end
@@ -612,24 +617,24 @@ do
 
 	trackConn(circleBtn.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			local wasDragging = dragging
-			local wasMoved = moved
-			local elapsed = os.clock() - pressBeganAt
-			dragging = false
-			if wasDragging and (not wasMoved) and elapsed < 0.8 then
-				toggleMenuOnce()
+			if holding and (not dragging) and (not toggledThisPress) then
+				toggledThisPress = true
+				toggleMenuInstant()
 			end
+			holding = false
+			dragging = false
 		end
 	end))
 
 	trackConn(UserInputService.InputChanged:Connect(function(input)
-		if unloaded or not dragging then return end
+		if unloaded or not holding then return end
 		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
 			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
-			if delta.Magnitude > 12 then
-				moved = true
+			-- Ngưỡng 18px để chạm hơi rung trên Cloud Phone vẫn nhận là bấm Bật/Tắt menu
+			if delta.Magnitude > 18 then
+				dragging = true
 			end
-			if moved then
+			if dragging then
 				local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
 				circleBtn.Position = UDim2.new(
 					startPos.X.Scale,
@@ -642,10 +647,9 @@ do
 	end))
 
 	trackConn(circleBtn.Activated:Connect(function()
-		if unloaded then return end
-		if not moved then
-			toggleMenuOnce()
-		end
+		if unloaded or dragging or toggledThisPress then return end
+		toggledThisPress = true
+		toggleMenuInstant()
 	end))
 end
 
