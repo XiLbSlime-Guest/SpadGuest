@@ -33,7 +33,14 @@ local function getRF(name)
 		end
 		return nil
 	end)
-	return ok2 and rf2 or nil
+	if ok2 and rf2 then return rf2 end
+
+	for _, obj in ipairs(RS:GetDescendants()) do
+		if (obj:IsA("RemoteFunction") or obj:IsA("RemoteEvent")) and obj.Name == name then
+			return obj
+		end
+	end
+	return nil
 end
 
 local CreateHitbox = getRF("CreateHitbox")
@@ -47,45 +54,247 @@ print("[INIT] Jump:", Jump and "FOUND" or "MISSING")
 print("[INIT] UpdateTilt:", UpdateTilt and "FOUND" or "MISSING")
 
 -- =================================================================
--- ICON SLIME BÓNG TỐI (Shadow Slime Theme cho Cloud Phone)
--- Tải ảnh Slime Bóng Tối lên Roblox lấy Asset ID và dán vào SLIME_ASSET_ID
+-- ICON BLUE SLIME (Màu xanh dương, dáng mắt to tròn như ảnh 3, bỏ vương miện & bỏ chữ KING)
+-- Nếu muốn dùng Asset ID ảnh riêng, điền ID số vào SLIME_ASSET_ID bên dưới.
 -- =================================================================
-local SLIME_ASSET_ID = "6202805550"
-local FALLBACK_SLIME_ID = "4504231783"
+local SLIME_ASSET_ID = ""
 
-local function getSlimeThumb(id)
-	local cleanId = tostring(id):gsub("%D", "")
-	return "rbxthumb://type=Asset&id=" .. cleanId .. "&w=150&h=150"
+local function cleanAssetId(id)
+	local raw = tostring(id or "")
+	local matched = raw:match("rbxassetid://(%d+)") or raw:match("id=(%d+)") or raw:gsub("%D", "")
+	return matched
 end
 
-local ICONS = {
-	primary = getSlimeThumb(SLIME_ASSET_ID),
-	fallback = getSlimeThumb(FALLBACK_SLIME_ID)
-}
+local function makeThumbUrl(id, size)
+	local clean = cleanAssetId(id)
+	local s = size or 150
+	if clean ~= "" then
+		return "rbxthumb://type=Asset&id=" .. clean .. "&w=" .. s .. "&h=" .. s
+	end
+	return ""
+end
 
-local function applySlimeIcon(imgLabel, fallbackText)
-	imgLabel.Image = ICONS.primary
-	task.delay(2.5, function()
-		if imgLabel and imgLabel.Parent and (not imgLabel.IsLoaded) then
-			imgLabel.Image = ICONS.fallback
-		end
-		task.delay(2.5, function()
-			if imgLabel and imgLabel.Parent and (not imgLabel.IsLoaded) and fallbackText then
-				imgLabel.Image = ""
-				if not imgLabel:FindFirstChild("SlimeFallback") then
-					local lbl = Instance.new("TextLabel")
-					lbl.Name = "SlimeFallback"
-					lbl.Size = UDim2.new(1, 0, 1, 0)
-					lbl.BackgroundTransparency = 1
-					lbl.Text = fallbackText
-					lbl.Font = Enum.Font.GothamBold
-					lbl.TextSize = 13
-					lbl.TextColor3 = Color3.fromRGB(233, 213, 255)
-					lbl.Parent = imgLabel
-				end
+local function applySlimeBadge(targetContainer, fallbackText, size)
+	if not targetContainer then return end
+	local primaryUrl = makeThumbUrl(SLIME_ASSET_ID, size or 150)
+
+	local existingArt = targetContainer:FindFirstChild("SlimeArt")
+	if existingArt then
+		existingArt:Destroy()
+	end
+
+	local art = Instance.new("Frame")
+	art.Name = "SlimeArt"
+	art.Size = UDim2.new(1, 0, 1, 0)
+	art.BackgroundColor3 = Color3.fromRGB(9, 29, 54)
+	art.BackgroundTransparency = 0
+	art.BorderSizePixel = 0
+	art.ZIndex = (targetContainer.ZIndex or 1) + 1
+	art.Parent = targetContainer
+
+	local artCorner = Instance.new("UICorner")
+	artCorner.CornerRadius = UDim.new(0, 8)
+	artCorner.Parent = art
+
+	local slimeGrad = Instance.new("UIGradient")
+	slimeGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(37, 99, 235)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(14, 165, 233)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 23, 42))
+	})
+	slimeGrad.Rotation = 135
+	slimeGrad.Parent = art
+
+	-- Khối nhân Blue Slime màu xanh dương (không vương miện, không chữ KING)
+	local vectorHolder = Instance.new("Frame")
+	vectorHolder.Name = "BlueSlimeVector"
+	vectorHolder.Size = UDim2.new(1, 0, 1, 0)
+	vectorHolder.BackgroundTransparency = 1
+	vectorHolder.ZIndex = art.ZIndex + 1
+	vectorHolder.Parent = art
+
+	local coreBlob = Instance.new("Frame")
+	coreBlob.Name = "SlimeCoreBlob"
+	coreBlob.AnchorPoint = Vector2.new(0.5, 0.5)
+	coreBlob.Size = UDim2.new(0.76, 0, 0.66, 0)
+	coreBlob.Position = UDim2.new(0.5, 0, 0.50, 0)
+	coreBlob.BackgroundColor3 = Color3.fromRGB(59, 130, 246)
+	coreBlob.BackgroundTransparency = 0.02
+	coreBlob.BorderSizePixel = 0
+	coreBlob.ZIndex = vectorHolder.ZIndex + 1
+	coreBlob.Parent = vectorHolder
+
+	local blobGrad = Instance.new("UIGradient")
+	blobGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(96, 165, 250)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(37, 99, 235)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(29, 78, 216))
+	})
+	blobGrad.Rotation = 145
+	blobGrad.Parent = coreBlob
+
+	local blobCorner = Instance.new("UICorner")
+	blobCorner.CornerRadius = UDim.new(0.48, 0)
+	blobCorner.Parent = coreBlob
+
+	local blobStroke = Instance.new("UIStroke")
+	blobStroke.Color = Color3.fromRGB(147, 197, 253)
+	blobStroke.Transparency = 0.1
+	blobStroke.Thickness = 1.4
+	blobStroke.Parent = coreBlob
+
+	-- Điểm sáng bóng trên đỉnh đầu Slime
+	local shine = Instance.new("Frame")
+	shine.Size = UDim2.new(0.24, 0, 0.13, 0)
+	shine.Position = UDim2.new(0.18, 0, 0.15, 0)
+	shine.Rotation = -24
+	shine.BackgroundColor3 = Color3.fromRGB(239, 246, 255)
+	shine.BackgroundTransparency = 0.22
+	shine.BorderSizePixel = 0
+	shine.ZIndex = coreBlob.ZIndex + 1
+	shine.Parent = coreBlob
+
+	local shineCorner = Instance.new("UICorner")
+	shineCorner.CornerRadius = UDim.new(1, 0)
+	shineCorner.Parent = shine
+
+	-- Đôi mắt tròn to phát sáng xanh dương (theo dáng ảnh 3)
+	local eyeL = Instance.new("Frame")
+	eyeL.Size = UDim2.new(0.21, 0, 0.26, 0)
+	eyeL.Position = UDim2.new(0.23, 0, 0.36, 0)
+	eyeL.BackgroundColor3 = Color3.fromRGB(219, 234, 254)
+	eyeL.BorderSizePixel = 0
+	eyeL.ZIndex = coreBlob.ZIndex + 2
+	eyeL.Parent = coreBlob
+
+	local eyeLCorner = Instance.new("UICorner")
+	eyeLCorner.CornerRadius = UDim.new(1, 0)
+	eyeLCorner.Parent = eyeL
+
+	local irisL = Instance.new("Frame")
+	irisL.Size = UDim2.new(0.72, 0, 0.72, 0)
+	irisL.Position = UDim2.new(0.14, 0, 0.14, 0)
+	irisL.BackgroundColor3 = Color3.fromRGB(29, 78, 216)
+	irisL.BorderSizePixel = 0
+	irisL.ZIndex = eyeL.ZIndex + 1
+	irisL.Parent = eyeL
+
+	local irisLCorner = Instance.new("UICorner")
+	irisLCorner.CornerRadius = UDim.new(1, 0)
+	irisLCorner.Parent = irisL
+
+	local pupilL = Instance.new("Frame")
+	pupilL.Size = UDim2.new(0.45, 0, 0.45, 0)
+	pupilL.Position = UDim2.new(0.16, 0, 0.14, 0)
+	pupilL.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	pupilL.BorderSizePixel = 0
+	pupilL.ZIndex = irisL.ZIndex + 1
+	pupilL.Parent = irisL
+
+	local pupilLCorner = Instance.new("UICorner")
+	pupilLCorner.CornerRadius = UDim.new(1, 0)
+	pupilLCorner.Parent = pupilL
+
+	local eyeR = Instance.new("Frame")
+	eyeR.Size = UDim2.new(0.21, 0, 0.26, 0)
+	eyeR.Position = UDim2.new(0.56, 0, 0.36, 0)
+	eyeR.BackgroundColor3 = Color3.fromRGB(219, 234, 254)
+	eyeR.BorderSizePixel = 0
+	eyeR.ZIndex = coreBlob.ZIndex + 2
+	eyeR.Parent = coreBlob
+
+	local eyeRCorner = Instance.new("UICorner")
+	eyeRCorner.CornerRadius = UDim.new(1, 0)
+	eyeRCorner.Parent = eyeR
+
+	local irisR = Instance.new("Frame")
+	irisR.Size = UDim2.new(0.72, 0, 0.72, 0)
+	irisR.Position = UDim2.new(0.14, 0, 0.14, 0)
+	irisR.BackgroundColor3 = Color3.fromRGB(29, 78, 216)
+	irisR.BorderSizePixel = 0
+	irisR.ZIndex = eyeR.ZIndex + 1
+	irisR.Parent = eyeR
+
+	local irisRCorner = Instance.new("UICorner")
+	irisRCorner.CornerRadius = UDim.new(1, 0)
+	irisRCorner.Parent = irisR
+
+	local pupilR = Instance.new("Frame")
+	pupilR.Size = UDim2.new(0.45, 0, 0.45, 0)
+	pupilR.Position = UDim2.new(0.16, 0, 0.14, 0)
+	pupilR.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	pupilR.BorderSizePixel = 0
+	pupilR.ZIndex = irisR.ZIndex + 1
+	pupilR.Parent = irisR
+
+	local pupilRCorner = Instance.new("UICorner")
+	pupilRCorner.CornerRadius = UDim.new(1, 0)
+	pupilRCorner.Parent = pupilR
+
+	-- Miệng nhỏ dễ thương giữa hai mắt
+	local mouth = Instance.new("Frame")
+	mouth.AnchorPoint = Vector2.new(0.5, 0.5)
+	mouth.Size = UDim2.new(0.14, 0, 0.06, 0)
+	mouth.Position = UDim2.new(0.5, 0, 0.68, 0)
+	mouth.BackgroundColor3 = Color3.fromRGB(30, 58, 138)
+	mouth.BorderSizePixel = 0
+	mouth.ZIndex = coreBlob.ZIndex + 2
+	mouth.Parent = coreBlob
+
+	local mouthCorner = Instance.new("UICorner")
+	mouthCorner.CornerRadius = UDim.new(1, 0)
+	mouthCorner.Parent = mouth
+
+	-- Ảnh tùy chọn nếu có nhập SLIME_ASSET_ID hợp lệ và load thành công
+	local img = Instance.new("ImageLabel")
+	img.Name = "SlimeFaceImage"
+	img.Size = UDim2.new(1, -4, 1, -4)
+	img.Position = UDim2.new(0, 2, 0, 2)
+	img.BackgroundTransparency = 1
+	img.BorderSizePixel = 0
+	img.ImageTransparency = 0
+	img.ScaleType = Enum.ScaleType.Fit
+	img.Visible = false
+	img.ZIndex = vectorHolder.ZIndex + 4
+	img.Parent = art
+
+	local imgCorner = Instance.new("UICorner")
+	imgCorner.CornerRadius = UDim.new(0, 6)
+	imgCorner.Parent = img
+
+	if fallbackText and fallbackText ~= "" then
+		local tag = Instance.new("TextLabel")
+		tag.Name = "SlimeTag"
+		tag.Size = UDim2.new(1, -4, 0, 11)
+		tag.Position = UDim2.new(0, 2, 1, -13)
+		tag.BackgroundColor3 = Color3.fromRGB(9, 29, 54)
+		tag.BackgroundTransparency = 0.22
+		tag.BorderSizePixel = 0
+		tag.Text = fallbackText
+		tag.Font = Enum.Font.GothamBlack
+		tag.TextSize = 7
+		tag.TextColor3 = Color3.fromRGB(219, 234, 254)
+		tag.ZIndex = img.ZIndex + 1
+		tag.Parent = art
+
+		local tagCorner = Instance.new("UICorner")
+		tagCorner.CornerRadius = UDim.new(0, 4)
+		tagCorner.Parent = tag
+	end
+
+	if primaryUrl ~= "" then
+		img.Image = primaryUrl
+		img.Visible = true
+		task.delay(1.8, function()
+			if not img or not img.Parent then return end
+			if img.IsLoaded then
+				vectorHolder.Visible = false
+			else
+				img.Visible = false
+				vectorHolder.Visible = true
 			end
 		end)
-	end)
+	end
 end
 
 local unloaded = false
@@ -99,41 +308,92 @@ end
 local sg = Instance.new("ScreenGui")
 sg.Name = "SlimesLevelShadowUI"
 sg.ResetOnSpawn = false
+sg.IgnoreGuiInset = true
 sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = player:WaitForChild("PlayerGui")
 
--- Nút tròn nổi mang icon Slime Bóng Tối để mở/ẩn menu nhanh
-local circleBtn = Instance.new("ImageButton")
+-- =================================================================
+-- AUTO SCALE THEO MÀN HÌNH (Chống cắt giao diện khi chia đôi màn hình)
+-- =================================================================
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = sg
+
+local function updateUIScale()
+	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 450)
+	local minSide = math.min(vp.X, vp.Y)
+	local scale = math.clamp(minSide / 380, 0.62, 1.05)
+	uiScale.Scale = scale
+end
+
+updateUIScale()
+if workspace.CurrentCamera then
+	trackConn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateUIScale))
+end
+
+-- =================================================================
+-- SQUARE BLUE SLIME BUTTON (Tự căn tọa độ chuẩn theo kích thước từng thiết bị)
+-- =================================================================
+local circleBtn = Instance.new("TextButton")
 circleBtn.Name = "CircleToggle"
-circleBtn.Size = UDim2.new(0, 50, 0, 50)
-circleBtn.Position = UDim2.new(0.85, 0, 0.22, 0)
-circleBtn.BackgroundColor3 = Color3.fromRGB(24, 14, 42)
-circleBtn.BackgroundTransparency = 0.04
+circleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+circleBtn.Size = UDim2.new(0, 44, 0, 44)
+circleBtn.BackgroundColor3 = Color3.fromRGB(9, 29, 54)
+circleBtn.BackgroundTransparency = 0
 circleBtn.BorderSizePixel = 0
-circleBtn.ScaleType = Enum.ScaleType.Fit
-circleBtn.ZIndex = 10
+circleBtn.Text = ""
+circleBtn.AutoButtonColor = false
+circleBtn.Active = true
+circleBtn.ZIndex = 50
 circleBtn.Parent = sg
-applySlimeIcon(circleBtn, "SL")
+
+local function placeCircleBelowRoblox()
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(800, 450)
+	local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
+	local virtualW = vp.X / s
+	local virtualH = vp.Y / s
+	local isCompactSplit = (virtualW < 640) or (virtualH < 360)
+	local marginRight = isCompactSplit and 28 or 34
+	local topOffset = isCompactSplit and math.clamp(virtualH * 0.22, 62, 84) or math.clamp(virtualH * 0.19, 76, 94)
+	local targetX = math.clamp(virtualW - marginRight, 30, math.max(30, virtualW - 24))
+	local targetY = math.clamp(topOffset, 44, math.max(44, virtualH - 36))
+	circleBtn.Position = UDim2.new(0, targetX, 0, targetY)
+end
+
+placeCircleBelowRoblox()
+if workspace.CurrentCamera then
+	trackConn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		updateUIScale()
+		placeCircleBelowRoblox()
+	end))
+end
 
 local circleCorner = Instance.new("UICorner")
-circleCorner.CornerRadius = UDim.new(1, 0)
+circleCorner.CornerRadius = UDim.new(0, 8)
 circleCorner.Parent = circleBtn
 
-local circleStroke = Instance.new("UIStroke")
-circleStroke.Color = Color3.fromRGB(168, 85, 247)
-circleStroke.Transparency = 0.15
-circleStroke.Thickness = 2
-circleStroke.Parent = circleBtn
+local circleOuterStroke = Instance.new("UIStroke")
+circleOuterStroke.Color = Color3.fromRGB(96, 165, 250)
+circleOuterStroke.Transparency = 0.05
+circleOuterStroke.Thickness = 2.2
+circleOuterStroke.Parent = circleBtn
 
--- Khung menu chính phong cách Bóng Tối (Obsidian & Neon Purple)
+applySlimeBadge(circleBtn, "SLIME", 150)
+
+-- =================================================================
+-- KHUNG MENU CHÍNH (Căn giữa màn hình với AnchorPoint để không tràn viền)
+-- =================================================================
 local main = Instance.new("Frame")
 main.Name = "Main"
-main.Size = UDim2.new(0, 228, 0, 214)
-main.Position = UDim2.new(0.38, 0, 0.32, 0)
-main.BackgroundColor3 = Color3.fromRGB(14, 10, 26)
-main.BackgroundTransparency = 0.03
+main.AnchorPoint = Vector2.new(0.5, 0.5)
+main.Size = UDim2.new(0, 310, 0, 236)
+main.Position = UDim2.new(0.5, 0, 0.5, 0)
+main.BackgroundColor3 = Color3.fromRGB(16, 10, 30)
+main.BackgroundTransparency = 0.02
 main.BorderSizePixel = 0
 main.ClipsDescendants = true
+main.Active = true
+main.ZIndex = 10
 main.Parent = sg
 
 local mainCorner = Instance.new("UICorner")
@@ -141,73 +401,129 @@ mainCorner.CornerRadius = UDim.new(0, 14)
 mainCorner.Parent = main
 
 local mainStroke = Instance.new("UIStroke")
-mainStroke.Color = Color3.fromRGB(126, 34, 206)
-mainStroke.Transparency = 0.25
-mainStroke.Thickness = 1.4
+mainStroke.Color = Color3.fromRGB(139, 92, 246)
+mainStroke.Transparency = 0.18
+mainStroke.Thickness = 1.6
 mainStroke.Parent = main
 
--- Header tên script phía trên
+-- Banner tiêu đề phía trên
 local header = Instance.new("Frame")
 header.Name = "Header"
-header.Size = UDim2.new(1, -24, 0, 30)
-header.Position = UDim2.new(0, 12, 0, 10)
-header.BackgroundTransparency = 1
+header.Size = UDim2.new(1, -16, 0, 48)
+header.Position = UDim2.new(0, 8, 0, 8)
+header.BackgroundColor3 = Color3.fromRGB(36, 12, 68)
+header.BackgroundTransparency = 0.04
+header.BorderSizePixel = 0
+header.Active = true
+header.ZIndex = 11
 header.Parent = main
 
-local headerIcon = Instance.new("ImageLabel")
-headerIcon.Size = UDim2.new(0, 24, 0, 24)
-headerIcon.Position = UDim2.new(0, 0, 0.5, -12)
-headerIcon.BackgroundColor3 = Color3.fromRGB(36, 20, 64)
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 10)
+headerCorner.Parent = header
+
+local headerGrad = Instance.new("UIGradient")
+headerGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(88, 28, 135)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(46, 16, 101)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 10, 30))
+})
+headerGrad.Rotation = 0
+headerGrad.Parent = header
+
+local headerStroke = Instance.new("UIStroke")
+headerStroke.Color = Color3.fromRGB(192, 132, 252)
+headerStroke.Transparency = 0.25
+headerStroke.Thickness = 1.2
+headerStroke.Parent = header
+
+local headerIcon = Instance.new("Frame")
+headerIcon.Name = "HeaderIcon"
+headerIcon.Size = UDim2.new(0, 36, 0, 36)
+headerIcon.Position = UDim2.new(0, 7, 0.5, -18)
+headerIcon.BackgroundColor3 = Color3.fromRGB(9, 29, 54)
 headerIcon.BackgroundTransparency = 0.08
 headerIcon.BorderSizePixel = 0
-headerIcon.ScaleType = Enum.ScaleType.Fit
+headerIcon.ZIndex = 12
 headerIcon.Parent = header
-applySlimeIcon(headerIcon, "S")
 
 local headerIconCorner = Instance.new("UICorner")
-headerIconCorner.CornerRadius = UDim.new(1, 0)
+headerIconCorner.CornerRadius = UDim.new(0, 8)
 headerIconCorner.Parent = headerIcon
 
 local headerIconStroke = Instance.new("UIStroke")
-headerIconStroke.Color = Color3.fromRGB(168, 85, 247)
-headerIconStroke.Transparency = 0.3
-headerIconStroke.Thickness = 1
+headerIconStroke.Color = Color3.fromRGB(96, 165, 250)
+headerIconStroke.Transparency = 0.2
+headerIconStroke.Thickness = 1.3
 headerIconStroke.Parent = headerIcon
 
+applySlimeBadge(headerIcon, nil, 150)
+
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -32, 1, 0)
-titleLabel.Position = UDim2.new(0, 32, 0, 0)
+titleLabel.Name = "TitleLabel"
+titleLabel.Size = UDim2.new(1, -54, 1, 0)
+titleLabel.Position = UDim2.new(0, 50, 0, 0)
 titleLabel.BackgroundTransparency = 1
 titleLabel.Text = "SlimesLevel"
-titleLabel.Font = Enum.Font.GothamBold
-titleLabel.TextSize = 15
-titleLabel.TextColor3 = Color3.fromRGB(233, 213, 255)
+titleLabel.Font = Enum.Font.GothamBlack
+titleLabel.TextSize = 21
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.ZIndex = 12
 titleLabel.Parent = header
+
+local titleStroke = Instance.new("UIStroke")
+titleStroke.Color = Color3.fromRGB(30, 8, 56)
+titleStroke.Transparency = 0.25
+titleStroke.Thickness = 1.4
+titleStroke.Parent = titleLabel
+
+-- Khung nội dung bên trong bo viền
+local bodyPanel = Instance.new("Frame")
+bodyPanel.Name = "BodyPanel"
+bodyPanel.Size = UDim2.new(1, -16, 1, -70)
+bodyPanel.Position = UDim2.new(0, 8, 0, 62)
+bodyPanel.BackgroundColor3 = Color3.fromRGB(20, 13, 36)
+bodyPanel.BackgroundTransparency = 0.08
+bodyPanel.BorderSizePixel = 0
+bodyPanel.ZIndex = 11
+bodyPanel.Parent = main
+
+local bodyCorner = Instance.new("UICorner")
+bodyCorner.CornerRadius = UDim.new(0, 10)
+bodyCorner.Parent = bodyPanel
+
+local bodyStroke = Instance.new("UIStroke")
+bodyStroke.Color = Color3.fromRGB(126, 34, 206)
+bodyStroke.Transparency = 0.35
+bodyStroke.Thickness = 1.1
+bodyStroke.Parent = bodyPanel
 
 local listHolder = Instance.new("Frame")
 listHolder.Name = "ListHolder"
-listHolder.Size = UDim2.new(1, -24, 1, -48)
-listHolder.Position = UDim2.new(0, 12, 0, 44)
+listHolder.Size = UDim2.new(1, -16, 1, -12)
+listHolder.Position = UDim2.new(0, 8, 0, 6)
 listHolder.BackgroundTransparency = 1
-listHolder.Parent = main
+listHolder.ZIndex = 12
+listHolder.Parent = bodyPanel
 
-local function createMenuRow(labelText, iconSymbol, yPos)
+local function createMenuRow(labelText, iconSymbol, yPos, defaultOn)
 	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, 0, 0, 48)
+	row.Size = UDim2.new(1, 0, 0, 38)
 	row.Position = UDim2.new(0, 0, 0, yPos)
-	row.BackgroundColor3 = Color3.fromRGB(25, 18, 44)
-	row.BackgroundTransparency = 0.1
+	row.BackgroundColor3 = Color3.fromRGB(28, 19, 48)
+	row.BackgroundTransparency = 0.08
 	row.BorderSizePixel = 0
+	row.ZIndex = 12
 	row.Parent = listHolder
 
 	local rowCorner = Instance.new("UICorner")
-	rowCorner.CornerRadius = UDim.new(0, 10)
+	rowCorner.CornerRadius = UDim.new(0, 9)
 	rowCorner.Parent = row
 
 	local rowStroke = Instance.new("UIStroke")
-	rowStroke.Color = Color3.fromRGB(88, 28, 135)
-	rowStroke.Transparency = 0.4
+	rowStroke.Color = Color3.fromRGB(107, 33, 168)
+	rowStroke.Transparency = 0.38
 	rowStroke.Thickness = 1
 	rowStroke.Parent = row
 
@@ -218,36 +534,59 @@ local function createMenuRow(labelText, iconSymbol, yPos)
 	iconBox.Text = iconSymbol
 	iconBox.Font = Enum.Font.GothamBold
 	iconBox.TextSize = 15
-	iconBox.TextColor3 = Color3.fromRGB(216, 180, 254)
+	iconBox.TextColor3 = Color3.fromRGB(233, 213, 255)
+	iconBox.ZIndex = 13
 	iconBox.Parent = row
 
 	local text = Instance.new("TextLabel")
-	text.Size = UDim2.new(1, -96, 0, 24)
-	text.Position = UDim2.new(0, 40, 0.5, -12)
+	text.Size = UDim2.new(1, -118, 0, 24)
+	text.Position = UDim2.new(0, 36, 0.5, -12)
 	text.BackgroundTransparency = 1
 	text.Text = labelText
 	text.Font = Enum.Font.GothamBold
-	text.TextSize = 13
-	text.TextColor3 = Color3.fromRGB(243, 232, 255)
+	text.TextSize = 15
+	text.TextColor3 = Color3.fromRGB(250, 245, 255)
 	text.TextXAlignment = Enum.TextXAlignment.Left
+	text.ZIndex = 13
 	text.Parent = row
 
 	local track = Instance.new("Frame")
-	track.Size = UDim2.new(0, 42, 0, 22)
-	track.Position = UDim2.new(1, -52, 0.5, -11)
+	track.Size = UDim2.new(0, 68, 0, 26)
+	track.Position = UDim2.new(1, -76, 0.5, -13)
 	track.BackgroundColor3 = Color3.fromRGB(54, 41, 82)
 	track.BorderSizePixel = 0
+	track.ZIndex = 14
 	track.Parent = row
 
 	local trackCorner = Instance.new("UICorner")
 	trackCorner.CornerRadius = UDim.new(1, 0)
 	trackCorner.Parent = track
 
+	local trackStroke = Instance.new("UIStroke")
+	trackStroke.Color = Color3.fromRGB(192, 132, 252)
+	trackStroke.Transparency = 0.35
+	trackStroke.Thickness = 1.2
+	trackStroke.Parent = track
+
+	local statusText = Instance.new("TextLabel")
+	statusText.Name = "StatusText"
+	statusText.Size = UDim2.new(0, 36, 1, 0)
+	statusText.Position = UDim2.new(0, 27, 0, 0)
+	statusText.BackgroundTransparency = 1
+	statusText.Text = "OFF"
+	statusText.Font = Enum.Font.GothamBold
+	statusText.TextSize = 11
+	statusText.TextColor3 = Color3.fromRGB(255, 255, 255)
+	statusText.TextXAlignment = Enum.TextXAlignment.Center
+	statusText.ZIndex = 15
+	statusText.Parent = track
+
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 18, 0, 18)
-	knob.Position = UDim2.new(0, 2, 0.5, -9)
-	knob.BackgroundColor3 = Color3.fromRGB(250, 245, 255)
+	knob.Size = UDim2.new(0, 20, 0, 20)
+	knob.Position = UDim2.new(0, 3, 0.5, -10)
+	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	knob.BorderSizePixel = 0
+	knob.ZIndex = 16
 	knob.Parent = track
 
 	local knobCorner = Instance.new("UICorner")
@@ -257,16 +596,23 @@ local function createMenuRow(labelText, iconSymbol, yPos)
 	local state = false
 	local function setState(on)
 		state = on
-		local goalPos = on and UDim2.new(1, -20, 0.5, -9) or UDim2.new(0, 2, 0.5, -9)
+		local goalPos = on and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
 		local goalColor = on and Color3.fromRGB(147, 51, 234) or Color3.fromRGB(54, 41, 82)
+		statusText.Text = on and "ON" or "OFF"
+		statusText.Position = on and UDim2.new(0, 5, 0, 0) or UDim2.new(0, 27, 0, 0)
 		TweenService:Create(knob, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = goalPos}):Play()
 		TweenService:Create(track, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = goalColor}):Play()
+	end
+
+	if defaultOn then
+		setState(true)
 	end
 
 	local clickArea = Instance.new("TextButton")
 	clickArea.Size = UDim2.new(1, 0, 1, 0)
 	clickArea.Text = ""
 	clickArea.BackgroundTransparency = 1
+	clickArea.ZIndex = 17
 	clickArea.Parent = row
 
 	clickArea.MouseButton1Click:Connect(function()
@@ -279,35 +625,54 @@ local function createMenuRow(labelText, iconSymbol, yPos)
 	end, row, setState
 end
 
-local autoFarmOn, _, setAutoFarmState = createMenuRow("Auto Farm", "⚔️", 0)
-local fixLagOn, _, setFixLagState = createMenuRow("Giảm Lag", "⚡", 56)
+local autoFarmOn, _, setAutoFarmState = createMenuRow("Auto Farm", "⚔️", 0, false)
+local fixLagOn, _, setFixLagState = createMenuRow("Giảm Lag", "⚡", 44, false)
 
--- Hàng Unload Script
+-- Đường phân cách mảnh ngang
+local divider = Instance.new("Frame")
+divider.Name = "Divider"
+divider.Size = UDim2.new(1, -8, 0, 1)
+divider.Position = UDim2.new(0, 4, 0, 89)
+divider.BackgroundColor3 = Color3.fromRGB(168, 85, 247)
+divider.BackgroundTransparency = 0.55
+divider.BorderSizePixel = 0
+divider.ZIndex = 12
+divider.Parent = listHolder
+
+-- Nút UNLOAD SCRIPT nhỏ gọn, hiển thị rõ chữ nằm trong khung
 local unloadRow = Instance.new("Frame")
-unloadRow.Size = UDim2.new(1, 0, 0, 48)
-unloadRow.Position = UDim2.new(0, 0, 0, 112)
-unloadRow.BackgroundColor3 = Color3.fromRGB(28, 16, 38)
-unloadRow.BackgroundTransparency = 0.08
+unloadRow.Name = "UnloadRow"
+unloadRow.Size = UDim2.new(0, 156, 0, 32)
+unloadRow.Position = UDim2.new(0.5, -78, 0, 97)
+unloadRow.BackgroundColor3 = Color3.fromRGB(45, 16, 66)
+unloadRow.BackgroundTransparency = 0
 unloadRow.BorderSizePixel = 0
+unloadRow.ZIndex = 14
 unloadRow.Parent = listHolder
 
 local unloadCorner = Instance.new("UICorner")
-unloadCorner.CornerRadius = UDim.new(0, 10)
+unloadCorner.CornerRadius = UDim.new(0, 8)
 unloadCorner.Parent = unloadRow
 
 local unloadStroke = Instance.new("UIStroke")
-unloadStroke.Color = Color3.fromRGB(159, 18, 57)
-unloadStroke.Transparency = 0.35
-unloadStroke.Thickness = 1.1
+unloadStroke.Color = Color3.fromRGB(192, 132, 252)
+unloadStroke.Transparency = 0.15
+unloadStroke.Thickness = 1.3
 unloadStroke.Parent = unloadRow
 
 local unloadBtn = Instance.new("TextButton")
-unloadBtn.Size = UDim2.new(1, 0, 1, 0)
+unloadBtn.Name = "UnloadButton"
+unloadBtn.Size = UDim2.new(1, -8, 1, 0)
+unloadBtn.Position = UDim2.new(0, 4, 0, 0)
 unloadBtn.BackgroundTransparency = 1
 unloadBtn.Text = "UNLOAD SCRIPT"
-unloadBtn.Font = Enum.Font.GothamBold
-unloadBtn.TextSize = 13
-unloadBtn.TextColor3 = Color3.fromRGB(251, 113, 133)
+unloadBtn.Font = Enum.Font.GothamBlack
+unloadBtn.TextSize = 12
+unloadBtn.TextColor3 = Color3.fromRGB(255, 128, 198)
+unloadBtn.TextXAlignment = Enum.TextXAlignment.Center
+unloadBtn.TextYAlignment = Enum.TextYAlignment.Center
+unloadBtn.TextWrapped = false
+unloadBtn.ZIndex = 18
 unloadBtn.Parent = unloadRow
 
 local jumpState = false
@@ -323,9 +688,18 @@ local cachedBallId = 0
 local lastBallSearch = 0
 
 local menuVisible = true
+local lastToggleClock = 0
 local function setMenuVisible(vis)
 	menuVisible = vis
 	main.Visible = vis
+end
+
+local function toggleMenuInstant()
+	if unloaded then return end
+	local now = os.clock()
+	if (now - lastToggleClock) < 0.06 then return end
+	lastToggleClock = now
+	setMenuVisible(not menuVisible)
 end
 
 local function unloadScript()
@@ -359,57 +733,100 @@ unloadBtn.MouseButton1Click:Connect(function()
 	unloadScript()
 end)
 
--- Kéo thả mượt (chuột + cảm ứng Cloud Phone)
-local function makeDraggable(dragHandle, targetFrame, onTap)
+-- Kéo thả mượt cho khung menu
+local function makeDraggableFrame(dragHandle, targetFrame)
 	local dragging = false
-	local activeInput = nil
-	local dragStart, startPos
-	local moved = false
+	local dragStart = Vector2.zero
+	local startPos = targetFrame.Position
 
-	dragHandle.InputBegan:Connect(function(input)
+	trackConn(dragHandle.InputBegan:Connect(function(input)
 		if unloaded then return end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
-			activeInput = input
-			moved = false
-			dragStart = input.Position
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
 			startPos = targetFrame.Position
 		end
-	end)
+	end))
 
-	dragHandle.InputEnded:Connect(function(input)
-		if unloaded then return end
-		if input == activeInput or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			if dragging and not moved and onTap then
-				onTap()
-			end
+	trackConn(dragHandle.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = false
-			activeInput = nil
 		end
-	end)
+	end))
 
 	trackConn(UserInputService.InputChanged:Connect(function(input)
-		if unloaded then return end
-		if dragging and (input == activeInput or input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			local delta = input.Position - dragStart
-			if delta.Magnitude > 10 then
-				moved = true
-			end
+		if unloaded or not dragging then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+			local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
 			targetFrame.Position = UDim2.new(
 				startPos.X.Scale,
-				startPos.X.Offset + delta.X,
+				startPos.X.Offset + (delta.X / s),
 				startPos.Y.Scale,
-				startPos.Y.Offset + delta.Y
+				startPos.Y.Offset + (delta.Y / s)
 			)
 		end
 	end))
 end
 
-makeDraggable(main, main, nil)
-makeDraggable(header, main, nil)
-makeDraggable(circleBtn, circleBtn, function()
-	setMenuVisible(not menuVisible)
-end)
+makeDraggableFrame(main, main)
+makeDraggableFrame(header, main)
+
+-- Nút vuông: chạm/nhấn bật-tắt menu luôn ăn ngay + kéo thả mượt trên Cloud Phone lẫn máy chính
+do
+	local holding = false
+	local dragging = false
+	local toggledThisPress = false
+	local dragStart = Vector2.zero
+	local startPos = circleBtn.Position
+
+	trackConn(circleBtn.InputBegan:Connect(function(input)
+		if unloaded then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			holding = true
+			dragging = false
+			toggledThisPress = false
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
+			startPos = circleBtn.Position
+		end
+	end))
+
+	trackConn(circleBtn.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if holding and (not dragging) and (not toggledThisPress) then
+				toggledThisPress = true
+				toggleMenuInstant()
+			end
+			holding = false
+			dragging = false
+		end
+	end))
+
+	trackConn(UserInputService.InputChanged:Connect(function(input)
+		if unloaded or not holding then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+			if delta.Magnitude > 18 then
+				dragging = true
+			end
+			if dragging then
+				local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
+				circleBtn.Position = UDim2.new(
+					startPos.X.Scale,
+					startPos.X.Offset + (delta.X / s),
+					startPos.Y.Scale,
+					startPos.Y.Offset + (delta.Y / s)
+				)
+			end
+		end
+	end))
+
+	trackConn(circleBtn.Activated:Connect(function()
+		if unloaded or dragging or toggledThisPress then return end
+		toggledThisPress = true
+		toggleMenuInstant()
+	end))
+end
 
 local VirtualUser = nil
 pcall(function()
