@@ -154,13 +154,13 @@ if workspace.CurrentCamera then
 end
 
 -- =================================================================
--- AVATAR BUTTON (Mặc định đặt đúng vị trí trong ảnh: gần góc trên bên phải, cạnh logo Roblox)
+-- AVATAR BUTTON (Mặc định đặt đúng vị trí trong ảnh mới: cạnh trái cụm icon Roblox phía trên)
 -- =================================================================
 local circleBtn = Instance.new("TextButton")
 circleBtn.Name = "CircleToggle"
 circleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
 circleBtn.Size = UDim2.new(0, 48, 0, 48)
-circleBtn.Position = UDim2.new(0.76, 0, 0, 34)
+circleBtn.Position = UDim2.new(0.79, 0, 0, 34)
 circleBtn.BackgroundColor3 = Color3.fromRGB(22, 11, 44)
 circleBtn.BackgroundTransparency = 0.02
 circleBtn.BorderSizePixel = 0
@@ -520,7 +520,6 @@ end
 local function toggleMenuInstant()
 	if unloaded then return end
 	local now = os.clock()
-	-- Giảm ngưỡng debounce xuống 0.06s để bấm/chạm liên tiếp luôn ăn ngay trên Cloud Phone lẫn máy chính
 	if (now - lastToggleClock) < 0.06 then return end
 	lastToggleClock = now
 	setMenuVisible(not menuVisible)
@@ -580,7 +579,7 @@ local function makeDraggableFrame(dragHandle, targetFrame)
 
 	trackConn(UserInputService.InputChanged:Connect(function(input)
 		if unloaded or not dragging then return end
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
 			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
 			local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
 			targetFrame.Position = UDim2.new(
@@ -630,7 +629,6 @@ do
 		if unloaded or not holding then return end
 		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
 			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
-			-- Ngưỡng 18px để chạm hơi rung trên Cloud Phone vẫn nhận là bấm Bật/Tắt menu
 			if delta.Magnitude > 18 then
 				dragging = true
 			end
