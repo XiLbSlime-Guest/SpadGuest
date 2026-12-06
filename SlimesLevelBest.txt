@@ -68,8 +68,9 @@ local function makeThumbUrl(id, size)
 	return ""
 end
 
-local function applyShadowIcon(targetImage, fallbackLabelText, size)
+local function applyShadowIcon(targetImage, fallbackLabelText, size, cropMode)
 	if not targetImage then return end
+	targetImage.ScaleType = cropMode and Enum.ScaleType.Crop or Enum.ScaleType.Fit
 	local primaryUrl = makeThumbUrl(SHADOW_SLIME_ID, size or 150)
 	local fallbackUrl = makeThumbUrl(FALLBACK_SLIME_ID, size or 150)
 
@@ -81,11 +82,12 @@ local function applyShadowIcon(targetImage, fallbackLabelText, size)
 		end
 		local lbl = Instance.new("TextLabel")
 		lbl.Name = "ShadowFallbackLabel"
-		lbl.Size = UDim2.new(1, 0, 1, 0)
+		lbl.Size = UDim2.new(0.75, 0, 0.75, 0)
+		lbl.Position = UDim2.new(0.125, 0, 0.125, 0)
 		lbl.BackgroundTransparency = 1
 		lbl.Text = fallbackLabelText or "SL"
 		lbl.Font = Enum.Font.GothamBold
-		lbl.TextSize = 16
+		lbl.TextScaled = true
 		lbl.TextColor3 = Color3.fromRGB(243, 232, 255)
 		lbl.ZIndex = (targetImage.ZIndex or 1) + 1
 		lbl.Parent = targetImage
@@ -124,64 +126,66 @@ end
 local sg = Instance.new("ScreenGui")
 sg.Name = "SlimesLevelShadowUI"
 sg.ResetOnSpawn = false
+sg.IgnoreGuiInset = true
 sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = player:WaitForChild("PlayerGui")
 
 -- =================================================================
--- AVATAR BUTTON (Nút tròn viền kép tím bên phải giống ảnh 2)
+-- AVATAR BUTTON (Nút tròn huy hiệu tím phát sáng giống ảnh mẫu)
 -- =================================================================
 local circleBtn = Instance.new("ImageButton")
 circleBtn.Name = "CircleToggle"
-circleBtn.Size = UDim2.new(0, 66, 0, 66)
-circleBtn.Position = UDim2.new(0.81, 0, 0.44, 0)
-circleBtn.BackgroundColor3 = Color3.fromRGB(22, 11, 44)
-circleBtn.BackgroundTransparency = 0.02
+circleBtn.Size = UDim2.new(0, 64, 0, 64)
+circleBtn.Position = UDim2.new(0.83, 0, 0.44, 0)
+circleBtn.BackgroundColor3 = Color3.fromRGB(20, 10, 40)
+circleBtn.BackgroundTransparency = 0
 circleBtn.BorderSizePixel = 0
-circleBtn.ScaleType = Enum.ScaleType.Fit
-circleBtn.ZIndex = 12
+circleBtn.ImageTransparency = 0
+circleBtn.ZIndex = 20
 circleBtn.Parent = sg
-applyShadowIcon(circleBtn, "SL", 150)
+applyShadowIcon(circleBtn, "SL", 150, true)
 
 local circleCorner = Instance.new("UICorner")
 circleCorner.CornerRadius = UDim.new(1, 0)
 circleCorner.Parent = circleBtn
 
+local circleGrad = Instance.new("UIGradient")
+circleGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(48, 18, 92)),
+	ColorSequenceKeypoint.new(0.55, Color3.fromRGB(24, 11, 48)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(14, 7, 28))
+})
+circleGrad.Rotation = 135
+circleGrad.Parent = circleBtn
+
 local circleOuterStroke = Instance.new("UIStroke")
+circleOuterStroke.Name = "OuterGlowStroke"
+circleOuterStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 circleOuterStroke.Color = Color3.fromRGB(168, 85, 247)
-circleOuterStroke.Transparency = 0.05
-circleOuterStroke.Thickness = 2.8
+circleOuterStroke.Transparency = 0.08
+circleOuterStroke.Thickness = 3.2
 circleOuterStroke.Parent = circleBtn
 
-local circleInnerRing = Instance.new("Frame")
-circleInnerRing.Name = "InnerAuraRing"
-circleInnerRing.Size = UDim2.new(1, -10, 1, -10)
-circleInnerRing.Position = UDim2.new(0, 5, 0, 5)
-circleInnerRing.BackgroundTransparency = 1
-circleInnerRing.ZIndex = circleBtn.ZIndex + 1
-circleInnerRing.Parent = circleBtn
-
-local innerRingCorner = Instance.new("UICorner")
-innerRingCorner.CornerRadius = UDim.new(1, 0)
-innerRingCorner.Parent = circleInnerRing
-
-local innerRingStroke = Instance.new("UIStroke")
-innerRingStroke.Color = Color3.fromRGB(216, 180, 254)
-innerRingStroke.Transparency = 0.25
-innerRingStroke.Thickness = 1.5
-innerRingStroke.Parent = circleInnerRing
+local circleInnerStroke = Instance.new("UIStroke")
+circleInnerStroke.Name = "InnerRingStroke"
+circleInnerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+circleInnerStroke.Color = Color3.fromRGB(216, 180, 254)
+circleInnerStroke.Transparency = 0.35
+circleInnerStroke.Thickness = 1.4
+circleInnerStroke.Parent = circleBtn
 
 -- =================================================================
--- KHUNG MENU CHÍNH (Giống toàn bộ ảnh 2 + kích thước chữ cân đối ảnh 2)
+-- KHUNG MENU CHÍNH (Gọn gàng, vừa khung màn hình Cloud Phone, đủ chỗ cho mọi hàng)
 -- =================================================================
 local main = Instance.new("Frame")
 main.Name = "Main"
-main.Size = UDim2.new(0, 336, 0, 280)
-main.Position = UDim2.new(0.26, 0, 0.14, 0)
+main.Size = UDim2.new(0, 320, 0, 252)
+main.Position = UDim2.new(0.24, 0, 0.16, 0)
 main.BackgroundColor3 = Color3.fromRGB(16, 10, 30)
 main.BackgroundTransparency = 0.02
 main.BorderSizePixel = 0
 main.ClipsDescendants = true
-main.ZIndex = 5
+main.ZIndex = 10
 main.Parent = sg
 
 local mainCorner = Instance.new("UICorner")
@@ -194,15 +198,15 @@ mainStroke.Transparency = 0.18
 mainStroke.Thickness = 1.6
 mainStroke.Parent = main
 
--- Banner tiêu đề phía trên giống ảnh 2
+-- Banner tiêu đề phía trên
 local header = Instance.new("Frame")
 header.Name = "Header"
-header.Size = UDim2.new(1, -20, 0, 60)
-header.Position = UDim2.new(0, 10, 0, 10)
+header.Size = UDim2.new(1, -16, 0, 52)
+header.Position = UDim2.new(0, 8, 0, 8)
 header.BackgroundColor3 = Color3.fromRGB(59, 7, 100)
 header.BackgroundTransparency = 0.04
 header.BorderSizePixel = 0
-header.ZIndex = 6
+header.ZIndex = 11
 header.Parent = main
 
 local headerCorner = Instance.new("UICorner")
@@ -224,17 +228,25 @@ headerStroke.Transparency = 0.25
 headerStroke.Thickness = 1.2
 headerStroke.Parent = header
 
+-- Hình bên cạnh chữ SlimesLevel
 local headerIcon = Instance.new("ImageLabel")
 headerIcon.Name = "HeaderIcon"
-headerIcon.Size = UDim2.new(0, 46, 0, 46)
-headerIcon.Position = UDim2.new(0, 8, 0.5, -23)
+headerIcon.Size = UDim2.new(0, 38, 0, 38)
+headerIcon.Position = UDim2.new(0, 8, 0.5, -19)
 headerIcon.BackgroundColor3 = Color3.fromRGB(24, 12, 46)
 headerIcon.BackgroundTransparency = 0.08
 headerIcon.BorderSizePixel = 0
-headerIcon.ScaleType = Enum.ScaleType.Fit
-headerIcon.ZIndex = 7
+headerIcon.ImageTransparency = 0
+headerIcon.ZIndex = 12
 headerIcon.Parent = header
-applyShadowIcon(headerIcon, "S", 150)
+applyShadowIcon(headerIcon, "S", 150, false)
+
+local headerIconPadding = Instance.new("UIPadding")
+headerIconPadding.PaddingTop = UDim.new(0, 4)
+headerIconPadding.PaddingBottom = UDim.new(0, 4)
+headerIconPadding.PaddingLeft = UDim.new(0, 4)
+headerIconPadding.PaddingRight = UDim.new(0, 4)
+headerIconPadding.Parent = headerIcon
 
 local headerIconCorner = Instance.new("UICorner")
 headerIconCorner.CornerRadius = UDim.new(1, 0)
@@ -246,35 +258,34 @@ headerIconStroke.Transparency = 0.2
 headerIconStroke.Thickness = 1.4
 headerIconStroke.Parent = headerIcon
 
--- Chữ tiêu đề to rõ nổi bật giống ảnh 2
 local titleLabel = Instance.new("TextLabel")
 titleLabel.Name = "TitleLabel"
-titleLabel.Size = UDim2.new(1, -66, 1, 0)
-titleLabel.Position = UDim2.new(0, 62, 0, 0)
+titleLabel.Size = UDim2.new(1, -56, 1, 0)
+titleLabel.Position = UDim2.new(0, 52, 0, 0)
 titleLabel.BackgroundTransparency = 1
 titleLabel.Text = "SlimesLevel"
 titleLabel.Font = Enum.Font.GothamBlack
-titleLabel.TextSize = 26
+titleLabel.TextSize = 22
 titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-titleLabel.ZIndex = 7
+titleLabel.ZIndex = 12
 titleLabel.Parent = header
 
 local titleStroke = Instance.new("UIStroke")
 titleStroke.Color = Color3.fromRGB(30, 8, 56)
 titleStroke.Transparency = 0.25
-titleStroke.Thickness = 1.5
+titleStroke.Thickness = 1.4
 titleStroke.Parent = titleLabel
 
--- Khung nội dung bên trong bo viền giống ảnh 2
+-- Khung nội dung bên trong bo viền
 local bodyPanel = Instance.new("Frame")
 bodyPanel.Name = "BodyPanel"
-bodyPanel.Size = UDim2.new(1, -20, 1, -86)
-bodyPanel.Position = UDim2.new(0, 10, 0, 76)
+bodyPanel.Size = UDim2.new(1, -16, 1, -74)
+bodyPanel.Position = UDim2.new(0, 8, 0, 66)
 bodyPanel.BackgroundColor3 = Color3.fromRGB(20, 13, 36)
 bodyPanel.BackgroundTransparency = 0.08
 bodyPanel.BorderSizePixel = 0
-bodyPanel.ZIndex = 6
+bodyPanel.ZIndex = 11
 bodyPanel.Parent = main
 
 local bodyCorner = Instance.new("UICorner")
@@ -289,20 +300,20 @@ bodyStroke.Parent = bodyPanel
 
 local listHolder = Instance.new("Frame")
 listHolder.Name = "ListHolder"
-listHolder.Size = UDim2.new(1, -20, 1, -16)
-listHolder.Position = UDim2.new(0, 10, 0, 8)
+listHolder.Size = UDim2.new(1, -16, 1, -12)
+listHolder.Position = UDim2.new(0, 8, 0, 6)
 listHolder.BackgroundTransparency = 1
-listHolder.ZIndex = 7
+listHolder.ZIndex = 12
 listHolder.Parent = bodyPanel
 
 local function createMenuRow(labelText, iconSymbol, yPos, defaultOn)
 	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, 0, 0, 45)
+	row.Size = UDim2.new(1, 0, 0, 42)
 	row.Position = UDim2.new(0, 0, 0, yPos)
 	row.BackgroundColor3 = Color3.fromRGB(28, 19, 48)
 	row.BackgroundTransparency = 0.08
 	row.BorderSizePixel = 0
-	row.ZIndex = 7
+	row.ZIndex = 12
 	row.Parent = listHolder
 
 	local rowCorner = Instance.new("UICorner")
@@ -321,31 +332,29 @@ local function createMenuRow(labelText, iconSymbol, yPos, defaultOn)
 	iconBox.BackgroundTransparency = 1
 	iconBox.Text = iconSymbol
 	iconBox.Font = Enum.Font.GothamBold
-	iconBox.TextSize = 16
+	iconBox.TextSize = 15
 	iconBox.TextColor3 = Color3.fromRGB(233, 213, 255)
-	iconBox.ZIndex = 8
+	iconBox.ZIndex = 13
 	iconBox.Parent = row
 
-	-- Tên chức năng chữ to đậm rõ ràng như ảnh 2
 	local text = Instance.new("TextLabel")
-	text.Size = UDim2.new(1, -128, 0, 28)
-	text.Position = UDim2.new(0, 38, 0.5, -14)
+	text.Size = UDim2.new(1, -120, 0, 26)
+	text.Position = UDim2.new(0, 36, 0.5, -13)
 	text.BackgroundTransparency = 1
 	text.Text = labelText
 	text.Font = Enum.Font.GothamBold
-	text.TextSize = 18
+	text.TextSize = 16
 	text.TextColor3 = Color3.fromRGB(250, 245, 255)
 	text.TextXAlignment = Enum.TextXAlignment.Left
-	text.ZIndex = 8
+	text.ZIndex = 13
 	text.Parent = row
 
-	-- Công tắc viên thuốc có chữ ON / OFF giống ảnh 2
 	local track = Instance.new("Frame")
-	track.Size = UDim2.new(0, 72, 0, 30)
-	track.Position = UDim2.new(1, -82, 0.5, -15)
+	track.Size = UDim2.new(0, 70, 0, 28)
+	track.Position = UDim2.new(1, -78, 0.5, -14)
 	track.BackgroundColor3 = Color3.fromRGB(54, 41, 82)
 	track.BorderSizePixel = 0
-	track.ZIndex = 8
+	track.ZIndex = 13
 	track.Parent = row
 
 	local trackCorner = Instance.new("UICorner")
@@ -360,23 +369,23 @@ local function createMenuRow(labelText, iconSymbol, yPos, defaultOn)
 
 	local statusText = Instance.new("TextLabel")
 	statusText.Name = "StatusText"
-	statusText.Size = UDim2.new(0, 38, 1, 0)
+	statusText.Size = UDim2.new(0, 36, 1, 0)
 	statusText.Position = UDim2.new(0, 29, 0, 0)
 	statusText.BackgroundTransparency = 1
 	statusText.Text = "OFF"
 	statusText.Font = Enum.Font.GothamExtraBold
-	statusText.TextSize = 13
+	statusText.TextSize = 12
 	statusText.TextColor3 = Color3.fromRGB(255, 255, 255)
 	statusText.TextXAlignment = Enum.TextXAlignment.Center
-	statusText.ZIndex = 9
+	statusText.ZIndex = 14
 	statusText.Parent = track
 
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 24, 0, 24)
-	knob.Position = UDim2.new(0, 3, 0.5, -12)
+	knob.Size = UDim2.new(0, 22, 0, 22)
+	knob.Position = UDim2.new(0, 3, 0.5, -11)
 	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	knob.BorderSizePixel = 0
-	knob.ZIndex = 10
+	knob.ZIndex = 15
 	knob.Parent = track
 
 	local knobCorner = Instance.new("UICorner")
@@ -386,7 +395,7 @@ local function createMenuRow(labelText, iconSymbol, yPos, defaultOn)
 	local state = false
 	local function setState(on)
 		state = on
-		local goalPos = on and UDim2.new(1, -27, 0.5, -12) or UDim2.new(0, 3, 0.5, -12)
+		local goalPos = on and UDim2.new(1, -25, 0.5, -11) or UDim2.new(0, 3, 0.5, -11)
 		local goalColor = on and Color3.fromRGB(147, 51, 234) or Color3.fromRGB(54, 41, 82)
 		statusText.Text = on and "ON" or "OFF"
 		statusText.Position = on and UDim2.new(0, 6, 0, 0) or UDim2.new(0, 29, 0, 0)
@@ -402,7 +411,7 @@ local function createMenuRow(labelText, iconSymbol, yPos, defaultOn)
 	clickArea.Size = UDim2.new(1, 0, 1, 0)
 	clickArea.Text = ""
 	clickArea.BackgroundTransparency = 1
-	clickArea.ZIndex = 11
+	clickArea.ZIndex = 16
 	clickArea.Parent = row
 
 	clickArea.MouseButton1Click:Connect(function()
@@ -416,37 +425,37 @@ local function createMenuRow(labelText, iconSymbol, yPos, defaultOn)
 end
 
 local autoFarmOn, _, setAutoFarmState = createMenuRow("Auto Farm", "⚔️", 0, false)
-local fixLagOn, _, setFixLagState = createMenuRow("Giảm Lag", "⚡", 52, false)
+local fixLagOn, _, setFixLagState = createMenuRow("Giảm Lag", "⚡", 48, false)
 
--- Đường phân cách mảnh ngang giống ảnh 2
+-- Đường phân cách mảnh ngang
 local divider = Instance.new("Frame")
 divider.Name = "Divider"
-divider.Size = UDim2.new(1, -10, 0, 1)
-divider.Position = UDim2.new(0, 5, 0, 106)
+divider.Size = UDim2.new(1, -12, 0, 1)
+divider.Position = UDim2.new(0, 6, 0, 97)
 divider.BackgroundColor3 = Color3.fromRGB(168, 85, 247)
 divider.BackgroundTransparency = 0.55
 divider.BorderSizePixel = 0
-divider.ZIndex = 7
+divider.ZIndex = 12
 divider.Parent = listHolder
 
--- Nút UNLOAD SCRIPT căn giữa dưới giống ảnh 2 với cỡ chữ đậm rõ
+-- Nút UNLOAD SCRIPT kiểu hộp viền tím đậm, chữ nhỏ gọn như ảnh mẫu
 local unloadRow = Instance.new("Frame")
-unloadRow.Size = UDim2.new(0, 214, 0, 44)
-unloadRow.Position = UDim2.new(0.5, -107, 0, 115)
-unloadRow.BackgroundColor3 = Color3.fromRGB(34, 15, 48)
+unloadRow.Size = UDim2.new(0, 174, 0, 32)
+unloadRow.Position = UDim2.new(0.5, -87, 0, 106)
+unloadRow.BackgroundColor3 = Color3.fromRGB(27, 14, 43)
 unloadRow.BackgroundTransparency = 0.05
 unloadRow.BorderSizePixel = 0
-unloadRow.ZIndex = 7
+unloadRow.ZIndex = 12
 unloadRow.Parent = listHolder
 
 local unloadCorner = Instance.new("UICorner")
-unloadCorner.CornerRadius = UDim.new(0, 9)
+unloadCorner.CornerRadius = UDim.new(0, 7)
 unloadCorner.Parent = unloadRow
 
 local unloadStroke = Instance.new("UIStroke")
 unloadStroke.Color = Color3.fromRGB(168, 85, 247)
-unloadStroke.Transparency = 0.22
-unloadStroke.Thickness = 1.3
+unloadStroke.Transparency = 0.25
+unloadStroke.Thickness = 1.2
 unloadStroke.Parent = unloadRow
 
 local unloadBtn = Instance.new("TextButton")
@@ -454,9 +463,9 @@ unloadBtn.Size = UDim2.new(1, 0, 1, 0)
 unloadBtn.BackgroundTransparency = 1
 unloadBtn.Text = "UNLOAD SCRIPT"
 unloadBtn.Font = Enum.Font.GothamExtraBold
-unloadBtn.TextSize = 16
-unloadBtn.TextColor3 = Color3.fromRGB(244, 114, 182)
-unloadBtn.ZIndex = 9
+unloadBtn.TextSize = 11
+unloadBtn.TextColor3 = Color3.fromRGB(236, 112, 176)
+unloadBtn.ZIndex = 14
 unloadBtn.Parent = unloadRow
 
 local jumpState = false
@@ -528,7 +537,7 @@ local function makeDraggable(dragHandle, targetFrame, onTap)
 
 	dragHandle.InputEnded:Connect(function(input)
 		if unloaded then return end
-		if input == activeInput or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
+		if input == activeInput or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			if dragging and not moved and onTap then
 				onTap()
 			end
