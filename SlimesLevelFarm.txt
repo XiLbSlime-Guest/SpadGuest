@@ -54,7 +54,7 @@ print("[INIT] Jump:", Jump and "FOUND" or "MISSING")
 print("[INIT] UpdateTilt:", UpdateTilt and "FOUND" or "MISSING")
 
 -- =================================================================
--- ICON BLUE SLIME (Màu xanh dương, viền trắng, không vương miện, không chữ KING)
+-- ICON SHADOW SLIME (Màu đen bóng, có vương miện tím, không chữ KING)
 -- =================================================================
 local SLIME_ASSET_ID = ""
 
@@ -85,7 +85,7 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 	local art = Instance.new("Frame")
 	art.Name = "SlimeArt"
 	art.Size = UDim2.new(1, 0, 1, 0)
-	art.BackgroundColor3 = Color3.fromRGB(9, 29, 54)
+	art.BackgroundColor3 = Color3.fromRGB(12, 8, 22)
 	art.BackgroundTransparency = 0
 	art.BorderSizePixel = 0
 	art.ZIndex = (targetContainer.ZIndex or 1) + 1
@@ -97,27 +97,77 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 
 	local slimeGrad = Instance.new("UIGradient")
 	slimeGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(37, 99, 235)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(14, 165, 233)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 23, 42))
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(59, 7, 100)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(18, 12, 32)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(6, 5, 12))
 	})
 	slimeGrad.Rotation = 135
 	slimeGrad.Parent = art
 
-	-- Khối nhân Blue Slime màu xanh dương (viền trắng, không vương miện, không chữ KING)
 	local vectorHolder = Instance.new("Frame")
-	vectorHolder.Name = "BlueSlimeVector"
+	vectorHolder.Name = "ShadowKingSlimeVector"
 	vectorHolder.Size = UDim2.new(1, 0, 1, 0)
 	vectorHolder.BackgroundTransparency = 1
 	vectorHolder.ZIndex = art.ZIndex + 1
 	vectorHolder.Parent = art
 
+	-- Vương miện tím thạch anh phía trên đầu Slime (không có chữ KING)
+	local crownHolder = Instance.new("Frame")
+	crownHolder.Name = "CrownHolder"
+	crownHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+	crownHolder.Size = UDim2.new(0.46, 0, 0.24, 0)
+	crownHolder.Position = UDim2.new(0.56, 0, 0.20, 0)
+	crownHolder.Rotation = 12
+	crownHolder.BackgroundTransparency = 1
+	crownHolder.ZIndex = vectorHolder.ZIndex + 3
+	crownHolder.Parent = vectorHolder
+
+	local crownBase = Instance.new("Frame")
+	crownBase.AnchorPoint = Vector2.new(0.5, 1)
+	crownBase.Size = UDim2.new(0.92, 0, 0.36, 0)
+	crownBase.Position = UDim2.new(0.5, 0, 1, 0)
+	crownBase.BackgroundColor3 = Color3.fromRGB(126, 34, 206)
+	crownBase.BorderSizePixel = 0
+	crownBase.ZIndex = crownHolder.ZIndex + 1
+	crownBase.Parent = crownHolder
+
+	local crownBaseCorner = Instance.new("UICorner")
+	crownBaseCorner.CornerRadius = UDim.new(0.3, 0)
+	crownBaseCorner.Parent = crownBase
+
+	local crownBaseStroke = Instance.new("UIStroke")
+	crownBaseStroke.Color = Color3.fromRGB(216, 180, 254)
+	crownBaseStroke.Thickness = 1
+	crownBaseStroke.Parent = crownBase
+
+	local spikeOffsets = {0.16, 0.5, 0.84}
+	for idx, sx in ipairs(spikeOffsets) do
+		local spike = Instance.new("Frame")
+		spike.AnchorPoint = Vector2.new(0.5, 1)
+		spike.Size = UDim2.new(0.24, 0, (idx == 2) and 0.72 or 0.54, 0)
+		spike.Position = UDim2.new(sx, 0, 0.72, 0)
+		spike.BackgroundColor3 = (idx == 2) and Color3.fromRGB(192, 132, 252) or Color3.fromRGB(147, 51, 234)
+		spike.BorderSizePixel = 0
+		spike.ZIndex = crownHolder.ZIndex + 2
+		spike.Parent = crownHolder
+
+		local spikeCorner = Instance.new("UICorner")
+		spikeCorner.CornerRadius = UDim.new(0.35, 0)
+		spikeCorner.Parent = spike
+
+		local spikeStroke = Instance.new("UIStroke")
+		spikeStroke.Color = Color3.fromRGB(233, 213, 255)
+		spikeStroke.Thickness = 0.8
+		spikeStroke.Parent = spike
+	end
+
+	-- Khối thân Shadow Slime màu đen bóng
 	local coreBlob = Instance.new("Frame")
 	coreBlob.Name = "SlimeCoreBlob"
 	coreBlob.AnchorPoint = Vector2.new(0.5, 0.5)
-	coreBlob.Size = UDim2.new(0.76, 0, 0.66, 0)
-	coreBlob.Position = UDim2.new(0.5, 0, 0.50, 0)
-	coreBlob.BackgroundColor3 = Color3.fromRGB(59, 130, 246)
+	coreBlob.Size = UDim2.new(0.74, 0, 0.62, 0)
+	coreBlob.Position = UDim2.new(0.5, 0, 0.54, 0)
+	coreBlob.BackgroundColor3 = Color3.fromRGB(22, 18, 34)
 	coreBlob.BackgroundTransparency = 0.02
 	coreBlob.BorderSizePixel = 0
 	coreBlob.ZIndex = vectorHolder.ZIndex + 1
@@ -125,9 +175,9 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 
 	local blobGrad = Instance.new("UIGradient")
 	blobGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(96, 165, 250)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(37, 99, 235)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(29, 78, 216))
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(58, 46, 86)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(20, 16, 32)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 6, 14))
 	})
 	blobGrad.Rotation = 145
 	blobGrad.Parent = coreBlob
@@ -137,18 +187,17 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 	blobCorner.Parent = coreBlob
 
 	local blobStroke = Instance.new("UIStroke")
-	blobStroke.Color = Color3.fromRGB(255, 255, 255)
-	blobStroke.Transparency = 0.05
-	blobStroke.Thickness = 1.6
+	blobStroke.Color = Color3.fromRGB(192, 132, 252)
+	blobStroke.Transparency = 0.1
+	blobStroke.Thickness = 1.4
 	blobStroke.Parent = coreBlob
 
-	-- Điểm sáng bóng trên đỉnh đầu Slime
 	local shine = Instance.new("Frame")
-	shine.Size = UDim2.new(0.24, 0, 0.13, 0)
-	shine.Position = UDim2.new(0.18, 0, 0.15, 0)
+	shine.Size = UDim2.new(0.22, 0, 0.12, 0)
+	shine.Position = UDim2.new(0.18, 0, 0.14, 0)
 	shine.Rotation = -24
 	shine.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	shine.BackgroundTransparency = 0.18
+	shine.BackgroundTransparency = 0.25
 	shine.BorderSizePixel = 0
 	shine.ZIndex = coreBlob.ZIndex + 1
 	shine.Parent = coreBlob
@@ -157,11 +206,11 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 	shineCorner.CornerRadius = UDim.new(1, 0)
 	shineCorner.Parent = shine
 
-	-- Đôi mắt tròn to sáng xanh dương
+	-- Đôi mắt tím phát sáng
 	local eyeL = Instance.new("Frame")
-	eyeL.Size = UDim2.new(0.21, 0, 0.26, 0)
-	eyeL.Position = UDim2.new(0.23, 0, 0.36, 0)
-	eyeL.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	eyeL.Size = UDim2.new(0.2, 0, 0.24, 0)
+	eyeL.Position = UDim2.new(0.24, 0, 0.36, 0)
+	eyeL.BackgroundColor3 = Color3.fromRGB(216, 180, 254)
 	eyeL.BorderSizePixel = 0
 	eyeL.ZIndex = coreBlob.ZIndex + 2
 	eyeL.Parent = coreBlob
@@ -170,34 +219,22 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 	eyeLCorner.CornerRadius = UDim.new(1, 0)
 	eyeLCorner.Parent = eyeL
 
-	local irisL = Instance.new("Frame")
-	irisL.Size = UDim2.new(0.72, 0, 0.72, 0)
-	irisL.Position = UDim2.new(0.14, 0, 0.14, 0)
-	irisL.BackgroundColor3 = Color3.fromRGB(29, 78, 216)
-	irisL.BorderSizePixel = 0
-	irisL.ZIndex = eyeL.ZIndex + 1
-	irisL.Parent = eyeL
-
-	local irisLCorner = Instance.new("UICorner")
-	irisLCorner.CornerRadius = UDim.new(1, 0)
-	irisLCorner.Parent = irisL
-
 	local pupilL = Instance.new("Frame")
-	pupilL.Size = UDim2.new(0.45, 0, 0.45, 0)
-	pupilL.Position = UDim2.new(0.16, 0, 0.14, 0)
+	pupilL.Size = UDim2.new(0.48, 0, 0.48, 0)
+	pupilL.Position = UDim2.new(0.15, 0, 0.14, 0)
 	pupilL.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	pupilL.BorderSizePixel = 0
-	pupilL.ZIndex = irisL.ZIndex + 1
-	pupilL.Parent = irisL
+	pupilL.ZIndex = eyeL.ZIndex + 1
+	pupilL.Parent = eyeL
 
 	local pupilLCorner = Instance.new("UICorner")
 	pupilLCorner.CornerRadius = UDim.new(1, 0)
 	pupilLCorner.Parent = pupilL
 
 	local eyeR = Instance.new("Frame")
-	eyeR.Size = UDim2.new(0.21, 0, 0.26, 0)
+	eyeR.Size = UDim2.new(0.2, 0, 0.24, 0)
 	eyeR.Position = UDim2.new(0.56, 0, 0.36, 0)
-	eyeR.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	eyeR.BackgroundColor3 = Color3.fromRGB(216, 180, 254)
 	eyeR.BorderSizePixel = 0
 	eyeR.ZIndex = coreBlob.ZIndex + 2
 	eyeR.Parent = coreBlob
@@ -206,36 +243,23 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 	eyeRCorner.CornerRadius = UDim.new(1, 0)
 	eyeRCorner.Parent = eyeR
 
-	local irisR = Instance.new("Frame")
-	irisR.Size = UDim2.new(0.72, 0, 0.72, 0)
-	irisR.Position = UDim2.new(0.14, 0, 0.14, 0)
-	irisR.BackgroundColor3 = Color3.fromRGB(29, 78, 216)
-	irisR.BorderSizePixel = 0
-	irisR.ZIndex = eyeR.ZIndex + 1
-	irisR.Parent = eyeR
-
-	local irisRCorner = Instance.new("UICorner")
-	irisRCorner.CornerRadius = UDim.new(1, 0)
-	irisRCorner.Parent = irisR
-
 	local pupilR = Instance.new("Frame")
-	pupilR.Size = UDim2.new(0.45, 0, 0.45, 0)
-	pupilR.Position = UDim2.new(0.16, 0, 0.14, 0)
+	pupilR.Size = UDim2.new(0.48, 0, 0.48, 0)
+	pupilR.Position = UDim2.new(0.15, 0, 0.14, 0)
 	pupilR.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	pupilR.BorderSizePixel = 0
-	pupilR.ZIndex = irisR.ZIndex + 1
-	pupilR.Parent = irisR
+	pupilR.ZIndex = eyeR.ZIndex + 1
+	pupilR.Parent = eyeR
 
 	local pupilRCorner = Instance.new("UICorner")
 	pupilRCorner.CornerRadius = UDim.new(1, 0)
 	pupilRCorner.Parent = pupilR
 
-	-- Miệng nhỏ dễ thương giữa hai mắt
 	local mouth = Instance.new("Frame")
 	mouth.AnchorPoint = Vector2.new(0.5, 0.5)
-	mouth.Size = UDim2.new(0.14, 0, 0.06, 0)
+	mouth.Size = UDim2.new(0.14, 0, 0.05, 0)
 	mouth.Position = UDim2.new(0.5, 0, 0.68, 0)
-	mouth.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	mouth.BackgroundColor3 = Color3.fromRGB(216, 180, 254)
 	mouth.BorderSizePixel = 0
 	mouth.ZIndex = coreBlob.ZIndex + 2
 	mouth.Parent = coreBlob
@@ -244,7 +268,6 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 	mouthCorner.CornerRadius = UDim.new(1, 0)
 	mouthCorner.Parent = mouth
 
-	-- Ảnh tùy chọn nếu có nhập SLIME_ASSET_ID hợp lệ và load thành công
 	local img = Instance.new("ImageLabel")
 	img.Name = "SlimeFaceImage"
 	img.Size = UDim2.new(1, -4, 1, -4)
@@ -266,13 +289,13 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 		tag.Name = "SlimeTag"
 		tag.Size = UDim2.new(1, -4, 0, 11)
 		tag.Position = UDim2.new(0, 2, 1, -13)
-		tag.BackgroundColor3 = Color3.fromRGB(9, 29, 54)
+		tag.BackgroundColor3 = Color3.fromRGB(10, 6, 20)
 		tag.BackgroundTransparency = 0.22
 		tag.BorderSizePixel = 0
 		tag.Text = fallbackText
 		tag.Font = Enum.Font.GothamBlack
 		tag.TextSize = 7
-		tag.TextColor3 = Color3.fromRGB(255, 255, 255)
+		tag.TextColor3 = Color3.fromRGB(233, 213, 255)
 		tag.ZIndex = img.ZIndex + 1
 		tag.Parent = art
 
@@ -330,13 +353,13 @@ if workspace.CurrentCamera then
 end
 
 -- =================================================================
--- SQUARE BLUE SLIME BUTTON (Viền trắng, đặt đúng tọa độ góc trên phải như ảnh 2)
+-- SQUARE SHADOW SLIME BUTTON (Đúng vị trí góc trên phải theo ảnh)
 -- =================================================================
 local circleBtn = Instance.new("TextButton")
 circleBtn.Name = "CircleToggle"
 circleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
 circleBtn.Size = UDim2.new(0, 44, 0, 44)
-circleBtn.BackgroundColor3 = Color3.fromRGB(9, 29, 54)
+circleBtn.BackgroundColor3 = Color3.fromRGB(12, 8, 22)
 circleBtn.BackgroundTransparency = 0
 circleBtn.BorderSizePixel = 0
 circleBtn.Text = ""
@@ -369,9 +392,9 @@ circleCorner.CornerRadius = UDim.new(0, 8)
 circleCorner.Parent = circleBtn
 
 local circleOuterStroke = Instance.new("UIStroke")
-circleOuterStroke.Color = Color3.fromRGB(255, 255, 255)
-circleOuterStroke.Transparency = 0
-circleOuterStroke.Thickness = 2.4
+circleOuterStroke.Color = Color3.fromRGB(192, 132, 252)
+circleOuterStroke.Transparency = 0.08
+circleOuterStroke.Thickness = 2.2
 circleOuterStroke.Parent = circleBtn
 
 applySlimeBadge(circleBtn, "SLIME", 150)
@@ -437,7 +460,7 @@ local headerIcon = Instance.new("Frame")
 headerIcon.Name = "HeaderIcon"
 headerIcon.Size = UDim2.new(0, 36, 0, 36)
 headerIcon.Position = UDim2.new(0, 7, 0.5, -18)
-headerIcon.BackgroundColor3 = Color3.fromRGB(9, 29, 54)
+headerIcon.BackgroundColor3 = Color3.fromRGB(12, 8, 22)
 headerIcon.BackgroundTransparency = 0.08
 headerIcon.BorderSizePixel = 0
 headerIcon.ZIndex = 12
@@ -448,9 +471,9 @@ headerIconCorner.CornerRadius = UDim.new(0, 8)
 headerIconCorner.Parent = headerIcon
 
 local headerIconStroke = Instance.new("UIStroke")
-headerIconStroke.Color = Color3.fromRGB(255, 255, 255)
-headerIconStroke.Transparency = 0.05
-headerIconStroke.Thickness = 1.6
+headerIconStroke.Color = Color3.fromRGB(192, 132, 252)
+headerIconStroke.Transparency = 0.12
+headerIconStroke.Thickness = 1.5
 headerIconStroke.Parent = headerIcon
 
 applySlimeBadge(headerIcon, nil, 150)
