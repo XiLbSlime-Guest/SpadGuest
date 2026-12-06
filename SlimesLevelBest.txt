@@ -54,11 +54,11 @@ print("[INIT] Jump:", Jump and "FOUND" or "MISSING")
 print("[INIT] UpdateTilt:", UpdateTilt and "FOUND" or "MISSING")
 
 -- =================================================================
--- ICON SLIME BÓNG TỐI (Dùng rbxthumb:// để hiện rõ trên Cloud Phone)
--- Thay SHADOW_SLIME_ID bằng Asset ID ảnh Slime Bóng Tối bạn tự upload lên Roblox
+-- ICON SHADOW KING SLIME (Mẫu Ảnh 3: Slime đen bóng đội vương miện tím)
+-- Hiển thị bằng UI nội bộ chống lỗi hình trên Cloud Phone & máy chính.
+-- Nếu bạn tải ảnh 3 lên Roblox, hãy điền ID số vào SLIME_ASSET_ID bên dưới.
 -- =================================================================
-local SHADOW_SLIME_ID = "6202805550"
-local FALLBACK_SLIME_ID = "4504231783"
+local SLIME_ASSET_ID = ""
 
 local function cleanAssetId(id)
 	local raw = tostring(id or "")
@@ -75,49 +75,210 @@ local function makeThumbUrl(id, size)
 	return ""
 end
 
-local function applyShadowIcon(targetImage, fallbackLabelText, size)
-	if not targetImage then return end
-	local primaryUrl = makeThumbUrl(SHADOW_SLIME_ID, size or 150)
-	local fallbackUrl = makeThumbUrl(FALLBACK_SLIME_ID, size or 150)
+local function applySlimeBadge(targetContainer, fallbackText, size)
+	if not targetContainer then return end
+	local primaryUrl = makeThumbUrl(SLIME_ASSET_ID, size or 150)
 
-	local function ensureFallbackLabel()
-		local existing = targetImage:FindFirstChild("ShadowFallbackLabel")
-		if existing then
-			existing.Text = fallbackLabelText or "SL"
-			return existing
-		end
-		local lbl = Instance.new("TextLabel")
-		lbl.Name = "ShadowFallbackLabel"
-		lbl.Size = UDim2.new(1, 0, 1, 0)
-		lbl.BackgroundTransparency = 1
-		lbl.Text = fallbackLabelText or "SL"
-		lbl.Font = Enum.Font.GothamBold
-		lbl.TextSize = 15
-		lbl.TextColor3 = Color3.fromRGB(243, 232, 255)
-		lbl.ZIndex = (targetImage.ZIndex or 1) + 1
-		lbl.Parent = targetImage
-		return lbl
+	local existingArt = targetContainer:FindFirstChild("SlimeArt")
+	if existingArt then
+		existingArt:Destroy()
 	end
 
-	targetImage.Image = primaryUrl
-	task.delay(2, function()
-		if not targetImage or not targetImage.Parent then return end
-		if not targetImage.IsLoaded then
-			if fallbackUrl ~= "" and fallbackUrl ~= primaryUrl then
-				targetImage.Image = fallbackUrl
-			end
-		end
-		task.delay(2, function()
-			if not targetImage or not targetImage.Parent then return end
-			if not targetImage.IsLoaded then
-				targetImage.Image = ""
-				ensureFallbackLabel()
+	local art = Instance.new("Frame")
+	art.Name = "SlimeArt"
+	art.Size = UDim2.new(1, 0, 1, 0)
+	art.BackgroundColor3 = Color3.fromRGB(10, 8, 18)
+	art.BackgroundTransparency = 0
+	art.BorderSizePixel = 0
+	art.ZIndex = (targetContainer.ZIndex or 1) + 1
+	art.Parent = targetContainer
+
+	local artCorner = Instance.new("UICorner")
+	artCorner.CornerRadius = UDim.new(0, 8)
+	artCorner.Parent = art
+
+	local slimeGrad = Instance.new("UIGradient")
+	slimeGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(46, 20, 84)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(14, 11, 26)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(5, 4, 10))
+	})
+	slimeGrad.Rotation = 135
+	slimeGrad.Parent = art
+
+	-- Khối tạo hình Shadow King Slime (Ảnh 3: thân đen bóng, mắt tím phát sáng, vương miện tím)
+	local vectorHolder = Instance.new("Frame")
+	vectorHolder.Name = "ShadowKingVector"
+	vectorHolder.Size = UDim2.new(1, 0, 1, 0)
+	vectorHolder.BackgroundTransparency = 1
+	vectorHolder.ZIndex = art.ZIndex + 1
+	vectorHolder.Parent = art
+
+	-- Vương miện thạch anh tím phía trên đầu Slime
+	local crownBase = Instance.new("Frame")
+	crownBase.Name = "CrownBase"
+	crownBase.AnchorPoint = Vector2.new(0.5, 0.5)
+	crownBase.Size = UDim2.new(0.42, 0, 0.16, 0)
+	crownBase.Position = UDim2.new(0.58, 0, 0.21, 0)
+	crownBase.Rotation = 14
+	crownBase.BackgroundColor3 = Color3.fromRGB(126, 34, 206)
+	crownBase.BorderSizePixel = 0
+	crownBase.ZIndex = vectorHolder.ZIndex + 3
+	crownBase.Parent = vectorHolder
+
+	local crownCorner = Instance.new("UICorner")
+	crownCorner.CornerRadius = UDim.new(0, 3)
+	crownCorner.Parent = crownBase
+
+	local crownStroke = Instance.new("UIStroke")
+	crownStroke.Color = Color3.fromRGB(216, 180, 254)
+	crownStroke.Thickness = 1
+	crownStroke.Parent = crownBase
+
+	local crownGem = Instance.new("Frame")
+	crownGem.AnchorPoint = Vector2.new(0.5, 0.5)
+	crownGem.Size = UDim2.new(0.28, 0, 0.65, 0)
+	crownGem.Position = UDim2.new(0.5, 0, 0.5, 0)
+	crownGem.Rotation = 45
+	crownGem.BackgroundColor3 = Color3.fromRGB(243, 232, 255)
+	crownGem.BorderSizePixel = 0
+	crownGem.ZIndex = crownBase.ZIndex + 1
+	crownGem.Parent = crownBase
+
+	-- Thân Shadow Slime màu đen obsidian
+	local coreBlob = Instance.new("Frame")
+	coreBlob.Name = "SlimeCoreBlob"
+	coreBlob.AnchorPoint = Vector2.new(0.5, 0.5)
+	coreBlob.Size = UDim2.new(0.74, 0, 0.62, 0)
+	coreBlob.Position = UDim2.new(0.5, 0, 0.54, 0)
+	coreBlob.BackgroundColor3 = Color3.fromRGB(17, 15, 26)
+	coreBlob.BackgroundTransparency = 0.02
+	coreBlob.BorderSizePixel = 0
+	coreBlob.ZIndex = vectorHolder.ZIndex + 1
+	coreBlob.Parent = vectorHolder
+
+	local blobCorner = Instance.new("UICorner")
+	blobCorner.CornerRadius = UDim.new(0.46, 0)
+	blobCorner.Parent = coreBlob
+
+	local blobStroke = Instance.new("UIStroke")
+	blobStroke.Color = Color3.fromRGB(168, 85, 247)
+	blobStroke.Transparency = 0.1
+	blobStroke.Thickness = 1.4
+	blobStroke.Parent = coreBlob
+
+	-- Điểm sáng bóng trên đỉnh Slime
+	local shine = Instance.new("Frame")
+	shine.Size = UDim2.new(0.22, 0, 0.12, 0)
+	shine.Position = UDim2.new(0.18, 0, 0.16, 0)
+	shine.Rotation = -25
+	shine.BackgroundColor3 = Color3.fromRGB(233, 213, 255)
+	shine.BackgroundTransparency = 0.35
+	shine.BorderSizePixel = 0
+	shine.ZIndex = coreBlob.ZIndex + 1
+	shine.Parent = coreBlob
+
+	local shineCorner = Instance.new("UICorner")
+	shineCorner.CornerRadius = UDim.new(1, 0)
+	shineCorner.Parent = shine
+
+	-- Đôi mắt tím phát sáng
+	local eyeL = Instance.new("Frame")
+	eyeL.Size = UDim2.new(0.20, 0, 0.25, 0)
+	eyeL.Position = UDim2.new(0.24, 0, 0.38, 0)
+	eyeL.BackgroundColor3 = Color3.fromRGB(192, 132, 252)
+	eyeL.BorderSizePixel = 0
+	eyeL.ZIndex = coreBlob.ZIndex + 2
+	eyeL.Parent = coreBlob
+
+	local eyeLCorner = Instance.new("UICorner")
+	eyeLCorner.CornerRadius = UDim.new(1, 0)
+	eyeLCorner.Parent = eyeL
+
+	local pupilL = Instance.new("Frame")
+	pupilL.Size = UDim2.new(0.45, 0, 0.45, 0)
+	pupilL.Position = UDim2.new(0.18, 0, 0.16, 0)
+	pupilL.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	pupilL.BorderSizePixel = 0
+	pupilL.ZIndex = eyeL.ZIndex + 1
+	pupilL.Parent = eyeL
+
+	local pupilLCorner = Instance.new("UICorner")
+	pupilLCorner.CornerRadius = UDim.new(1, 0)
+	pupilLCorner.Parent = pupilL
+
+	local eyeR = Instance.new("Frame")
+	eyeR.Size = UDim2.new(0.20, 0, 0.25, 0)
+	eyeR.Position = UDim2.new(0.56, 0, 0.38, 0)
+	eyeR.BackgroundColor3 = Color3.fromRGB(192, 132, 252)
+	eyeR.BorderSizePixel = 0
+	eyeR.ZIndex = coreBlob.ZIndex + 2
+	eyeR.Parent = coreBlob
+
+	local eyeRCorner = Instance.new("UICorner")
+	eyeRCorner.CornerRadius = UDim.new(1, 0)
+	eyeRCorner.Parent = eyeR
+
+	local pupilR = Instance.new("Frame")
+	pupilR.Size = UDim2.new(0.45, 0, 0.45, 0)
+	pupilR.Position = UDim2.new(0.18, 0, 0.16, 0)
+	pupilR.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	pupilR.BorderSizePixel = 0
+	pupilR.ZIndex = eyeR.ZIndex + 1
+	pupilR.Parent = eyeR
+
+	local pupilRCorner = Instance.new("UICorner")
+	pupilRCorner.CornerRadius = UDim.new(1, 0)
+	pupilRCorner.Parent = pupilR
+
+	-- Ảnh tùy chọn nếu bạn tải Ảnh 3 lên Roblox và dán ID vào SLIME_ASSET_ID
+	local img = Instance.new("ImageLabel")
+	img.Name = "SlimeFaceImage"
+	img.Size = UDim2.new(1, -4, 1, -4)
+	img.Position = UDim2.new(0, 2, 0, 2)
+	img.BackgroundTransparency = 1
+	img.BorderSizePixel = 0
+	img.ImageTransparency = 0
+	img.ScaleType = Enum.ScaleType.Fit
+	img.Visible = false
+	img.ZIndex = vectorHolder.ZIndex + 4
+	img.Parent = art
+
+	local imgCorner = Instance.new("UICorner")
+	imgCorner.CornerRadius = UDim.new(0, 6)
+	imgCorner.Parent = img
+
+	local tag = Instance.new("TextLabel")
+	tag.Name = "SlimeTag"
+	tag.Size = UDim2.new(1, -4, 0, 11)
+	tag.Position = UDim2.new(0, 2, 1, -13)
+	tag.BackgroundColor3 = Color3.fromRGB(8, 6, 16)
+	tag.BackgroundTransparency = 0.22
+	tag.BorderSizePixel = 0
+	tag.Text = fallbackText or "SLIME"
+	tag.Font = Enum.Font.GothamBlack
+	tag.TextSize = 7
+	tag.TextColor3 = Color3.fromRGB(233, 213, 255)
+	tag.ZIndex = img.ZIndex + 1
+	tag.Parent = art
+
+	local tagCorner = Instance.new("UICorner")
+	tagCorner.CornerRadius = UDim.new(0, 4)
+	tagCorner.Parent = tag
+
+	if primaryUrl ~= "" then
+		img.Image = primaryUrl
+		img.Visible = true
+		task.delay(1.8, function()
+			if not img or not img.Parent then return end
+			if img.IsLoaded then
+				vectorHolder.Visible = false
 			else
-				local lbl = targetImage:FindFirstChild("ShadowFallbackLabel")
-				if lbl then lbl:Destroy() end
+				img.Visible = false
+				vectorHolder.Visible = true
 			end
 		end)
-	end)
+	end
 end
 
 local unloaded = false
@@ -154,14 +315,14 @@ if workspace.CurrentCamera then
 end
 
 -- =================================================================
--- AVATAR BUTTON (Đặt đúng ngay dưới nút Roblox, tự thích ứng mọi cỡ màn hình)
+-- SQUARE SHADOW SLIME BUTTON (Nút vuông đặt đúng vị trí góc trên phải ảnh 2)
 -- =================================================================
 local circleBtn = Instance.new("TextButton")
 circleBtn.Name = "CircleToggle"
 circleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-circleBtn.Size = UDim2.new(0, 46, 0, 46)
-circleBtn.BackgroundColor3 = Color3.fromRGB(22, 11, 44)
-circleBtn.BackgroundTransparency = 0.02
+circleBtn.Size = UDim2.new(0, 44, 0, 44)
+circleBtn.BackgroundColor3 = Color3.fromRGB(12, 10, 24)
+circleBtn.BackgroundTransparency = 0
 circleBtn.BorderSizePixel = 0
 circleBtn.Text = ""
 circleBtn.AutoButtonColor = false
@@ -175,9 +336,8 @@ local function placeCircleBelowRoblox()
 	local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
 	local virtualW = vp.X / s
 	local virtualH = vp.Y / s
-	-- Căn thẳng hàng dưới nút Roblox theo kích thước màn hình từng máy
 	local targetX = math.clamp(virtualW - 34, 34, math.max(34, virtualW - 28))
-	local targetY = math.clamp(86, 48, math.max(86, virtualH - 40))
+	local targetY = math.clamp(84, 48, math.max(84, virtualH - 40))
 	circleBtn.Position = UDim2.new(0, targetX, 0, targetY)
 end
 
@@ -189,37 +349,17 @@ if workspace.CurrentCamera then
 	end))
 end
 
-local circleIcon = Instance.new("ImageLabel")
-circleIcon.Name = "CircleIcon"
-circleIcon.Size = UDim2.new(1, 0, 1, 0)
-circleIcon.BackgroundTransparency = 1
-circleIcon.BorderSizePixel = 0
-circleIcon.ImageTransparency = 0
-circleIcon.ScaleType = Enum.ScaleType.Crop
-circleIcon.ZIndex = 51
-circleIcon.Parent = circleBtn
-applyShadowIcon(circleIcon, "SL", 150)
-
 local circleCorner = Instance.new("UICorner")
-circleCorner.CornerRadius = UDim.new(1, 0)
+circleCorner.CornerRadius = UDim.new(0, 8)
 circleCorner.Parent = circleBtn
-
-local circleIconCorner = Instance.new("UICorner")
-circleIconCorner.CornerRadius = UDim.new(1, 0)
-circleIconCorner.Parent = circleIcon
 
 local circleOuterStroke = Instance.new("UIStroke")
 circleOuterStroke.Color = Color3.fromRGB(168, 85, 247)
 circleOuterStroke.Transparency = 0.05
-circleOuterStroke.Thickness = 2.4
+circleOuterStroke.Thickness = 2.2
 circleOuterStroke.Parent = circleBtn
 
-local circleInnerStroke = Instance.new("UIStroke")
-circleInnerStroke.Color = Color3.fromRGB(216, 180, 254)
-circleInnerStroke.Transparency = 0.35
-circleInnerStroke.Thickness = 1.1
-circleInnerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-circleInnerStroke.Parent = circleBtn
+applySlimeBadge(circleBtn, "SLIME", 150)
 
 -- =================================================================
 -- KHUNG MENU CHÍNH (Căn giữa màn hình với AnchorPoint để không tràn viền)
@@ -252,7 +392,7 @@ local header = Instance.new("Frame")
 header.Name = "Header"
 header.Size = UDim2.new(1, -16, 0, 48)
 header.Position = UDim2.new(0, 8, 0, 8)
-header.BackgroundColor3 = Color3.fromRGB(59, 7, 100)
+header.BackgroundColor3 = Color3.fromRGB(36, 12, 68)
 header.BackgroundTransparency = 0.04
 header.BorderSizePixel = 0
 header.Active = true
@@ -265,9 +405,9 @@ headerCorner.Parent = header
 
 local headerGrad = Instance.new("UIGradient")
 headerGrad.Color = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(107, 33, 168)),
-	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(76, 29, 149)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(46, 16, 101))
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(88, 28, 135)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(46, 16, 101)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 10, 30))
 })
 headerGrad.Rotation = 0
 headerGrad.Parent = header
@@ -278,28 +418,27 @@ headerStroke.Transparency = 0.25
 headerStroke.Thickness = 1.2
 headerStroke.Parent = header
 
-local headerIcon = Instance.new("ImageLabel")
+local headerIcon = Instance.new("Frame")
 headerIcon.Name = "HeaderIcon"
 headerIcon.Size = UDim2.new(0, 36, 0, 36)
 headerIcon.Position = UDim2.new(0, 7, 0.5, -18)
-headerIcon.BackgroundColor3 = Color3.fromRGB(24, 12, 46)
+headerIcon.BackgroundColor3 = Color3.fromRGB(12, 10, 24)
 headerIcon.BackgroundTransparency = 0.08
 headerIcon.BorderSizePixel = 0
-headerIcon.ImageTransparency = 0
-headerIcon.ScaleType = Enum.ScaleType.Crop
 headerIcon.ZIndex = 12
 headerIcon.Parent = header
-applyShadowIcon(headerIcon, "S", 150)
 
 local headerIconCorner = Instance.new("UICorner")
-headerIconCorner.CornerRadius = UDim.new(1, 0)
+headerIconCorner.CornerRadius = UDim.new(0, 8)
 headerIconCorner.Parent = headerIcon
 
 local headerIconStroke = Instance.new("UIStroke")
-headerIconStroke.Color = Color3.fromRGB(216, 180, 254)
+headerIconStroke.Color = Color3.fromRGB(168, 85, 247)
 headerIconStroke.Transparency = 0.2
-headerIconStroke.Thickness = 1.4
+headerIconStroke.Thickness = 1.3
 headerIconStroke.Parent = headerIcon
+
+applySlimeBadge(headerIcon, "KING", 150)
 
 local titleLabel = Instance.new("TextLabel")
 titleLabel.Name = "TitleLabel"
@@ -614,7 +753,7 @@ end
 makeDraggableFrame(main, main)
 makeDraggableFrame(header, main)
 
--- Nút tròn: chạm/nhấn bật-tắt menu luôn ăn ngay + kéo thả mượt trên Cloud Phone lẫn máy chính
+-- Nút vuông: chạm/nhấn bật-tắt menu luôn ăn ngay + kéo thả mượt trên Cloud Phone lẫn máy chính
 do
 	local holding = false
 	local dragging = false
