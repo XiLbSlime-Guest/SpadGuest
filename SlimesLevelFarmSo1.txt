@@ -1049,21 +1049,32 @@ local function restoreOriginalSizes(ball, hrp)
 	end)
 end
 
-local function pullBallTowardPlayer(ball, hrp, anchorPos)
+-- Hãm lực bóng êm và giữ bóng bay qua lại trong tầm kiểm soát (không bay vọt quá cao)
+local function dampAndGlideBall(ball, hrp, anchorPos)
 	if not ball or not ball:IsA("BasePart") or not hrp then return end
 	pcall(function()
-		local pullTarget = anchorPos + Vector3.new(0, 1.35, 0)
-		local toTarget = pullTarget - ball.Position
+		local vel = ball.AssemblyLinearVelocity
+		-- Hãm bớt lực bắn mạnh của bóng để không văng xa hoặc bay vọt lên cao
+		local dampedVel = Vector3.new(
+			math.clamp(vel.X * 0.42, -24, 24),
+			math.clamp(vel.Y * 0.35, -16, 14),
+			math.clamp(vel.Z * 0.42, -24, 24)
+		)
+		ball.AssemblyLinearVelocity = dampedVel
+		ball.AssemblyAngularVelocity = ball.AssemblyAngularVelocity * 0.25
+
+		-- Kéo nhẹ bóng về vùng đón trước người chơi khi bóng đi lệch quá xa
+		local glideTarget = Vector3.new(
+			anchorPos.X,
+			math.clamp(anchorPos.Y + 1.1, anchorPos.Y - 1.5, anchorPos.Y + 4.5),
+			anchorPos.Z
+		)
+		local toTarget = glideTarget - ball.Position
 		local dist = toTarget.Magnitude
-		if dist > 0.05 then
-			local step = math.min(dist, math.max(dist * 0.72, 2.2))
-			local nextBallPos = ball.Position + toTarget.Unit * step
-			ball.CFrame = CFrame.new(nextBallPos)
-			ball.AssemblyLinearVelocity = toTarget.Unit * math.clamp(dist * 12, 8, 45)
-			ball.AssemblyAngularVelocity = Vector3.zero
-		else
-			ball.AssemblyLinearVelocity = Vector3.zero
-			ball.AssemblyAngularVelocity = Vector3.zero
+		if dist > 1.8 then
+			local step = math.min(dist * 0.36, 4.5)
+			ball.CFrame = CFrame.new(ball.Position + toTarget.Unit * step)
+			ball.AssemblyLinearVelocity = dampedVel + toTarget.Unit * math.clamp(dist * 4.5, 0, 14)
 		end
 	end)
 end
@@ -1112,75 +1123,28 @@ local function updateBallMotion(ball)
 	lastBallSampleTime = now
 end
 
-local noclipMapParts = {}
-local lastMapScanTick = 0
-
-local function refreshCourtNoclip(force)
-	local now = tick()
-	if (not force) and (now - lastMapScanTick) < 2.5 then return end
-	lastMapScanTick = now
-	table.clear(noclipMapParts)
-
-	local char = player.Character
-	for _, obj in ipairs(workspace:GetDescendants()) do
-		if obj:IsA("BasePart") and (not char or not obj:IsDescendantOf(char)) then
-			local n = obj.Name:lower()
-			if n:find("net") or n:find("barrier") or n:find("wall") or n:find("ceiling") or n:find("roof") or n:find("bound") or n:find("invisible") then
-				if obj.CanCollide then
-					table.insert(noclipMapParts, obj)
-				end
-			end
-		end
-	end
-end
-
-local function applyNoclipAndAntiJitter(char, hum, hrp)
+local function applyControlledFlight(char, hum, hrp)
 	pcall(function()
 		if workspace.FallenPartsDestroyHeight > -50000 then
 			workspace.FallenPartsDestroyHeight = -50000
 		end
 	end)
 
-	refreshCourtNoclip(false)
-	for _, part in ipairs(noclipMapParts) do
-		if part and part.Parent then
-			pcall(function()
-				part.CanCollide = false
-			end)
-		end
-	end
-
 	if hum then
 		pcall(function()
 			hum.UseJumpPower = true
-			hum.JumpPower = math.max(hum.JumpPower, 90)
+			hum.JumpPower = math.max(hum.JumpPower, 85)
 			hum.PlatformStand = false
 			hum.Sit = false
 			hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 			hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-			hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
-			hum:SetStateEnabled(Enum.HumanoidStateType.Landed, false)
-			hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
-			if hum:GetState() == Enum.HumanoidStateType.Freefall or hum:GetState() == Enum.HumanoidStateType.FallingDown or hum:GetState() == Enum.HumanoidStateType.Ragdoll then
-				hum:ChangeState(Enum.HumanoidStateType.Running)
-			end
 		end)
-	end
-
-	if char then
-		for _, part in ipairs(char:GetDescendants()) do
-			if part:IsA("BasePart") then
-				pcall(function()
-					part.CanCollide = false
-					part.Massless = true
-				end)
-			end
-		end
 	end
 
 	if hrp then
 		pcall(function()
 			hrp.Anchored = false
+			hrp.CanCollide = false
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
 		end)
@@ -1224,11 +1188,13 @@ end
 local lastTpTime = 0
 local lastFarmTick = 0
 local smoothedY = nil
+local baselineY = nil
 
 trackConn(RunService.Heartbeat:Connect(function()
 	if unloaded then return end
 	if not autoFarmOn() then
 		smoothedY = nil
+		baselineY = nil
 		lastBallPos = nil
 		lastBallVel = Vector3.zero
 		estBallAccel = Vector3.zero
@@ -1239,7 +1205,7 @@ trackConn(RunService.Heartbeat:Connect(function()
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = getHRP()
-	applyNoclipAndAntiJitter(char, hum, hrp)
+	applyControlledFlight(char, hum, hrp)
 
 	local now = tick()
 	if (now - lastFarmTick) < 0.01 then return end
@@ -1259,22 +1225,27 @@ trackConn(RunService.Heartbeat:Connect(function()
 	end
 
 	if ball and hrp then
+		if not baselineY then
+			baselineY = hrp.Position.Y
+		end
+
 		if (now - lastTpTime) >= 0.01 then
 			lastTpTime = now
 			local pos = ball.Position
-			local leadX = math.clamp(estBallVel.X * 0.025, -2.5, 2.5)
-			local leadY = math.clamp(estBallVel.Y * 0.015, -1.2, 1.2)
-			local leadZ = math.clamp(estBallVel.Z * 0.025, -2.5, 2.5)
+			-- Lướt qua lại theo nhịp bóng nhưng giới hạn biên độ cao để không bay vọt quá cao
+			local leadX = math.clamp(estBallVel.X * 0.035, -3.5, 3.5)
+			local leadZ = math.clamp(estBallVel.Z * 0.035, -3.5, 3.5)
+			local maxAllowedY = math.max(baselineY + 14, hrp.Position.Y)
+			local minAllowedY = math.min(baselineY - 4, hrp.Position.Y)
+			local desiredY = math.clamp(pos.Y - 0.6, minAllowedY, maxAllowedY)
 
-			local desiredY = pos.Y + leadY
 			if not smoothedY then
 				smoothedY = hrp.Position.Y
 			end
 			local deltaY = desiredY - smoothedY
-			local maxStepY = 4.5
-			local clampedDeltaY = math.clamp(deltaY, -maxStepY, maxStepY)
+			local clampedDeltaY = math.clamp(deltaY, -3.2, 3.2)
 			smoothedY = smoothedY + clampedDeltaY
-			local finalY = smoothedY + (desiredY - smoothedY) * 0.65
+			local finalY = smoothedY + (desiredY - smoothedY) * 0.55
 
 			local targetPos = Vector3.new(
 				pos.X + leadX,
@@ -1297,13 +1268,12 @@ trackConn(RunService.Heartbeat:Connect(function()
 			local targetCF = CFrame.lookAt(targetPos, targetPos + lookDir)
 
 			pcall(function()
-				hrp.CanCollide = false
 				hrp.AssemblyLinearVelocity = Vector3.zero
 				hrp.AssemblyAngularVelocity = Vector3.zero
-				hrp.CFrame = hrp.CFrame:Lerp(targetCF, 0.92)
+				hrp.CFrame = hrp.CFrame:Lerp(targetCF, 0.88)
 			end)
 
-			pullBallTowardPlayer(ball, hrp, hrp.Position + hrp.CFrame.LookVector * 1.5)
+			dampAndGlideBall(ball, hrp, hrp.Position + hrp.CFrame.LookVector * 1.4)
 		end
 
 		local reach = ball.Size.Magnitude * 0.5 + 24
@@ -1323,7 +1293,7 @@ task.spawn(function()
 		if autoFarmOn() then
 			local char = player.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			applyNoclipAndAntiJitter(char, hum, getHRP())
+			applyControlledFlight(char, hum, getHRP())
 			triggerAntiAfk()
 		end
 		task.wait(1)
