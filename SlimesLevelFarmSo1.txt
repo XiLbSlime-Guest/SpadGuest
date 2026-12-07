@@ -1049,46 +1049,44 @@ local function getHRP()
 	return c and c:FindFirstChild("HumanoidRootPart")
 end
 
-local function expandBlockHitbox(ball, hrp)
+-- Khôi phục kích thước gốc cho banh và HRP (không can thiệp chỉnh kích thước hitbox)
+local function restoreOriginalSizes(ball, hrp)
 	pcall(function()
-		if ball and ball:IsA("BasePart") then
-			if not ball:GetAttribute("OrigSizeX") then
-				ball:SetAttribute("OrigSizeX", ball.Size.X)
-				ball:SetAttribute("OrigSizeY", ball.Size.Y)
-				ball:SetAttribute("OrigSizeZ", ball.Size.Z)
-			end
-			local ox = ball:GetAttribute("OrigSizeX") or ball.Size.X
-			local oy = ball:GetAttribute("OrigSizeY") or ball.Size.Y
-			local oz = ball:GetAttribute("OrigSizeZ") or ball.Size.Z
-			local targetSize = Vector3.new(
-				math.clamp(ox * 1.85, ox, 16),
-				math.clamp(oy * 1.85, oy, 16),
-				math.clamp(oz * 1.85, oz, 16)
+		if ball and ball:IsA("BasePart") and ball:GetAttribute("OrigSizeX") then
+			ball.Size = Vector3.new(
+				ball:GetAttribute("OrigSizeX"),
+				ball:GetAttribute("OrigSizeY"),
+				ball:GetAttribute("OrigSizeZ")
 			)
-			if (ball.Size - targetSize).Magnitude > 0.05 then
-				ball.Size = targetSize
-			end
 		end
 	end)
-
 	pcall(function()
-		if hrp and hrp:IsA("BasePart") then
-			if not hrp:GetAttribute("OrigSizeX") then
-				hrp:SetAttribute("OrigSizeX", hrp.Size.X)
-				hrp:SetAttribute("OrigSizeY", hrp.Size.Y)
-				hrp:SetAttribute("OrigSizeZ", hrp.Size.Z)
-			end
-			local hx = hrp:GetAttribute("OrigSizeX") or hrp.Size.X
-			local hy = hrp:GetAttribute("OrigSizeY") or hrp.Size.Y
-			local hz = hrp:GetAttribute("OrigSizeZ") or hrp.Size.Z
-			local expandedHRP = Vector3.new(
-				math.max(hx, 8.5),
-				math.max(hy, 8.5),
-				math.max(hz, 8.5)
+		if hrp and hrp:IsA("BasePart") and hrp:GetAttribute("OrigSizeX") then
+			hrp.Size = Vector3.new(
+				hrp:GetAttribute("OrigSizeX"),
+				hrp:GetAttribute("OrigSizeY"),
+				hrp:GetAttribute("OrigSizeZ")
 			)
-			if (hrp.Size - expandedHRP).Magnitude > 0.05 then
-				hrp.Size = expandedHRP
-			end
+		end
+	end)
+end
+
+-- Kéo/hút banh về phía vị trí đón trước mặt người chơi
+local function pullBallTowardPlayer(ball, hrp, anchorPos)
+	if not ball or not ball:IsA("BasePart") or not hrp then return end
+	pcall(function()
+		local pullTarget = anchorPos + Vector3.new(0, 1.35, 0)
+		local toTarget = pullTarget - ball.Position
+		local dist = toTarget.Magnitude
+		if dist > 0.05 then
+			local step = math.min(dist, math.max(dist * 0.72, 2.2))
+			local nextBallPos = ball.Position + toTarget.Unit * step
+			ball.CFrame = CFrame.new(nextBallPos)
+			ball.AssemblyLinearVelocity = toTarget.Unit * math.clamp(dist * 12, 8, 45)
+			ball.AssemblyAngularVelocity = Vector3.zero
+		else
+			ball.AssemblyLinearVelocity = Vector3.zero
+			ball.AssemblyAngularVelocity = Vector3.zero
 		end
 	end)
 end
@@ -1174,13 +1172,12 @@ end
 
 local function fireBlockTouch(ball, bid, hrp, look, move, tilt, ts)
 	if unloaded or bid == 0 or not ball or not CreateHitbox or not Interact then return end
-	expandBlockHitbox(ball, hrp)
 	local key = "Block" .. tostring(math.random(1000000, 9999999))
 	task.spawn(function()
 		pcall(function()
 			CreateHitbox:InvokeServer({
 				BallId = bid,
-				Charge = 1.5,
+				Charge = 0,
 				Key = key,
 				ClientTimestamp = ts,
 				Move = "Block"
@@ -1190,7 +1187,7 @@ local function fireBlockTouch(ball, bid, hrp, look, move, tilt, ts)
 	task.spawn(function()
 		pcall(function()
 			Interact:InvokeServer({
-				Charge = 1.5,
+				Charge = 0,
 				Move = "Block",
 				SpecialCharge = 0,
 				TiltDirection = tilt,
@@ -1216,6 +1213,7 @@ trackConn(RunService.Heartbeat:Connect(function()
 		lastBallPos = nil
 		lastBallVel = Vector3.zero
 		estBallAccel = Vector3.zero
+		restoreOriginalSizes(cachedBallPart, getHRP())
 		return
 	end
 
@@ -1229,6 +1227,7 @@ trackConn(RunService.Heartbeat:Connect(function()
 	lastFarmTick = now
 
 	local ball, bid = getBall()
+	restoreOriginalSizes(ball, hrp)
 
 	if ball then
 		updateBallMotion(ball)
@@ -1240,7 +1239,6 @@ trackConn(RunService.Heartbeat:Connect(function()
 	end
 
 	if ball and hrp then
-		expandBlockHitbox(ball, hrp)
 		if (now - lastTpTime) >= 0.01 then
 			lastTpTime = now
 			local pos = ball.Position
@@ -1274,9 +1272,12 @@ trackConn(RunService.Heartbeat:Connect(function()
 				hrp.AssemblyAngularVelocity = Vector3.zero
 				hrp.CFrame = hrp.CFrame:Lerp(targetCF, 0.96)
 			end)
+
+			-- Hút banh về phía trước mặt/thân nhân vật để dễ bắt nhịp
+			pullBallTowardPlayer(ball, hrp, hrp.Position + hrp.CFrame.LookVector * 1.5)
 		end
 
-		local reach = ball.Size.Magnitude * 0.5 + 32
+		local reach = ball.Size.Magnitude * 0.5 + 24
 		if (hrp.Position - ball.Position).Magnitude <= reach then
 			lastBlockHeartbeat = now
 			local diff = ball.Position - hrp.Position
