@@ -880,7 +880,7 @@ local function makeDraggableFrame(dragHandle, targetFrame)
 
 	trackConn(UserInputService.InputChanged:Connect(function(input)
 		if unloaded or not dragging then return end
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch then
 			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
 			local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
 			targetFrame.Position = UDim2.new(
@@ -1175,11 +1175,13 @@ trackConn(RunService.Heartbeat:Connect(function()
 		if (now - lastTpTime) >= 0.012 then
 			lastTpTime = now
 			local pos = ball.Position
-			local leadX = math.clamp(estBallVel.X * 0.035, -3, 3)
-			local leadZ = math.clamp(estBallVel.Z * 0.035, -3, 3)
+			local leadX = math.clamp(estBallVel.X * 0.025, -2.5, 2.5)
+			local leadY = math.clamp(estBallVel.Y * 0.02, -1.5, 1.5)
+			local leadZ = math.clamp(estBallVel.Z * 0.025, -2.5, 2.5)
+			-- Đưa phần thân (HRP) vào thẳng bên trong tâm bóng
 			local targetPos = Vector3.new(
 				pos.X + leadX,
-				pos.Y - 1.35,
+				pos.Y + leadY,
 				pos.Z + leadZ
 			)
 
@@ -1202,7 +1204,7 @@ trackConn(RunService.Heartbeat:Connect(function()
 				hrp.CanCollide = false
 				hrp.AssemblyLinearVelocity = Vector3.zero
 				hrp.AssemblyAngularVelocity = Vector3.zero
-				hrp.CFrame = hrp.CFrame:Lerp(targetCF, 0.9)
+				hrp.CFrame = hrp.CFrame:Lerp(targetCF, 0.92)
 			end)
 		end
 
