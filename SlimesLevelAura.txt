@@ -812,7 +812,7 @@ do
 
 	trackConn(circleBtn.InputBegan:Connect(function(input)
 		if unloaded then return end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
 			holding = true
 			dragging = false
 			toggledThisPress = false
