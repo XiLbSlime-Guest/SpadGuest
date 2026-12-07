@@ -634,8 +634,7 @@ end
 local autoFarmOn, _, setAutoFarmState = createMenuRow("Auto Farm", "⚔️", 0, false)
 local fixLagOn, _, setFixLagState = createMenuRow("Giảm Lag", "⚡", 44, false)
 
--- Hàng chọn Team khóa cứng để 2 acc clone tách phe 100% (TỰ ĐỘNG / TEAM 1 / TEAM 2)
-local selectedTeamMode = 0 -- 0 = Tự động tách, 1 = Khóa Team 1, 2 = Khóa Team 2
+local selectedTeamMode = 0 -- 0 = Tự động tách, 1 = Team 1 (Slot 1-6), 2 = Team 2 (Slot 7-12)
 local teamSelectRow = Instance.new("Frame")
 teamSelectRow.Name = "TeamSelectRow"
 teamSelectRow.Size = UDim2.new(1, 0, 0, 34)
@@ -1490,7 +1489,7 @@ task.spawn(function()
 end)
 
 -- =================================================================
--- AUTO JOIN CHỐNG TRÙNG TEAM TUYỆT ĐỐI + CHỌN VỊ TRÍ 1-6 NGẪU NHIÊN
+-- AUTO JOIN: TEAM 1 = SLOT 1-6 (TRÁI) | TEAM 2 = SLOT 7-12 (PHẢI)
 -- =================================================================
 local function findRequestJoinRemote()
 	local ok, rf = pcall(function()
@@ -1507,7 +1506,7 @@ local function findRequestJoinRemote()
 end
 
 local RequestJoin = findRequestJoinRemote()
-local ROUND_DELAY = 1.2
+local ROUND_DELAY = 1.1
 
 local function inferTeamFromPosition(pos)
 	if not pos then return nil end
@@ -1521,7 +1520,17 @@ local function inferTeamFromPosition(pos)
 end
 
 local function getPlayerTeamId(plr)
+	local posNum = tonumber(plr:GetAttribute("Position") or plr:GetAttribute("Slot"))
+	if posNum then
+		if posNum >= 1 and posNum <= 6 then return 1 end
+		if posNum >= 7 and posNum <= 12 then return 2 end
+	end
 	local t = plr:GetAttribute("Team") or plr:GetAttribute("TeamId") or plr:GetAttribute("TeamNumber")
+	if typeof(t) == "string" then
+		local low = t:lower()
+		if low:find("1") or low:find("blue") or low:find("left") or low:find("home") then return 1 end
+		if low:find("2") or low:find("red") or low:find("right") or low:find("away") then return 2 end
+	end
 	local num = tonumber(t)
 	if num == 1 or num == 2 then
 		return num
@@ -1539,59 +1548,12 @@ local function getPlayerTeamId(plr)
 	return nil
 end
 
--- Quét thêm trong PlayerGui của game xem tên người chơi khác đang hiện ở cột Team 1 hay Team 2
-local function scanGuiOccupiedTeams()
-	local map = {}
-	pcall(function()
-		local pGui = player:FindFirstChild("PlayerGui")
-		if not pGui then return end
-		for _, gui in ipairs(pGui:GetChildren()) do
-			if gui ~= sg and gui:IsA("ScreenGui") and gui.Enabled then
-				for _, lbl in ipairs(gui:GetDescendants()) do
-					if lbl:IsA("TextLabel") and lbl.Visible and lbl.Text ~= "" then
-						local txt = lbl.Text:lower()
-						for _, plr in ipairs(Players:GetPlayers()) do
-							if plr ~= player then
-								local n1 = plr.Name:lower()
-								local n2 = plr.DisplayName:lower()
-								if txt:find(n1, 1, true) or txt:find(n2, 1, true) then
-									local anc = lbl.Parent
-									local detectedTeam = nil
-									for _ = 1, 5 do
-										if not anc or anc == gui then break end
-										local an = anc.Name:lower()
-										if an:find("team1") or an:find("team_1") or an:find("blue") or an:find("left") then
-											detectedTeam = 1
-											break
-										elseif an:find("team2") or an:find("team_2") or an:find("red") or an:find("right") then
-											detectedTeam = 2
-											break
-										end
-										anc = anc.Parent
-									end
-									if not detectedTeam then
-										local absX = lbl.AbsolutePosition.X
-										local vpX = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X or 800
-										detectedTeam = (absX < vpX * 0.5) and 1 or 2
-									end
-									map[plr] = detectedTeam
-								end
-							end
-						end
-					end
-				end
-			end
-		end
-	end)
-	return map
-end
-
 local function isPlayerCurrentlyPlaying()
 	local ok, result = pcall(function()
 		local teamAttr = getPlayerTeamId(player)
 		local posAttr = tonumber(player:GetAttribute("Position") or player:GetAttribute("Slot"))
 		local inGameFlag = (player:GetAttribute("InGame") == true) or (player:GetAttribute("Playing") == true)
-		if teamAttr and posAttr and posAttr >= 1 and posAttr <= 6 then
+		if teamAttr and posAttr and posAttr >= 1 and posAttr <= 12 then
 			if inGameFlag then
 				return true
 			end
@@ -1605,33 +1567,17 @@ local function isPlayerCurrentlyPlaying()
 	return ok and result or false
 end
 
-local function isSlotOccupied(teamId, slotPos)
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= player then
-			local pTeam = getPlayerTeamId(plr)
-			local pPos = tonumber(plr:GetAttribute("Position") or plr:GetAttribute("Slot"))
-			if pTeam == teamId and pPos == slotPos then
-				return true
-			end
-		end
-	end
-	return false
-end
-
 local function resolveTargetTeamStrict()
-	-- Nếu người dùng đã khóa cứng TEAM 1 hoặc TEAM 2 trên menu -> dùng đúng team đó 100%
 	if selectedTeamMode == 1 then
 		return 1
 	elseif selectedTeamMode == 2 then
 		return 2
 	end
 
-	-- Chế độ TỰ ĐỘNG TÁCH: đếm từ cả vị trí sân + Attribute + GUI chọn đội
-	local guiTeams = scanGuiOccupiedTeams()
 	local count1, count2 = 0, 0
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= player then
-			local t = getPlayerTeamId(plr) or guiTeams[plr]
+			local t = getPlayerTeamId(plr)
 			if t == 1 then
 				count1 += 1
 			elseif t == 2 then
@@ -1646,17 +1592,111 @@ local function resolveTargetTeamStrict()
 		return 1
 	end
 
-	-- Nếu chưa thấy bên nào đông hơn, tách cứng theo UserId (chẵn = Team 1, lẻ = Team 2) và KHÔNG nhảy sang team kia
 	return ((math.abs(tonumber(player.UserId) or 1) % 2) == 0) and 1 or 2
 end
 
-local function getShuffledPositions()
-	local list = {1, 2, 3, 4, 5, 6}
+local function getShuffledRange(startIdx, endIdx)
+	local list = {}
+	for i = startIdx, endIdx do
+		table.insert(list, i)
+	end
 	for i = #list, 2, -1 do
 		local j = math.random(1, i)
 		list[i], list[j] = list[j], list[i]
 	end
 	return list
+end
+
+-- Kích hoạt trực tiếp nút Join của Team 1 (nửa trái) hoặc Team 2 (nửa phải) trên UI game nếu có
+local function clickGameTeamUiSide(targetTeam)
+	local clicked = false
+	pcall(function()
+		local pGui = player:FindFirstChild("PlayerGui")
+		if not pGui then return end
+		local vpX = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X or 800
+		local halfX = vpX * 0.5
+		local candidates = {}
+
+		for _, gui in ipairs(pGui:GetChildren()) do
+			if gui ~= sg and gui:IsA("ScreenGui") and gui.Enabled then
+				for _, btn in ipairs(gui:GetDescendants()) do
+					if (btn:IsA("TextButton") or btn:IsA("ImageButton")) and btn.Visible and btn.AbsoluteSize.X > 15 and btn.AbsoluteSize.Y > 15 then
+						local centerX = btn.AbsolutePosition.X + (btn.AbsoluteSize.X * 0.5)
+						local isLeft = centerX < halfX
+						local isRight = centerX >= halfX
+						local nameLow = btn.Name:lower()
+						local txtLow = btn:IsA("TextButton") and btn.Text:lower() or ""
+						local isJoinLike = nameLow:find("join") or nameLow:find("slot") or nameLow:find("pos") or nameLow:find("team") or txtLow:find("join") or txtLow == "+" or txtLow == ""
+						if isJoinLike then
+							if (targetTeam == 1 and isLeft) or (targetTeam == 2 and isRight) then
+								table.insert(candidates, btn)
+							end
+						end
+					end
+				end
+			end
+		end
+
+		if #candidates > 0 then
+			local picked = candidates[math.random(1, #candidates)]
+			if typeof(firesignal) == "function" then
+				pcall(function() firesignal(picked.MouseButton1Click) end)
+				pcall(function() firesignal(picked.Activated) end)
+				clicked = true
+			end
+		end
+	end)
+	return clicked
+end
+
+local function invokeJoinForTeam(targetTeam)
+	if not RequestJoin then return false end
+
+	if targetTeam == 1 then
+		-- Team 1: chỉ thử các ô 1..6
+		local slots = getShuffledRange(1, 6)
+		for _, pos in ipairs(slots) do
+			if unloaded or isPlayerCurrentlyPlaying() then return true end
+			pcall(function()
+				if RequestJoin:IsA("RemoteFunction") then
+					RequestJoin:InvokeServer(1, pos)
+				else
+					RequestJoin:FireServer(1, pos)
+				end
+			end)
+			if isPlayerCurrentlyPlaying() then return true end
+			task.wait(0.06)
+		end
+	else
+		-- Team 2: thử các ô 7..12 (đội 2 bên phải) + thử cả dạng (2, 7..12) và (7..12)
+		local slots7to12 = getShuffledRange(7, 12)
+		for _, pos in ipairs(slots7to12) do
+			if unloaded or isPlayerCurrentlyPlaying() then return true end
+			pcall(function()
+				if RequestJoin:IsA("RemoteFunction") then
+					RequestJoin:InvokeServer(2, pos)
+				else
+					RequestJoin:FireServer(2, pos)
+				end
+			end)
+			if isPlayerCurrentlyPlaying() then return true end
+			pcall(function()
+				if RequestJoin:IsA("RemoteFunction") then
+					RequestJoin:InvokeServer(pos)
+				else
+					RequestJoin:FireServer(pos)
+				end
+			end)
+			if isPlayerCurrentlyPlaying() then return true end
+			task.wait(0.06)
+		end
+	end
+
+	-- Fallback bấm trực tiếp ô chọn bên trái (Team 1) hoặc bên phải (Team 2) trên UI game
+	if not isPlayerCurrentlyPlaying() then
+		clickGameTeamUiSide(targetTeam)
+	end
+	return isPlayerCurrentlyPlaying()
 end
 
 local function tryJoin()
@@ -1671,26 +1711,11 @@ local function tryJoin()
 	end
 
 	local targetTeam = resolveTargetTeamStrict()
-	local positions = getShuffledPositions()
-
-	for _, pos in ipairs(positions) do
-		if unloaded or isPlayerCurrentlyPlaying() then
-			return
-		end
-		if not isSlotOccupied(targetTeam, pos) then
-			local ok, res = pcall(function()
-				return RequestJoin:InvokeServer(targetTeam, pos)
-			end)
-			if ok and (res == true or isPlayerCurrentlyPlaying()) then
-				return
-			end
-			task.wait(0.08)
-		end
-	end
+	invokeJoinForTeam(targetTeam)
 end
 
 task.spawn(function()
-	task.wait(((math.abs(tonumber(player.UserId) or 0) % 2) == 0) and 0.1 or 0.55)
+	task.wait(((math.abs(tonumber(player.UserId) or 0) % 2) == 0) and 0.1 or 0.65)
 	while not unloaded do
 		tryJoin()
 		task.wait(ROUND_DELAY)
