@@ -1,0 +1,1217 @@
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+
+local function getRF(name)
+	local ok, rf = pcall(function()
+		return RS.Packages._Index["sleitnick_knit@1.7.0"].knit.Services.BallService.RF[name]
+	end)
+	if ok and rf then return rf end
+
+	local ok2, rf2 = pcall(function()
+		local packages = RS:FindFirstChild("Packages")
+		if not packages then return nil end
+		local index = packages:FindFirstChild("_Index")
+		if not index then return nil end
+		for _, folder in ipairs(index:GetChildren()) do
+			if folder.Name:find("knit") then
+				local path = folder:FindFirstChild("knit")
+				if path then
+					local svc = path:FindFirstChild("Services") and path.Services:FindFirstChild("BallService")
+					if svc then
+						local folderRF = svc:FindFirstChild("RF")
+						if folderRF then
+							return folderRF:FindFirstChild(name)
+						end
+					end
+				end
+			end
+		end
+		return nil
+	end)
+	if ok2 and rf2 then return rf2 end
+
+	for _, obj in ipairs(RS:GetDescendants()) do
+		if (obj:IsA("RemoteFunction") or obj:IsA("RemoteEvent")) and obj.Name == name then
+			return obj
+		end
+	end
+	return nil
+end
+
+local CreateHitbox = getRF("CreateHitbox")
+local Interact = getRF("Interact")
+local Jump = getRF("Jump")
+local UpdateTilt = getRF("UpdateTilt")
+
+print("[INIT] CreateHitbox:", CreateHitbox and "FOUND" or "MISSING")
+print("[INIT] Interact:", Interact and "FOUND" or "MISSING")
+print("[INIT] Jump:", Jump and "FOUND" or "MISSING")
+print("[INIT] UpdateTilt:", UpdateTilt and "FOUND" or "MISSING")
+
+-- =================================================================
+-- ICON SHADOW SLIME (Màu đen bóng, có vương miện tím, không chữ KING)
+-- =================================================================
+local SLIME_ASSET_ID = ""
+
+local function cleanAssetId(id)
+	local raw = tostring(id or "")
+	local matched = raw:match("rbxassetid://(%d+)") or raw:match("id=(%d+)") or raw:gsub("%D", "")
+	return matched
+end
+
+local function makeThumbUrl(id, size)
+	local clean = cleanAssetId(id)
+	local s = size or 150
+	if clean ~= "" then
+		return "rbxthumb://type=Asset&id=" .. clean .. "&w=" .. s .. "&h=" .. s
+	end
+	return ""
+end
+
+local function applySlimeBadge(targetContainer, fallbackText, size)
+	if not targetContainer then return end
+	local primaryUrl = makeThumbUrl(SLIME_ASSET_ID, size or 150)
+
+	local existingArt = targetContainer:FindFirstChild("SlimeArt")
+	if existingArt then
+		existingArt:Destroy()
+	end
+
+	local art = Instance.new("Frame")
+	art.Name = "SlimeArt"
+	art.Size = UDim2.new(1, 0, 1, 0)
+	art.BackgroundColor3 = Color3.fromRGB(12, 8, 22)
+	art.BackgroundTransparency = 0
+	art.BorderSizePixel = 0
+	art.ZIndex = (targetContainer.ZIndex or 1) + 1
+	art.Parent = targetContainer
+
+	local artCorner = Instance.new("UICorner")
+	artCorner.CornerRadius = UDim.new(0, 8)
+	artCorner.Parent = art
+
+	local slimeGrad = Instance.new("UIGradient")
+	slimeGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(59, 7, 100)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(18, 12, 32)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(6, 5, 12))
+	})
+	slimeGrad.Rotation = 135
+	slimeGrad.Parent = art
+
+	local vectorHolder = Instance.new("Frame")
+	vectorHolder.Name = "ShadowKingSlimeVector"
+	vectorHolder.Size = UDim2.new(1, 0, 1, 0)
+	vectorHolder.BackgroundTransparency = 1
+	vectorHolder.ZIndex = art.ZIndex + 1
+	vectorHolder.Parent = art
+
+	-- Vương miện tím thạch anh phía trên đầu Slime (không có chữ KING)
+	local crownHolder = Instance.new("Frame")
+	crownHolder.Name = "CrownHolder"
+	crownHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+	crownHolder.Size = UDim2.new(0.46, 0, 0.24, 0)
+	crownHolder.Position = UDim2.new(0.56, 0, 0.20, 0)
+	crownHolder.Rotation = 12
+	crownHolder.BackgroundTransparency = 1
+	crownHolder.ZIndex = vectorHolder.ZIndex + 3
+	crownHolder.Parent = vectorHolder
+
+	local crownBase = Instance.new("Frame")
+	crownBase.AnchorPoint = Vector2.new(0.5, 1)
+	crownBase.Size = UDim2.new(0.92, 0, 0.36, 0)
+	crownBase.Position = UDim2.new(0.5, 0, 1, 0)
+	crownBase.BackgroundColor3 = Color3.fromRGB(126, 34, 206)
+	crownBase.BorderSizePixel = 0
+	crownBase.ZIndex = crownHolder.ZIndex + 1
+	crownBase.Parent = crownHolder
+
+	local crownBaseCorner = Instance.new("UICorner")
+	crownBaseCorner.CornerRadius = UDim.new(0.3, 0)
+	crownBaseCorner.Parent = crownBase
+
+	local crownBaseStroke = Instance.new("UIStroke")
+	crownBaseStroke.Color = Color3.fromRGB(216, 180, 254)
+	crownBaseStroke.Thickness = 1
+	crownBaseStroke.Parent = crownBase
+
+	local spikeOffsets = {0.16, 0.5, 0.84}
+	for idx, sx in ipairs(spikeOffsets) do
+		local spike = Instance.new("Frame")
+		spike.AnchorPoint = Vector2.new(0.5, 1)
+		spike.Size = UDim2.new(0.24, 0, (idx == 2) and 0.72 or 0.54, 0)
+		spike.Position = UDim2.new(sx, 0, 0.72, 0)
+		spike.BackgroundColor3 = (idx == 2) and Color3.fromRGB(192, 132, 252) or Color3.fromRGB(147, 51, 234)
+		spike.BorderSizePixel = 0
+		spike.ZIndex = crownHolder.ZIndex + 2
+		spike.Parent = crownHolder
+
+		local spikeCorner = Instance.new("UICorner")
+		spikeCorner.CornerRadius = UDim.new(0.35, 0)
+		spikeCorner.Parent = spike
+
+		local spikeStroke = Instance.new("UIStroke")
+		spikeStroke.Color = Color3.fromRGB(233, 213, 255)
+		spikeStroke.Thickness = 0.8
+		spikeStroke.Parent = spike
+	end
+
+	-- Khối thân Shadow Slime màu đen bóng
+	local coreBlob = Instance.new("Frame")
+	coreBlob.Name = "SlimeCoreBlob"
+	coreBlob.AnchorPoint = Vector2.new(0.5, 0.5)
+	coreBlob.Size = UDim2.new(0.74, 0, 0.62, 0)
+	coreBlob.Position = UDim2.new(0.5, 0, 0.54, 0)
+	coreBlob.BackgroundColor3 = Color3.fromRGB(22, 18, 34)
+	coreBlob.BackgroundTransparency = 0.02
+	coreBlob.BorderSizePixel = 0
+	coreBlob.ZIndex = vectorHolder.ZIndex + 1
+	coreBlob.Parent = vectorHolder
+
+	local blobGrad = Instance.new("UIGradient")
+	blobGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(58, 46, 86)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(20, 16, 32)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 6, 14))
+	})
+	blobGrad.Rotation = 145
+	blobGrad.Parent = coreBlob
+
+	local blobCorner = Instance.new("UICorner")
+	blobCorner.CornerRadius = UDim.new(0.48, 0)
+	blobCorner.Parent = coreBlob
+
+	local blobStroke = Instance.new("UIStroke")
+	blobStroke.Color = Color3.fromRGB(192, 132, 252)
+	blobStroke.Transparency = 0.1
+	blobStroke.Thickness = 1.4
+	blobStroke.Parent = coreBlob
+
+	local shine = Instance.new("Frame")
+	shine.Size = UDim2.new(0.22, 0, 0.12, 0)
+	shine.Position = UDim2.new(0.18, 0, 0.14, 0)
+	shine.Rotation = -24
+	shine.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	shine.BackgroundTransparency = 0.25
+	shine.BorderSizePixel = 0
+	shine.ZIndex = coreBlob.ZIndex + 1
+	shine.Parent = coreBlob
+
+	local shineCorner = Instance.new("UICorner")
+	shineCorner.CornerRadius = UDim.new(1, 0)
+	shineCorner.Parent = shine
+
+	-- Đôi mắt tím phát sáng
+	local eyeL = Instance.new("Frame")
+	eyeL.Size = UDim2.new(0.2, 0, 0.24, 0)
+	eyeL.Position = UDim2.new(0.24, 0, 0.36, 0)
+	eyeL.BackgroundColor3 = Color3.fromRGB(216, 180, 254)
+	eyeL.BorderSizePixel = 0
+	eyeL.ZIndex = coreBlob.ZIndex + 2
+	eyeL.Parent = coreBlob
+
+	local eyeLCorner = Instance.new("UICorner")
+	eyeLCorner.CornerRadius = UDim.new(1, 0)
+	eyeLCorner.Parent = eyeL
+
+	local pupilL = Instance.new("Frame")
+	pupilL.Size = UDim2.new(0.48, 0, 0.48, 0)
+	pupilL.Position = UDim2.new(0.15, 0, 0.14, 0)
+	pupilL.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	pupilL.BorderSizePixel = 0
+	pupilL.ZIndex = eyeL.ZIndex + 1
+	pupilL.Parent = eyeL
+
+	local pupilLCorner = Instance.new("UICorner")
+	pupilLCorner.CornerRadius = UDim.new(1, 0)
+	pupilLCorner.Parent = pupilL
+
+	local eyeR = Instance.new("Frame")
+	eyeR.Size = UDim2.new(0.2, 0, 0.24, 0)
+	eyeR.Position = UDim2.new(0.56, 0, 0.36, 0)
+	eyeR.BackgroundColor3 = Color3.fromRGB(216, 180, 254)
+	eyeR.BorderSizePixel = 0
+	eyeR.ZIndex = coreBlob.ZIndex + 2
+	eyeR.Parent = coreBlob
+
+	local eyeRCorner = Instance.new("UICorner")
+	eyeRCorner.CornerRadius = UDim.new(1, 0)
+	eyeRCorner.Parent = eyeR
+
+	local pupilR = Instance.new("Frame")
+	pupilR.Size = UDim2.new(0.48, 0, 0.48, 0)
+	pupilR.Position = UDim2.new(0.15, 0, 0.14, 0)
+	pupilR.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	pupilR.BorderSizePixel = 0
+	pupilR.ZIndex = eyeR.ZIndex + 1
+	pupilR.Parent = eyeR
+
+	local pupilRCorner = Instance.new("UICorner")
+	pupilRCorner.CornerRadius = UDim.new(1, 0)
+	pupilRCorner.Parent = pupilR
+
+	local mouth = Instance.new("Frame")
+	mouth.AnchorPoint = Vector2.new(0.5, 0.5)
+	mouth.Size = UDim2.new(0.14, 0, 0.05, 0)
+	mouth.Position = UDim2.new(0.5, 0, 0.68, 0)
+	mouth.BackgroundColor3 = Color3.fromRGB(216, 180, 254)
+	mouth.BorderSizePixel = 0
+	mouth.ZIndex = coreBlob.ZIndex + 2
+	mouth.Parent = coreBlob
+
+	local mouthCorner = Instance.new("UICorner")
+	mouthCorner.CornerRadius = UDim.new(1, 0)
+	mouthCorner.Parent = mouth
+
+	local img = Instance.new("ImageLabel")
+	img.Name = "SlimeFaceImage"
+	img.Size = UDim2.new(1, -4, 1, -4)
+	img.Position = UDim2.new(0, 2, 0, 2)
+	img.BackgroundTransparency = 1
+	img.BorderSizePixel = 0
+	img.ImageTransparency = 0
+	img.ScaleType = Enum.ScaleType.Fit
+	img.Visible = false
+	img.ZIndex = vectorHolder.ZIndex + 4
+	img.Parent = art
+
+	local imgCorner = Instance.new("UICorner")
+	imgCorner.CornerRadius = UDim.new(0, 6)
+	imgCorner.Parent = img
+
+	if fallbackText and fallbackText ~= "" then
+		local tag = Instance.new("TextLabel")
+		tag.Name = "SlimeTag"
+		tag.Size = UDim2.new(1, -4, 0, 11)
+		tag.Position = UDim2.new(0, 2, 1, -13)
+		tag.BackgroundColor3 = Color3.fromRGB(10, 6, 20)
+		tag.BackgroundTransparency = 0.22
+		tag.BorderSizePixel = 0
+		tag.Text = fallbackText
+		tag.Font = Enum.Font.GothamBlack
+		tag.TextSize = 7
+		tag.TextColor3 = Color3.fromRGB(233, 213, 255)
+		tag.ZIndex = img.ZIndex + 1
+		tag.Parent = art
+
+		local tagCorner = Instance.new("UICorner")
+		tagCorner.CornerRadius = UDim.new(0, 4)
+		tagCorner.Parent = tag
+	end
+
+	if primaryUrl ~= "" then
+		img.Image = primaryUrl
+		img.Visible = true
+		task.delay(1.8, function()
+			if not img or not img.Parent then return end
+			if img.IsLoaded then
+				vectorHolder.Visible = false
+			else
+				img.Visible = false
+				vectorHolder.Visible = true
+			end
+		end)
+	end
+end
+
+local unloaded = false
+local connections = {}
+
+local function trackConn(conn)
+	table.insert(connections, conn)
+	return conn
+end
+
+local sg = Instance.new("ScreenGui")
+sg.Name = "SlimesLevelShadowUI"
+sg.ResetOnSpawn = false
+sg.IgnoreGuiInset = true
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.Parent = player:WaitForChild("PlayerGui")
+
+-- =================================================================
+-- AUTO SCALE THEO MÀN HÌNH (Chống cắt giao diện khi chia đôi màn hình)
+-- =================================================================
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = sg
+
+local function updateUIScale()
+	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 450)
+	local minSide = math.min(vp.X, vp.Y)
+	local scale = math.clamp(minSide / 380, 0.62, 1.05)
+	uiScale.Scale = scale
+end
+
+updateUIScale()
+if workspace.CurrentCamera then
+	trackConn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateUIScale))
+end
+
+-- =================================================================
+-- SQUARE SHADOW SLIME BUTTON (Đúng vị trí góc trên phải theo ảnh)
+-- =================================================================
+local circleBtn = Instance.new("TextButton")
+circleBtn.Name = "CircleToggle"
+circleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+circleBtn.Size = UDim2.new(0, 44, 0, 44)
+circleBtn.BackgroundColor3 = Color3.fromRGB(12, 8, 22)
+circleBtn.BackgroundTransparency = 0
+circleBtn.BorderSizePixel = 0
+circleBtn.Text = ""
+circleBtn.AutoButtonColor = false
+circleBtn.Active = true
+circleBtn.ZIndex = 50
+circleBtn.Parent = sg
+
+local function placeCircleBelowRoblox()
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(800, 450)
+	local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
+	local virtualW = vp.X / s
+	local virtualH = vp.Y / s
+	local targetX = math.clamp(virtualW - 34, 34, math.max(34, virtualW - 28))
+	local targetY = math.clamp(84, 48, math.max(84, virtualH - 40))
+	circleBtn.Position = UDim2.new(0, targetX, 0, targetY)
+end
+
+placeCircleBelowRoblox()
+if workspace.CurrentCamera then
+	trackConn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		updateUIScale()
+		placeCircleBelowRoblox()
+	end))
+end
+
+local circleCorner = Instance.new("UICorner")
+circleCorner.CornerRadius = UDim.new(0, 8)
+circleCorner.Parent = circleBtn
+
+local circleOuterStroke = Instance.new("UIStroke")
+circleOuterStroke.Color = Color3.fromRGB(192, 132, 252)
+circleOuterStroke.Transparency = 0.08
+circleOuterStroke.Thickness = 2.2
+circleOuterStroke.Parent = circleBtn
+
+applySlimeBadge(circleBtn, "SLIME", 150)
+
+-- =================================================================
+-- KHUNG MENU CHÍNH (Căn giữa màn hình với AnchorPoint để không tràn viền)
+-- =================================================================
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.AnchorPoint = Vector2.new(0.5, 0.5)
+main.Size = UDim2.new(0, 310, 0, 236)
+main.Position = UDim2.new(0.5, 0, 0.5, 0)
+main.BackgroundColor3 = Color3.fromRGB(16, 10, 30)
+main.BackgroundTransparency = 0.02
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Active = true
+main.ZIndex = 10
+main.Parent = sg
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 14)
+mainCorner.Parent = main
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(139, 92, 246)
+mainStroke.Transparency = 0.18
+mainStroke.Thickness = 1.6
+mainStroke.Parent = main
+
+-- Banner tiêu đề phía trên
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, -16, 0, 48)
+header.Position = UDim2.new(0, 8, 0, 8)
+header.BackgroundColor3 = Color3.fromRGB(36, 12, 68)
+header.BackgroundTransparency = 0.04
+header.BorderSizePixel = 0
+header.Active = true
+header.ZIndex = 11
+header.Parent = main
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 10)
+headerCorner.Parent = header
+
+local headerGrad = Instance.new("UIGradient")
+headerGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(88, 28, 135)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(46, 16, 101)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 10, 30))
+})
+headerGrad.Rotation = 0
+headerGrad.Parent = header
+
+local headerStroke = Instance.new("UIStroke")
+headerStroke.Color = Color3.fromRGB(192, 132, 252)
+headerStroke.Transparency = 0.25
+headerStroke.Thickness = 1.2
+headerStroke.Parent = header
+
+local headerIcon = Instance.new("Frame")
+headerIcon.Name = "HeaderIcon"
+headerIcon.Size = UDim2.new(0, 36, 0, 36)
+headerIcon.Position = UDim2.new(0, 7, 0.5, -18)
+headerIcon.BackgroundColor3 = Color3.fromRGB(12, 8, 22)
+headerIcon.BackgroundTransparency = 0.08
+headerIcon.BorderSizePixel = 0
+headerIcon.ZIndex = 12
+headerIcon.Parent = header
+
+local headerIconCorner = Instance.new("UICorner")
+headerIconCorner.CornerRadius = UDim.new(0, 8)
+headerIconCorner.Parent = headerIcon
+
+local headerIconStroke = Instance.new("UIStroke")
+headerIconStroke.Color = Color3.fromRGB(192, 132, 252)
+headerIconStroke.Transparency = 0.12
+headerIconStroke.Thickness = 1.5
+headerIconStroke.Parent = headerIcon
+
+applySlimeBadge(headerIcon, nil, 150)
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Name = "TitleLabel"
+titleLabel.Size = UDim2.new(1, -54, 1, 0)
+titleLabel.Position = UDim2.new(0, 50, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "SlimesLevel"
+titleLabel.Font = Enum.Font.GothamBlack
+titleLabel.TextSize = 21
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.ZIndex = 12
+titleLabel.Parent = header
+
+local titleStroke = Instance.new("UIStroke")
+titleStroke.Color = Color3.fromRGB(30, 8, 56)
+titleStroke.Transparency = 0.25
+titleStroke.Thickness = 1.4
+titleStroke.Parent = titleLabel
+
+-- Khung nội dung bên trong bo viền
+local bodyPanel = Instance.new("Frame")
+bodyPanel.Name = "BodyPanel"
+bodyPanel.Size = UDim2.new(1, -16, 1, -70)
+bodyPanel.Position = UDim2.new(0, 8, 0, 62)
+bodyPanel.BackgroundColor3 = Color3.fromRGB(20, 13, 36)
+bodyPanel.BackgroundTransparency = 0.08
+bodyPanel.BorderSizePixel = 0
+bodyPanel.ZIndex = 11
+bodyPanel.Parent = main
+
+local bodyCorner = Instance.new("UICorner")
+bodyCorner.CornerRadius = UDim.new(0, 10)
+bodyCorner.Parent = bodyPanel
+
+local bodyStroke = Instance.new("UIStroke")
+bodyStroke.Color = Color3.fromRGB(126, 34, 206)
+bodyStroke.Transparency = 0.35
+bodyStroke.Thickness = 1.1
+bodyStroke.Parent = bodyPanel
+
+local listHolder = Instance.new("Frame")
+listHolder.Name = "ListHolder"
+listHolder.Size = UDim2.new(1, -16, 1, -12)
+listHolder.Position = UDim2.new(0, 8, 0, 6)
+listHolder.BackgroundTransparency = 1
+listHolder.ZIndex = 12
+listHolder.Parent = bodyPanel
+
+local function createMenuRow(labelText, iconSymbol, yPos, defaultOn)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 38)
+	row.Position = UDim2.new(0, 0, 0, yPos)
+	row.BackgroundColor3 = Color3.fromRGB(28, 19, 48)
+	row.BackgroundTransparency = 0.08
+	row.BorderSizePixel = 0
+	row.ZIndex = 12
+	row.Parent = listHolder
+
+	local rowCorner = Instance.new("UICorner")
+	rowCorner.CornerRadius = UDim.new(0, 9)
+	rowCorner.Parent = row
+
+	local rowStroke = Instance.new("UIStroke")
+	rowStroke.Color = Color3.fromRGB(107, 33, 168)
+	rowStroke.Transparency = 0.38
+	rowStroke.Thickness = 1
+	rowStroke.Parent = row
+
+	local iconBox = Instance.new("TextLabel")
+	iconBox.Size = UDim2.new(0, 24, 0, 24)
+	iconBox.Position = UDim2.new(0, 10, 0.5, -12)
+	iconBox.BackgroundTransparency = 1
+	iconBox.Text = iconSymbol
+	iconBox.Font = Enum.Font.GothamBold
+	iconBox.TextSize = 15
+	iconBox.TextColor3 = Color3.fromRGB(233, 213, 255)
+	iconBox.ZIndex = 13
+	iconBox.Parent = row
+
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.new(1, -118, 0, 24)
+	text.Position = UDim2.new(0, 36, 0.5, -12)
+	text.BackgroundTransparency = 1
+	text.Text = labelText
+	text.Font = Enum.Font.GothamBold
+	text.TextSize = 15
+	text.TextColor3 = Color3.fromRGB(250, 245, 255)
+	text.TextXAlignment = Enum.TextXAlignment.Left
+	text.ZIndex = 13
+	text.Parent = row
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(0, 68, 0, 26)
+	track.Position = UDim2.new(1, -76, 0.5, -13)
+	track.BackgroundColor3 = Color3.fromRGB(54, 41, 82)
+	track.BorderSizePixel = 0
+	track.ZIndex = 14
+	track.Parent = row
+
+	local trackCorner = Instance.new("UICorner")
+	trackCorner.CornerRadius = UDim.new(1, 0)
+	trackCorner.Parent = track
+
+	local trackStroke = Instance.new("UIStroke")
+	trackStroke.Color = Color3.fromRGB(192, 132, 252)
+	trackStroke.Transparency = 0.35
+	trackStroke.Thickness = 1.2
+	trackStroke.Parent = track
+
+	local statusText = Instance.new("TextLabel")
+	statusText.Name = "StatusText"
+	statusText.Size = UDim2.new(0, 36, 1, 0)
+	statusText.Position = UDim2.new(0, 27, 0, 0)
+	statusText.BackgroundTransparency = 1
+	statusText.Text = "OFF"
+	statusText.Font = Enum.Font.GothamBold
+	statusText.TextSize = 11
+	statusText.TextColor3 = Color3.fromRGB(255, 255, 255)
+	statusText.TextXAlignment = Enum.TextXAlignment.Center
+	statusText.ZIndex = 15
+	statusText.Parent = track
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 20, 0, 20)
+	knob.Position = UDim2.new(0, 3, 0.5, -10)
+	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 16
+	knob.Parent = track
+
+	local knobCorner = Instance.new("UICorner")
+	knobCorner.CornerRadius = UDim.new(1, 0)
+	knobCorner.Parent = knob
+
+	local state = false
+	local function setState(on)
+		state = on
+		local goalPos = on and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
+		local goalColor = on and Color3.fromRGB(147, 51, 234) or Color3.fromRGB(54, 41, 82)
+		statusText.Text = on and "ON" or "OFF"
+		statusText.Position = on and UDim2.new(0, 5, 0, 0) or UDim2.new(0, 27, 0, 0)
+		TweenService:Create(knob, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = goalPos}):Play()
+		TweenService:Create(track, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = goalColor}):Play()
+	end
+
+	if defaultOn then
+		setState(true)
+	end
+
+	local clickArea = Instance.new("TextButton")
+	clickArea.Size = UDim2.new(1, 0, 1, 0)
+	clickArea.Text = ""
+	clickArea.BackgroundTransparency = 1
+	clickArea.ZIndex = 17
+	clickArea.Parent = row
+
+	clickArea.MouseButton1Click:Connect(function()
+		if unloaded then return end
+		setState(not state)
+	end)
+
+	return function()
+		return state
+	end, row, setState
+end
+
+local autoFarmOn, _, setAutoFarmState = createMenuRow("Auto Farm", "⚔️", 0, false)
+local fixLagOn, _, setFixLagState = createMenuRow("Giảm Lag", "⚡", 44, false)
+
+-- Đường phân cách mảnh ngang
+local divider = Instance.new("Frame")
+divider.Name = "Divider"
+divider.Size = UDim2.new(1, -8, 0, 1)
+divider.Position = UDim2.new(0, 4, 0, 89)
+divider.BackgroundColor3 = Color3.fromRGB(168, 85, 247)
+divider.BackgroundTransparency = 0.55
+divider.BorderSizePixel = 0
+divider.ZIndex = 12
+divider.Parent = listHolder
+
+-- Nút UNLOAD SCRIPT nhỏ gọn, hiển thị rõ chữ nằm trong khung
+local unloadRow = Instance.new("Frame")
+unloadRow.Name = "UnloadRow"
+unloadRow.Size = UDim2.new(0, 156, 0, 32)
+unloadRow.Position = UDim2.new(0.5, -78, 0, 97)
+unloadRow.BackgroundColor3 = Color3.fromRGB(45, 16, 66)
+unloadRow.BackgroundTransparency = 0
+unloadRow.BorderSizePixel = 0
+unloadRow.ZIndex = 14
+unloadRow.Parent = listHolder
+
+local unloadCorner = Instance.new("UICorner")
+unloadCorner.CornerRadius = UDim.new(0, 8)
+unloadCorner.Parent = unloadRow
+
+local unloadStroke = Instance.new("UIStroke")
+unloadStroke.Color = Color3.fromRGB(192, 132, 252)
+unloadStroke.Transparency = 0.15
+unloadStroke.Thickness = 1.3
+unloadStroke.Parent = unloadRow
+
+local unloadBtn = Instance.new("TextButton")
+unloadBtn.Name = "UnloadButton"
+unloadBtn.Size = UDim2.new(1, -8, 1, 0)
+unloadBtn.Position = UDim2.new(0, 4, 0, 0)
+unloadBtn.BackgroundTransparency = 1
+unloadBtn.Text = "UNLOAD SCRIPT"
+unloadBtn.Font = Enum.Font.GothamBlack
+unloadBtn.TextSize = 12
+unloadBtn.TextColor3 = Color3.fromRGB(255, 128, 198)
+unloadBtn.TextXAlignment = Enum.TextXAlignment.Center
+unloadBtn.TextYAlignment = Enum.TextYAlignment.Center
+unloadBtn.TextWrapped = false
+unloadBtn.ZIndex = 18
+unloadBtn.Parent = unloadRow
+
+local jumpState = false
+local lastPrint = 0
+local lastBlockHeartbeat = 0
+local lastBallPos = nil
+local lastBallVel = Vector3.zero
+local lastBallSampleTime = 0
+local estBallVel = Vector3.zero
+local estBallAccel = Vector3.zero
+local cachedBallPart = nil
+local cachedBallId = 0
+local lastBallSearch = 0
+
+local menuVisible = true
+local lastToggleClock = 0
+local function setMenuVisible(vis)
+	menuVisible = vis
+	main.Visible = vis
+end
+
+local function toggleMenuInstant()
+	if unloaded then return end
+	local now = os.clock()
+	if (now - lastToggleClock) < 0.06 then return end
+	lastToggleClock = now
+	setMenuVisible(not menuVisible)
+end
+
+local function unloadScript()
+	if unloaded then return end
+	unloaded = true
+
+	setAutoFarmState(false)
+	setFixLagState(false)
+	jumpState = false
+	lastBallPos = nil
+	lastBallVel = Vector3.zero
+	estBallAccel = Vector3.zero
+	cachedBallPart = nil
+	cachedBallId = 0
+
+	for _, conn in ipairs(connections) do
+		pcall(function()
+			conn:Disconnect()
+		end)
+	end
+	table.clear(connections)
+
+	if sg then
+		pcall(function()
+			sg:Destroy()
+		end)
+	end
+end
+
+unloadBtn.MouseButton1Click:Connect(function()
+	unloadScript()
+end)
+
+-- Kéo thả mượt cho khung menu
+local function makeDraggableFrame(dragHandle, targetFrame)
+	local dragging = false
+	local dragStart = Vector2.zero
+	local startPos = targetFrame.Position
+
+	trackConn(dragHandle.InputBegan:Connect(function(input)
+		if unloaded then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
+			startPos = targetFrame.Position
+		end
+	end))
+
+	trackConn(dragHandle.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end))
+
+	trackConn(UserInputService.InputChanged:Connect(function(input)
+		if unloaded or not dragging then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+			local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
+			targetFrame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + (delta.X / s),
+				startPos.Y.Scale,
+				startPos.Y.Offset + (delta.Y / s)
+			)
+		end
+	end))
+end
+
+makeDraggableFrame(main, main)
+makeDraggableFrame(header, main)
+
+-- Nút vuông: chạm/nhấn bật-tắt menu luôn ăn ngay + kéo thả mượt trên Cloud Phone lẫn máy chính
+do
+	local holding = false
+	local dragging = false
+	local toggledThisPress = false
+	local dragStart = Vector2.zero
+	local startPos = circleBtn.Position
+
+	trackConn(circleBtn.InputBegan:Connect(function(input)
+		if unloaded then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			holding = true
+			dragging = false
+			toggledThisPress = false
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
+			startPos = circleBtn.Position
+		end
+	end))
+
+	trackConn(circleBtn.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if holding and (not dragging) and (not toggledThisPress) then
+				toggledThisPress = true
+				toggleMenuInstant()
+			end
+			holding = false
+			dragging = false
+		end
+	end))
+
+	trackConn(UserInputService.InputChanged:Connect(function(input)
+		if unloaded or not holding then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+			if delta.Magnitude > 18 then
+				dragging = true
+			end
+			if dragging then
+				local s = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
+				circleBtn.Position = UDim2.new(
+					startPos.X.Scale,
+					startPos.X.Offset + (delta.X / s),
+					startPos.Y.Scale,
+					startPos.Y.Offset + (delta.Y / s)
+				)
+			end
+		end
+	end))
+
+	trackConn(circleBtn.Activated:Connect(function()
+		if unloaded or dragging or toggledThisPress then return end
+		toggledThisPress = true
+		toggleMenuInstant()
+	end))
+end
+
+local VirtualUser = nil
+pcall(function()
+	VirtualUser = game:GetService("VirtualUser")
+end)
+
+local lastAntiAfkTick = 0
+local function triggerAntiAfk()
+	if unloaded or (not autoFarmOn()) then return end
+	local now = tick()
+	if now - lastAntiAfkTick < 45 then return end
+	lastAntiAfkTick = now
+	pcall(function()
+		if VirtualUser then
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton2(Vector2.new(0, 0))
+		end
+	end)
+	pcall(function()
+		local c = player.Character
+		local h = c and c:FindFirstChildOfClass("Humanoid")
+		if h and h.Health > 0 then
+			h:ChangeState(Enum.HumanoidStateType.Jumping)
+		end
+	end)
+end
+
+trackConn(player.Idled:Connect(function()
+	if unloaded then return end
+	if autoFarmOn() then
+		lastAntiAfkTick = 0
+		triggerAntiAfk()
+	end
+end))
+
+local function isValidBall(part)
+	return part and part:IsA("BasePart") and part.Parent ~= nil and part:IsDescendantOf(workspace)
+end
+
+local function extractBallFromInstance(v)
+	if typeof(v.Name) == "string" and v.Name:sub(1, 12) == "CLIENT_BALL_" then
+		local part = v:IsA("BasePart") and v or v:FindFirstChildWhichIsA("BasePart", true)
+		if part then
+			local id = v:GetAttribute("ServerId")
+				or part:GetAttribute("ServerId")
+				or v:GetAttribute("Id")
+				or part:GetAttribute("Id")
+				or tonumber(v.Name:sub(13))
+			if id then
+				return part, id
+			end
+		end
+	end
+	return nil, 0
+end
+
+trackConn(workspace.DescendantAdded:Connect(function(v)
+	if unloaded then return end
+	local part, id = extractBallFromInstance(v)
+	if part and id ~= 0 then
+		cachedBallPart = part
+		cachedBallId = id
+		lastBallSearch = tick()
+	end
+end))
+
+local function getBall()
+	local now = tick()
+	if isValidBall(cachedBallPart) and cachedBallId ~= 0 then
+		return cachedBallPart, cachedBallId
+	end
+	if (now - lastBallSearch) < 0.25 then
+		return nil, 0
+	end
+	lastBallSearch = now
+	for _, v in ipairs(workspace:GetDescendants()) do
+		local part, id = extractBallFromInstance(v)
+		if part and id ~= 0 then
+			cachedBallPart = part
+			cachedBallId = id
+			return part, id
+		end
+	end
+	cachedBallPart = nil
+	cachedBallId = 0
+	return nil, 0
+end
+
+local function getHRP()
+	local c = player.Character
+	return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function getTimestamp()
+	local ok, t = pcall(function()
+		return workspace:GetServerTimeNow()
+	end)
+	if ok and typeof(t) == "number" then return t end
+	return tick()
+end
+
+local function updateBallMotion(ball)
+	local now = tick()
+	local pos = ball.Position
+	local rawVel = ball.AssemblyLinearVelocity
+	if lastBallPos and lastBallSampleTime > 0 then
+		local dt = now - lastBallSampleTime
+		if dt > 0.001 and dt < 0.5 then
+			local derivedVel = (pos - lastBallPos) / dt
+			local chosenVel = rawVel
+			if rawVel.Magnitude < 1.5 and derivedVel.Magnitude > 1.5 then
+				chosenVel = derivedVel
+			elseif rawVel.Magnitude >= 1.5 and derivedVel.Magnitude >= 1.5 then
+				chosenVel = rawVel:Lerp(derivedVel, 0.5)
+			elseif derivedVel.Magnitude > rawVel.Magnitude then
+				chosenVel = derivedVel
+			end
+
+			if estBallVel.Magnitude > 0.5 then
+				local rawAccel = (chosenVel - lastBallVel) / dt
+				estBallAccel = estBallAccel:Lerp(rawAccel, 0.3)
+			else
+				estBallAccel = Vector3.zero
+			end
+
+			estBallVel = chosenVel
+			lastBallVel = chosenVel
+		end
+	else
+		estBallVel = rawVel
+		lastBallVel = rawVel
+		estBallAccel = Vector3.zero
+	end
+	lastBallPos = pos
+	lastBallSampleTime = now
+end
+
+local lastHeightBypass = 0
+local function bypassHeightLimits()
+	if unloaded then return end
+	local now = tick()
+	if now - lastHeightBypass < 5 then return end
+	lastHeightBypass = now
+	pcall(function()
+		workspace.FallenPartsDestroyHeight = -50000
+	end)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		pcall(function()
+			hum.UseJumpPower = true
+			hum.JumpPower = 90
+			hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+			hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+		end)
+	end
+end
+
+local function fireBlockTouch(ball, bid, hrp, look, move, tilt, ts)
+	if unloaded then return end
+	if bid == 0 or not ball then
+		if tick() - lastPrint > 2 then
+			print("[BLOCK] NO BID / ball found")
+			lastPrint = tick()
+		end
+		return
+	end
+	if not CreateHitbox or not Interact then
+		if tick() - lastPrint > 2 then
+			print("[BLOCK] Missing remote(s)")
+			lastPrint = tick()
+		end
+		return
+	end
+	if tick() - lastPrint > 2 then
+		print("[BLOCK] Using BallId:", bid)
+		lastPrint = tick()
+	end
+	local key = "Block" .. tostring(math.random(1000000, 9999999))
+	pcall(function()
+		CreateHitbox:InvokeServer({
+			BallId = bid,
+			Charge = 1,
+			Key = key,
+			ClientTimestamp = ts,
+			Move = "Block"
+		})
+	end)
+	pcall(function()
+		Interact:InvokeServer({
+			Charge = 1,
+			Move = "Block",
+			SpecialCharge = 0,
+			TiltDirection = tilt,
+			BallId = bid,
+			MoveDirection = move,
+			Key = key,
+			From = "Client",
+			LookVector = look,
+			Timestamp = ts,
+			ClientCanRunSpecial = false,
+			CustomClient = {}
+		})
+	end)
+	if UpdateTilt then
+		pcall(function()
+			UpdateTilt:InvokeServer(tilt)
+		end)
+	end
+end
+
+local lastTpTime = 0
+local lastFarmTick = 0
+
+trackConn(RunService.Heartbeat:Connect(function()
+	if unloaded then return end
+	if not autoFarmOn() then
+		lastBallPos = nil
+		lastBallVel = Vector3.zero
+		estBallAccel = Vector3.zero
+		return
+	end
+	local now = tick()
+	if (now - lastFarmTick) < 0.012 then return end
+	lastFarmTick = now
+
+	local ball, bid = getBall()
+	local hrp = getHRP()
+
+	if ball then
+		updateBallMotion(ball)
+	else
+		lastBallPos = nil
+		lastBallVel = Vector3.zero
+		estBallAccel = Vector3.zero
+	end
+
+	if ball and hrp then
+		if (now - lastTpTime) >= 0.012 then
+			lastTpTime = now
+			local pos = ball.Position
+			-- Lead cực ngắn theo vận tốc ngang để không bị vọt lố khi bóng nảy liên tục
+			local leadX = math.clamp(estBallVel.X * 0.025, -2.5, 2.5)
+			local leadZ = math.clamp(estBallVel.Z * 0.025, -2.5, 2.5)
+			-- Đặt phần thân (Torso/HRP) ôm sát ngay dưới tâm bóng để giữ bóng nảy tại chỗ
+			local bodyTarget = Vector3.new(
+				pos.X + leadX,
+				pos.Y - 0.65,
+				pos.Z + leadZ
+			)
+
+			-- Giữ hướng mặt ổn định, chỉ xoay khi bóng di chuyển ngang rõ rệt
+			local flatDir = Vector3.new(estBallVel.X, 0, estBallVel.Z)
+			local lookDir = (flatDir.Magnitude > 3) and flatDir.Unit or hrp.CFrame.LookVector
+			local targetCF = CFrame.lookAt(bodyTarget, bodyTarget + lookDir)
+
+			pcall(function()
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				hrp.AssemblyAngularVelocity = Vector3.zero
+				hrp.CFrame = targetCF
+			end)
+
+			pcall(function()
+				local vel = ball.AssemblyLinearVelocity
+				if vel.Y > 6 then
+					ball.AssemblyLinearVelocity = Vector3.new(vel.X * 0.8, 1.2, vel.Z * 0.8)
+				end
+			end)
+		end
+
+		local reach = ball.Size.Magnitude * 0.5 + 24
+		if (hrp.Position - ball.Position).Magnitude <= reach then
+			lastBlockHeartbeat = now
+			local diff = ball.Position - hrp.Position
+			local look = (diff.Magnitude > 0.01) and diff.Unit or hrp.CFrame.LookVector
+			local tilt = Vector3.new(0, -1, 0)
+			local ts = getTimestamp()
+			fireBlockTouch(ball, bid, hrp, look, look, tilt, ts)
+		end
+	end
+end))
+
+task.spawn(function()
+	while not unloaded do
+		bypassHeightLimits()
+		if autoFarmOn() then
+			triggerAntiAfk()
+		end
+		task.wait(2)
+	end
+end)
+
+task.spawn(function()
+	while not unloaded do
+		if autoFarmOn() and Jump then
+			jumpState = not jumpState
+			pcall(function()
+				Jump:InvokeServer(jumpState)
+			end)
+		end
+		task.wait(0.06)
+	end
+end)
+
+local lastFixLagApply = 0
+local function applyFixLagEffects()
+	if unloaded or (not fixLagOn()) then return end
+	local now = tick()
+	if (now - lastFixLagApply) < 4 then return end
+	lastFixLagApply = now
+	pcall(function()
+		local lighting = game:GetService("Lighting")
+		lighting.GlobalShadows = false
+		lighting.FogEnd = 100000
+		for _, eff in ipairs(lighting:GetChildren()) do
+			if eff:IsA("PostEffect") or eff:IsA("Atmosphere") then
+				eff.Enabled = false
+			end
+		end
+	end)
+	pcall(function()
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+				obj.Enabled = false
+			elseif obj:IsA("BasePart") then
+				obj.Material = Enum.Material.SmoothPlastic
+				obj.CastShadow = false
+			end
+		end
+	end)
+end
+
+task.spawn(function()
+	while not unloaded do
+		if fixLagOn() then
+			applyFixLagEffects()
+		end
+		task.wait(2)
+	end
+end)
+
+local RequestJoin = nil
+pcall(function()
+	RequestJoin = RS.Packages._Index["sleitnick_knit@1.7.0"].knit.Services.GameService.RF.RequestJoin
+end)
+
+local ROUND_DELAY = 2
+local joined = false
+
+local function tryJoin()
+	if unloaded or (not RequestJoin) then return end
+	for pos = 1, 6 do
+		if joined or unloaded then return end
+		pcall(function()
+			RequestJoin:InvokeServer(1, pos)
+		end)
+	end
+	for pos = 1, 6 do
+		if joined or unloaded then return end
+		pcall(function()
+			RequestJoin:InvokeServer(2, pos)
+		end)
+	end
+end
+
+while (not joined) and (not unloaded) do
+	tryJoin()
+	task.wait(ROUND_DELAY)
+end
