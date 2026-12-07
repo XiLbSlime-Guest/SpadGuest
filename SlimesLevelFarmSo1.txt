@@ -112,7 +112,6 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 	vectorHolder.ZIndex = art.ZIndex + 1
 	vectorHolder.Parent = art
 
-	-- Vương miện tím thạch anh phía trên đầu Slime (không có chữ KING)
 	local crownHolder = Instance.new("Frame")
 	crownHolder.Name = "CrownHolder"
 	crownHolder.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -162,7 +161,6 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 		spikeStroke.Parent = spike
 	end
 
-	-- Khối thân Shadow Slime màu đen bóng
 	local coreBlob = Instance.new("Frame")
 	coreBlob.Name = "SlimeCoreBlob"
 	coreBlob.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -207,7 +205,6 @@ local function applySlimeBadge(targetContainer, fallbackText, size)
 	shineCorner.CornerRadius = UDim.new(1, 0)
 	shineCorner.Parent = shine
 
-	-- Đôi mắt tím phát sáng
 	local eyeL = Instance.new("Frame")
 	eyeL.Size = UDim2.new(0.2, 0, 0.24, 0)
 	eyeL.Position = UDim2.new(0.24, 0, 0.36, 0)
@@ -335,9 +332,6 @@ sg.IgnoreGuiInset = true
 sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = player:WaitForChild("PlayerGui")
 
--- =================================================================
--- AUTO SCALE THEO MÀN HÌNH (Chống cắt giao diện khi chia đôi màn hình)
--- =================================================================
 local uiScale = Instance.new("UIScale")
 uiScale.Parent = sg
 
@@ -353,9 +347,6 @@ if workspace.CurrentCamera then
 	trackConn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateUIScale))
 end
 
--- =================================================================
--- SQUARE SHADOW SLIME BUTTON (Đúng vị trí góc trên phải theo ảnh)
--- =================================================================
 local circleBtn = Instance.new("TextButton")
 circleBtn.Name = "CircleToggle"
 circleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -400,9 +391,6 @@ circleOuterStroke.Parent = circleBtn
 
 applySlimeBadge(circleBtn, "SLIME", 150)
 
--- =================================================================
--- KHUNG MENU CHÍNH (Căn giữa màn hình với AnchorPoint để không tràn viền)
--- =================================================================
 local main = Instance.new("Frame")
 main.Name = "Main"
 main.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -426,7 +414,6 @@ mainStroke.Transparency = 0.18
 mainStroke.Thickness = 1.6
 mainStroke.Parent = main
 
--- Banner tiêu đề phía trên
 local header = Instance.new("Frame")
 header.Name = "Header"
 header.Size = UDim2.new(1, -16, 0, 48)
@@ -498,7 +485,6 @@ titleStroke.Transparency = 0.25
 titleStroke.Thickness = 1.4
 titleStroke.Parent = titleLabel
 
--- Khung nội dung bên trong bo viền
 local bodyPanel = Instance.new("Frame")
 bodyPanel.Name = "BodyPanel"
 bodyPanel.Size = UDim2.new(1, -16, 1, -70)
@@ -648,7 +634,6 @@ end
 local autoFarmOn, _, setAutoFarmState = createMenuRow("Auto Farm", "⚔️", 0, false)
 local fixLagOn, _, setFixLagState = createMenuRow("Giảm Lag", "⚡", 44, false)
 
--- Đường phân cách mảnh ngang
 local divider = Instance.new("Frame")
 divider.Name = "Divider"
 divider.Size = UDim2.new(1, -8, 0, 1)
@@ -659,7 +644,6 @@ divider.BorderSizePixel = 0
 divider.ZIndex = 12
 divider.Parent = listHolder
 
--- Nút REJOIN đặt ngay trên nút UNLOAD SCRIPT với tông tím ngọc bích đồng bộ giao diện
 local rejoinRow = Instance.new("Frame")
 rejoinRow.Name = "RejoinRow"
 rejoinRow.Size = UDim2.new(0, 156, 0, 30)
@@ -695,7 +679,6 @@ rejoinBtn.TextWrapped = false
 rejoinBtn.ZIndex = 18
 rejoinBtn.Parent = rejoinRow
 
--- Nút UNLOAD SCRIPT nằm phía dưới nút REJOIN
 local unloadRow = Instance.new("Frame")
 unloadRow.Name = "UnloadRow"
 unloadRow.Size = UDim2.new(0, 156, 0, 30)
@@ -742,7 +725,6 @@ local cachedBallPart = nil
 local cachedBallId = 0
 local lastBallSearch = 0
 
--- Theo dõi thao tác xoay/kéo màn hình để aim nhẹ không làm giật cam
 local lastManualLookClock = 0
 trackConn(UserInputService.InputChanged:Connect(function(input)
 	if unloaded then return end
@@ -753,7 +735,6 @@ trackConn(UserInputService.InputChanged:Connect(function(input)
 	end
 end))
 
--- Fix trạng thái bật/tắt menu: luôn đảm bảo main nằm gọn trong màn hình, có ZIndex cao hơn và hiển thị đúng khi mở lại
 local menuVisible = true
 local lastToggleClock = 0
 local isDraggingMenu = false
@@ -857,7 +838,6 @@ unloadBtn.MouseButton1Click:Connect(function()
 	unloadScript()
 end)
 
--- Kéo thả mượt cho khung menu (hỗ trợ cả chuột, cảm ứng và InputEnded toàn cục để không bị kẹt trạng thái)
 local function makeDraggableFrame(dragHandle, targetFrame)
 	local activeInput = nil
 	local dragStart = Vector2.zero
@@ -900,7 +880,6 @@ end
 makeDraggableFrame(header, main)
 makeDraggableFrame(main, main)
 
--- Nút vuông: chạm/nhấn bật-tắt menu luôn ăn ngay + kéo thả mượt trên Cloud Phone lẫn máy chính
 do
 	local holding = false
 	local dragging = false
@@ -1049,7 +1028,6 @@ local function getHRP()
 	return c and c:FindFirstChild("HumanoidRootPart")
 end
 
--- Khôi phục kích thước gốc cho banh và HRP (không can thiệp chỉnh kích thước hitbox)
 local function restoreOriginalSizes(ball, hrp)
 	pcall(function()
 		if ball and ball:IsA("BasePart") and ball:GetAttribute("OrigSizeX") then
@@ -1071,7 +1049,6 @@ local function restoreOriginalSizes(ball, hrp)
 	end)
 end
 
--- Kéo/hút banh về phía vị trí đón trước mặt người chơi
 local function pullBallTowardPlayer(ball, hrp, anchorPos)
 	if not ball or not ball:IsA("BasePart") or not hrp then return end
 	pcall(function()
@@ -1135,32 +1112,72 @@ local function updateBallMotion(ball)
 	lastBallSampleTime = now
 end
 
-local function applyAutoFarmHeightBypass(char, hum, hrp)
+local noclipMapParts = {}
+local lastMapScanTick = 0
+
+local function refreshCourtNoclip(force)
+	local now = tick()
+	if (not force) and (now - lastMapScanTick) < 2.5 then return end
+	lastMapScanTick = now
+	table.clear(noclipMapParts)
+
+	local char = player.Character
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and (not char or not obj:IsDescendantOf(char)) then
+			local n = obj.Name:lower()
+			if n:find("net") or n:find("barrier") or n:find("wall") or n:find("ceiling") or n:find("roof") or n:find("bound") or n:find("invisible") then
+				if obj.CanCollide then
+					table.insert(noclipMapParts, obj)
+				end
+			end
+		end
+	end
+end
+
+local function applyNoclipAndAntiJitter(char, hum, hrp)
 	pcall(function()
 		if workspace.FallenPartsDestroyHeight > -50000 then
 			workspace.FallenPartsDestroyHeight = -50000
 		end
 	end)
+
+	refreshCourtNoclip(false)
+	for _, part in ipairs(noclipMapParts) do
+		if part and part.Parent then
+			pcall(function()
+				part.CanCollide = false
+			end)
+		end
+	end
+
 	if hum then
 		pcall(function()
 			hum.UseJumpPower = true
 			hum.JumpPower = math.max(hum.JumpPower, 90)
 			hum.PlatformStand = false
+			hum.Sit = false
 			hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 			hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 			hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
 			hum:SetStateEnabled(Enum.HumanoidStateType.Landed, false)
+			hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+			if hum:GetState() == Enum.HumanoidStateType.Freefall or hum:GetState() == Enum.HumanoidStateType.FallingDown or hum:GetState() == Enum.HumanoidStateType.Ragdoll then
+				hum:ChangeState(Enum.HumanoidStateType.Running)
+			end
 		end)
 	end
+
 	if char then
 		for _, part in ipairs(char:GetDescendants()) do
 			if part:IsA("BasePart") then
 				pcall(function()
 					part.CanCollide = false
+					part.Massless = true
 				end)
 			end
 		end
 	end
+
 	if hrp then
 		pcall(function()
 			hrp.Anchored = false
@@ -1206,10 +1223,12 @@ end
 
 local lastTpTime = 0
 local lastFarmTick = 0
+local smoothedY = nil
 
 trackConn(RunService.Heartbeat:Connect(function()
 	if unloaded then return end
 	if not autoFarmOn() then
+		smoothedY = nil
 		lastBallPos = nil
 		lastBallVel = Vector3.zero
 		estBallAccel = Vector3.zero
@@ -1220,7 +1239,7 @@ trackConn(RunService.Heartbeat:Connect(function()
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = getHRP()
-	applyAutoFarmHeightBypass(char, hum, hrp)
+	applyNoclipAndAntiJitter(char, hum, hrp)
 
 	local now = tick()
 	if (now - lastFarmTick) < 0.01 then return end
@@ -1232,6 +1251,7 @@ trackConn(RunService.Heartbeat:Connect(function()
 	if ball then
 		updateBallMotion(ball)
 	else
+		smoothedY = nil
 		lastBallPos = nil
 		lastBallVel = Vector3.zero
 		estBallAccel = Vector3.zero
@@ -1243,15 +1263,25 @@ trackConn(RunService.Heartbeat:Connect(function()
 			lastTpTime = now
 			local pos = ball.Position
 			local leadX = math.clamp(estBallVel.X * 0.025, -2.5, 2.5)
-			local leadY = math.clamp(estBallVel.Y * 0.02, -1.5, 1.5)
+			local leadY = math.clamp(estBallVel.Y * 0.015, -1.2, 1.2)
 			local leadZ = math.clamp(estBallVel.Z * 0.025, -2.5, 2.5)
+
+			local desiredY = pos.Y + leadY
+			if not smoothedY then
+				smoothedY = hrp.Position.Y
+			end
+			local deltaY = desiredY - smoothedY
+			local maxStepY = 4.5
+			local clampedDeltaY = math.clamp(deltaY, -maxStepY, maxStepY)
+			smoothedY = smoothedY + clampedDeltaY
+			local finalY = smoothedY + (desiredY - smoothedY) * 0.65
+
 			local targetPos = Vector3.new(
 				pos.X + leadX,
-				pos.Y + leadY,
+				finalY,
 				pos.Z + leadZ
 			)
 
-			-- Aim nhẹ vừa phải theo hướng ngang: giữ người chơi tự xoay khi đang kéo màn hình
 			local currentLook = hrp.CFrame.LookVector
 			local flatCurrent = Vector3.new(currentLook.X, 0, currentLook.Z)
 			local desiredFlat = Vector3.new(pos.X - targetPos.X, 0, pos.Z - targetPos.Z)
@@ -1270,10 +1300,9 @@ trackConn(RunService.Heartbeat:Connect(function()
 				hrp.CanCollide = false
 				hrp.AssemblyLinearVelocity = Vector3.zero
 				hrp.AssemblyAngularVelocity = Vector3.zero
-				hrp.CFrame = hrp.CFrame:Lerp(targetCF, 0.96)
+				hrp.CFrame = hrp.CFrame:Lerp(targetCF, 0.92)
 			end)
 
-			-- Hút banh về phía trước mặt/thân nhân vật để dễ bắt nhịp
 			pullBallTowardPlayer(ball, hrp, hrp.Position + hrp.CFrame.LookVector * 1.5)
 		end
 
@@ -1294,7 +1323,7 @@ task.spawn(function()
 		if autoFarmOn() then
 			local char = player.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			applyAutoFarmHeightBypass(char, hum, getHRP())
+			applyNoclipAndAntiJitter(char, hum, getHRP())
 			triggerAntiAfk()
 		end
 		task.wait(1)
