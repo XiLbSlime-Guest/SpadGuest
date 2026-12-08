@@ -1,0 +1,636 @@
+--// SlimesPlay | Volleyball Legends (Auto Move to Landing + Ball Prediction + Auto Receive)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+
+--// CẤU HÌNH HỆ THỐNG (KHÔNG CẦN SETUP)
+local Config = {
+    -- Tab 1: Auto Rec & Predict
+    AutoReceive = false,
+    ShowPrediction = true,
+    ShowTrajectory = true,
+    AutoTriggerRec = true,
+    RecTriggerDist = 7.0,
+    RecTriggerTime = 0.45,
+
+    -- Tab 2: Movement Ctrl (Tự động chạy tới điểm bóng rơi)
+    AutoMoveToBall = true,      -- Tự lao tới điểm bóng rơi ngay khi phát hiện
+    MoveMode = "SmartPull",     -- "SmartPull" | "InstantTP"
+    MoveSpeed = 78,             -- Tốc độ di chuyển mặc định (không cần chỉnh)
+    StopDistance = 2.2,         -- Khoảng cách dừng quanh tâm điểm rơi
+    ForceDampening = 0.35,      -- Giảm khựng lực khi chạm bóng
+
+    -- Vật lý sân
+    Gravity = Workspace.Gravity,
+    FloorY = 2.5,
+    MaxSimTime = 3.5,
+    StepTime = 0.03,
+
+    -- Nút hình Slime
+    SlimeToggleIcon = "rbxassetid://102358855796513"
+}
+
+--// DỌN UI CŨ NẾU CHẠY LẠI
+local ParentGui = (gethui and gethui()) or CoreGui
+if ParentGui:FindFirstChild("SlimesPlayUI") then
+    ParentGui:FindFirstChild("SlimesPlayUI"):Destroy()
+end
+
+--// TẠO VÒNG TRÒN ĐIỂM RƠI & QUỸ ĐẠO
+local LandingMarker = Instance.new("Part")
+LandingMarker.Name = "SlimesPlayLanding"
+LandingMarker.Shape = Enum.PartType.Cylinder
+LandingMarker.Size = Vector3.new(0.15, 5.5, 5.5)
+LandingMarker.Orientation = Vector3.new(0, 0, 90)
+LandingMarker.Anchored = true
+LandingMarker.CanCollide = false
+LandingMarker.Material = Enum.Material.Neon
+LandingMarker.Color = Color3.fromRGB(165, 85, 255)
+LandingMarker.Transparency = 1
+LandingMarker.Parent = Workspace
+
+local SelectionRing = Instance.new("SelectionSphere")
+SelectionRing.Color3 = Color3.fromRGB(0, 220, 255)
+SelectionRing.SurfaceTransparency = 1
+SelectionRing.Transparency = 0.35
+SelectionRing.Adornee = LandingMarker
+SelectionRing.Parent = LandingMarker
+
+local Dots = {}
+local MaxDots = 32
+for i = 1, MaxDots do
+    local dot = Instance.new("Part")
+    dot.Name = "SlimesDot_" .. i
+    dot.Shape = Enum.PartType.Ball
+    dot.Size = Vector3.new(0.32, 0.32, 0.32)
+    dot.Anchored = true
+    dot.CanCollide = false
+    dot.Material = Enum.Material.Neon
+    dot.Color = Color3.fromRGB(190, 120, 255)
+    dot.Transparency = 1
+    dot.Parent = Workspace
+    table.insert(Dots, dot)
+end
+
+--// XÂY DỰNG GIAO DIỆN SLIMESPLAY (CHỈ 2 MỤC ĐẦU)
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SlimesPlayUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = ParentGui
+
+local ToggleBtn = Instance.new("ImageButton")
+ToggleBtn.Name = "SlimesToggleBtn"
+ToggleBtn.Size = UDim2.new(0, 54, 0, 54)
+ToggleBtn.Position = UDim2.new(0, 18, 0, 75)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(22, 18, 32)
+ToggleBtn.Image = Config.SlimeToggleIcon
+ToggleBtn.ScaleType = Enum.ScaleType.Fit
+ToggleBtn.Parent = ScreenGui
+
+local ToggleCorner = Instance.new("UICorner")
+ToggleCorner.CornerRadius = UDim.new(0, 14)
+ToggleCorner.Parent = ToggleBtn
+
+local ToggleStroke = Instance.new("UIStroke")
+ToggleStroke.Color = Color3.fromRGB(155, 85, 255)
+ToggleStroke.Thickness = 2
+ToggleStroke.Parent = ToggleBtn
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 440, 0, 255)
+MainFrame.Position = UDim2.new(0.5, -220, 0.5, -127)
+MainFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Parent = ScreenGui
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 10)
+MainCorner.Parent = MainFrame
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color = Color3.fromRGB(55, 50, 70)
+MainStroke.Thickness = 1.2
+MainStroke.Parent = MainFrame
+
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 38)
+TopBar.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+TopBar.BorderSizePixel = 0
+TopBar.Parent = MainFrame
+
+local TopCorner = Instance.new("UICorner")
+TopCorner.CornerRadius = UDim.new(0, 10)
+TopCorner.Parent = TopBar
+
+local TitleIcon = Instance.new("ImageLabel")
+TitleIcon.Size = UDim2.new(0, 22, 0, 22)
+TitleIcon.Position = UDim2.new(0, 12, 0.5, -11)
+TitleIcon.BackgroundTransparency = 1
+TitleIcon.Image = Config.SlimeToggleIcon
+TitleIcon.Parent = TopBar
+
+local TitleText = Instance.new("TextLabel")
+TitleText.Size = UDim2.new(0, 110, 1, 0)
+TitleText.Position = UDim2.new(0, 40, 0, 0)
+TitleText.BackgroundTransparency = 1
+TitleText.Font = Enum.Font.GothamBold
+TitleText.Text = "SlimesPlay"
+TitleText.TextColor3 = Color3.fromRGB(240, 240, 245)
+TitleText.TextSize = 14
+TitleText.TextXAlignment = Enum.TextXAlignment.Left
+TitleText.Parent = TopBar
+
+local SubText = Instance.new("TextLabel")
+SubText.Size = UDim2.new(0, 160, 1, 0)
+SubText.Position = UDim2.new(0, 122, 0, 0)
+SubText.BackgroundTransparency = 1
+SubText.Font = Enum.Font.Gotham
+SubText.Text = "Volleyball Legends"
+SubText.TextColor3 = Color3.fromRGB(140, 140, 155)
+SubText.TextSize = 11
+SubText.TextXAlignment = Enum.TextXAlignment.Left
+SubText.Parent = TopBar
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 28, 0, 28)
+CloseBtn.Position = UDim2.new(1, -34, 0.5, -14)
+CloseBtn.BackgroundTransparency = 1
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.Text = "×"
+CloseBtn.TextColor3 = Color3.fromRGB(180, 180, 195)
+CloseBtn.TextSize = 18
+CloseBtn.Parent = TopBar
+
+local function MakeDraggable(frame, handle)
+    local dragging, dragInput, dragStart, startPos
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = frame.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    handle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+end
+MakeDraggable(MainFrame, TopBar)
+MakeDraggable(ToggleBtn, ToggleBtn)
+
+ToggleBtn.MouseButton1Click:Connect(function()
+    MainFrame.Visible = not MainFrame.Visible
+end)
+CloseBtn.MouseButton1Click:Connect(function()
+    MainFrame.Visible = false
+end)
+
+local Sidebar = Instance.new("Frame")
+Sidebar.Size = UDim2.new(0, 132, 1, -46)
+Sidebar.Position = UDim2.new(0, 8, 0, 42)
+Sidebar.BackgroundColor3 = Color3.fromRGB(28, 28, 33)
+Sidebar.BorderSizePixel = 0
+Sidebar.Parent = MainFrame
+
+local SideCorner = Instance.new("UICorner")
+SideCorner.CornerRadius = UDim.new(0, 8)
+SideCorner.Parent = Sidebar
+
+local SideList = Instance.new("UIListLayout")
+SideList.Padding = UDim.new(0, 6)
+SideList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+SideList.Parent = Sidebar
+
+local SidePad = Instance.new("UIPadding")
+SidePad.PaddingTop = UDim.new(0, 8)
+SidePad.Parent = Sidebar
+
+local ContentHolder = Instance.new("Frame")
+ContentHolder.Size = UDim2.new(1, -154, 1, -46)
+ContentHolder.Position = UDim2.new(0, 146, 0, 42)
+ContentHolder.BackgroundTransparency = 1
+ContentHolder.Parent = MainFrame
+
+local Pages = {}
+local TabButtons = {}
+
+local function CreateTab(name, order)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -14, 0, 34)
+    btn.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+    btn.BackgroundTransparency = 1
+    btn.Font = Enum.Font.GothamSemibold
+    btn.Text = name
+    btn.TextColor3 = Color3.fromRGB(165, 165, 180)
+    btn.TextSize = 12
+    btn.LayoutOrder = order
+    btn.Parent = Sidebar
+
+    local btnCorner = Instance.new("UICorner")
+    btnCorner.CornerRadius = UDim.new(0, 7)
+    btnCorner.Parent = btn
+
+    local page = Instance.new("ScrollingFrame")
+    page.Size = UDim2.new(1, 0, 1, 0)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 3
+    page.ScrollBarImageColor3 = Color3.fromRGB(130, 80, 220)
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
+    page.Parent = ContentHolder
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 7)
+    layout.Parent = page
+
+    TabButtons[name] = btn
+    Pages[name] = page
+
+    btn.MouseButton1Click:Connect(function()
+        for tName, tBtn in pairs(TabButtons) do
+            tBtn.BackgroundTransparency = (tName == name) and 0 or 1
+            tBtn.TextColor3 = (tName == name) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(165, 165, 180)
+            Pages[tName].Visible = (tName == name)
+        end
+    end)
+
+    return page
+end
+
+local function AddToggle(parent, title, desc, defaultVal, callback)
+    local card = Instance.new("Frame")
+    card.Size = UDim2.new(1, -4, 0, desc and 46 or 36)
+    card.BackgroundColor3 = Color3.fromRGB(32, 32, 38)
+    card.BorderSizePixel = 0
+    card.Parent = parent
+
+    local cCorner = Instance.new("UICorner")
+    cCorner.CornerRadius = UDim.new(0, 8)
+    cCorner.Parent = card
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -60, 0, 18)
+    lbl.Position = UDim2.new(0, 10, 0, desc and 6 or 9)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.GothamSemibold
+    lbl.Text = title
+    lbl.TextColor3 = Color3.fromRGB(240, 240, 245)
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = card
+
+    if desc then
+        local dLbl = Instance.new("TextLabel")
+        dLbl.Size = UDim2.new(1, -60, 0, 16)
+        dLbl.Position = UDim2.new(0, 10, 0, 24)
+        dLbl.BackgroundTransparency = 1
+        dLbl.Font = Enum.Font.Gotham
+        dLbl.Text = desc
+        dLbl.TextColor3 = Color3.fromRGB(145, 145, 160)
+        dLbl.TextSize = 10
+        dLbl.TextXAlignment = Enum.TextXAlignment.Left
+        dLbl.Parent = card
+    end
+
+    local switchBg = Instance.new("TextButton")
+    switchBg.Size = UDim2.new(0, 38, 0, 20)
+    switchBg.Position = UDim2.new(1, -48, 0.5, -10)
+    switchBg.BackgroundColor3 = defaultVal and Color3.fromRGB(145, 75, 245) or Color3.fromRGB(60, 60, 70)
+    switchBg.Text = ""
+    switchBg.AutoButtonColor = false
+    switchBg.Parent = card
+
+    local sCorner = Instance.new("UICorner")
+    sCorner.CornerRadius = UDim.new(1, 0)
+    sCorner.Parent = switchBg
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 14, 0, 14)
+    knob.Position = defaultVal and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.Parent = switchBg
+
+    local kCorner = Instance.new("UICorner")
+    kCorner.CornerRadius = UDim.new(1, 0)
+    kCorner.Parent = knob
+
+    local state = defaultVal
+    switchBg.MouseButton1Click:Connect(function()
+        state = not state
+        switchBg.BackgroundColor3 = state and Color3.fromRGB(145, 75, 245) or Color3.fromRGB(60, 60, 70)
+        knob.Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+        callback(state)
+    end)
+end
+
+local function AddInfoRow(parent, title, subText)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, -4, 0, 36)
+    row.BackgroundColor3 = Color3.fromRGB(32, 32, 38)
+    row.BorderSizePixel = 0
+    row.Parent = parent
+
+    local bCorner = Instance.new("UICorner")
+    bCorner.CornerRadius = UDim.new(0, 8)
+    bCorner.Parent = row
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0.55, 0, 1, 0)
+    lbl.Position = UDim2.new(0, 10, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.GothamSemibold
+    lbl.Text = title
+    lbl.TextColor3 = Color3.fromRGB(240, 240, 245)
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local valLbl = Instance.new("TextLabel")
+    valLbl.Size = UDim2.new(0.4, 0, 1, 0)
+    valLbl.Position = UDim2.new(0.57, 0, 0, 0)
+    valLbl.BackgroundTransparency = 1
+    valLbl.Font = Enum.Font.GothamBold
+    valLbl.Text = subText or ""
+    valLbl.TextColor3 = Color3.fromRGB(170, 115, 255)
+    valLbl.TextSize = 11
+    valLbl.TextXAlignment = Enum.TextXAlignment.Right
+    valLbl.Parent = row
+
+    return valLbl
+end
+
+local function AddModeButton(parent, title, options, currentVal, onChange)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -4, 0, 36)
+    btn.BackgroundColor3 = Color3.fromRGB(32, 32, 38)
+    btn.Text = ""
+    btn.Parent = parent
+
+    local bCorner = Instance.new("UICorner")
+    bCorner.CornerRadius = UDim.new(0, 8)
+    bCorner.Parent = btn
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0.55, 0, 1, 0)
+    lbl.Position = UDim2.new(0, 10, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.GothamSemibold
+    lbl.Text = title
+    lbl.TextColor3 = Color3.fromRGB(240, 240, 245)
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = btn
+
+    local valLbl = Instance.new("TextLabel")
+    valLbl.Size = UDim2.new(0.4, 0, 1, 0)
+    valLbl.Position = UDim2.new(0.57, 0, 0, 0)
+    valLbl.BackgroundTransparency = 1
+    valLbl.Font = Enum.Font.GothamBold
+    valLbl.Text = tostring(currentVal)
+    valLbl.TextColor3 = Color3.fromRGB(170, 115, 255)
+    valLbl.TextSize = 11
+    valLbl.TextXAlignment = Enum.TextXAlignment.Right
+    valLbl.Parent = btn
+
+    local idx = 1
+    for i, v in ipairs(options) do
+        if v == currentVal then idx = i break end
+    end
+
+    btn.MouseButton1Click:Connect(function()
+        idx = (idx % #options) + 1
+        local chosen = options[idx]
+        valLbl.Text = tostring(chosen)
+        onChange(chosen)
+    end)
+end
+
+--// TẠO 2 TAB DUY NHẤT
+local TabRec = CreateTab("Auto Rec & Predict", 1)
+local TabMove = CreateTab("Movement Ctrl", 2)
+
+-- Tab 1: Auto Rec & Predict
+AddToggle(TabRec, "Auto Receive", "Tự chạy tới điểm rơi & đỡ bóng", Config.AutoReceive, function(v)
+    Config.AutoReceive = v
+end)
+
+AddToggle(TabRec, "Landing Circle", "Hiện vòng tròn điểm bóng rơi", Config.ShowPrediction, function(v)
+    Config.ShowPrediction = v
+end)
+
+AddToggle(TabRec, "Trajectory Line", "Hiện đường quỹ đạo bóng", Config.ShowTrajectory, function(v)
+    Config.ShowTrajectory = v
+end)
+
+AddToggle(TabRec, "Auto Action Rec", "Tự bấm đỡ khi bóng tới gần", Config.AutoTriggerRec, function(v)
+    Config.AutoTriggerRec = v
+end)
+
+local StatusLabel = AddInfoRow(TabRec, "Trạng thái:", "Sẵn sàng")
+
+-- Tab 2: Movement Ctrl (Tự chạy thẳng tới điểm bóng rơi, khỏi setup)
+AddToggle(TabMove, "Auto Move To Ball", "Có điểm rơi là tự chạy tới ngay", Config.AutoMoveToBall, function(v)
+    Config.AutoMoveToBall = v
+end)
+
+AddModeButton(TabMove, "Kiểu di chuyển", {"SmartPull", "InstantTP"}, Config.MoveMode, function(v)
+    Config.MoveMode = v
+end)
+
+AddModeButton(TabMove, "Tốc độ chạy", {65, 78, 92, 110}, Config.MoveSpeed, function(v)
+    Config.MoveSpeed = v
+end)
+
+-- Mở mặc định Tab 1
+TabButtons["Auto Rec & Predict"].BackgroundTransparency = 0
+TabButtons["Auto Rec & Predict"].TextColor3 = Color3.fromRGB(255, 255, 255)
+TabRec.Visible = true
+
+--// LOGIC DỰ ĐOÁN BÓNG RƠI + TỰ ĐỘNG CHẠY TỚI ĐIỂM RƠI
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function GetBall()
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("BasePart") and (obj.Name == "Ball" or obj.Name == "Volleyball" or obj.Name:lower():find("ball")) then
+            if obj.AssemblyLinearVelocity.Magnitude > 0.5 and not obj.Anchored then
+                return obj
+            end
+        end
+    end
+    return nil
+end
+
+local function PredictLanding(ball)
+    local pos = ball.Position
+    local vel = ball.AssemblyLinearVelocity
+    local g = Vector3.new(0, -Config.Gravity, 0)
+
+    local filterList = {ball, LandingMarker, unpack(Dots)}
+    if LocalPlayer.Character then
+        table.insert(filterList, LocalPlayer.Character)
+    end
+    rayParams.FilterDescendantsInstances = filterList
+
+    local currentPos = pos
+    local currentVel = vel
+    local dt = Config.StepTime
+    local dotIndex = 1
+    local landingPos = nil
+    local timeToLand = 0
+
+    for t = dt, Config.MaxSimTime, dt do
+        local nextVel = currentVel + g * dt
+        local nextPos = currentPos + currentVel * dt + 0.5 * g * (dt * dt)
+
+        if Config.ShowPrediction and Config.ShowTrajectory and dotIndex <= MaxDots then
+            local dot = Dots[dotIndex]
+            dot.Position = nextPos
+            dot.Transparency = 0.25 + (dotIndex / MaxDots) * 0.65
+            dotIndex = dotIndex + 1
+        end
+
+        local rayDirection = nextPos - currentPos
+        local rayResult = Workspace:Raycast(currentPos, rayDirection, rayParams)
+
+        if rayResult and rayResult.Normal.Y > 0.5 then
+            landingPos = rayResult.Position + Vector3.new(0, 0.08, 0)
+            timeToLand = t
+            break
+        elseif nextPos.Y <= Config.FloorY then
+            landingPos = Vector3.new(nextPos.X, Config.FloorY, nextPos.Z)
+            timeToLand = t
+            break
+        end
+
+        currentPos = nextPos
+        currentVel = nextVel
+    end
+
+    for i = dotIndex, MaxDots do
+        Dots[i].Transparency = 1
+    end
+
+    return landingPos, timeToLand
+end
+
+local function AutoMoveToLanding(targetPos)
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.Health <= 0 then return false end
+
+    local lv = hrp.AssemblyLinearVelocity
+    hrp.AssemblyLinearVelocity = Vector3.new(
+        lv.X * (1 - Config.ForceDampening * 0.5),
+        math.clamp(lv.Y, -60, 60),
+        lv.Z * (1 - Config.ForceDampening * 0.5)
+    )
+
+    local flatDelta = Vector3.new(targetPos.X - hrp.Position.X, 0, targetPos.Z - hrp.Position.Z)
+    local dist = flatDelta.Magnitude
+
+    if dist <= Config.StopDistance then
+        hrp.AssemblyLinearVelocity = Vector3.new(0, hrp.AssemblyLinearVelocity.Y, 0)
+        return true
+    end
+
+    if Config.MoveMode == "InstantTP" then
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.CFrame = CFrame.new(Vector3.new(targetPos.X, hrp.Position.Y + 0.15, targetPos.Z))
+        return true
+    else
+        local dir = flatDelta.Unit
+        local spd = math.min(Config.MoveSpeed, math.max(24, dist * 6.5))
+        hrp.AssemblyLinearVelocity = Vector3.new(dir.X * spd, hrp.AssemblyLinearVelocity.Y, dir.Z * spd)
+        hum:Move(dir, false)
+        return false
+    end
+end
+
+local lastRecTick = 0
+local function TriggerReceiveAction()
+    if tick() - lastRecTick < 0.35 then return end
+    lastRecTick = tick()
+
+    local char = LocalPlayer.Character
+    if not char then return end
+
+    local tool = char:FindFirstChildOfClass("Tool")
+    if tool then
+        pcall(function() tool:Activate() end)
+    end
+
+    pcall(function()
+        local vim = game:GetService("VirtualInputManager")
+        vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+        task.wait(0.03)
+        vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
+    end)
+end
+
+--// VÒNG LẶP CHÍNH
+local cachedBall = nil
+RunService.Heartbeat:Connect(function()
+    if not cachedBall or not cachedBall.Parent or cachedBall.AssemblyLinearVelocity.Magnitude < 0.5 then
+        cachedBall = GetBall()
+    end
+
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+    if cachedBall and cachedBall.AssemblyLinearVelocity.Magnitude > 0.5 then
+        local landPos, timeToLand = PredictLanding(cachedBall)
+
+        if landPos then
+            if Config.ShowPrediction then
+                LandingMarker.Position = landPos
+                LandingMarker.Transparency = 0.3
+                local scale = math.clamp(timeToLand * 3.5, 2.2, 6.2)
+                LandingMarker.Size = Vector3.new(0.15, scale, scale)
+            else
+                LandingMarker.Transparency = 1
+            end
+
+            StatusLabel.Text = string.format("Rơi sau %.2fs", timeToLand)
+
+            if (Config.AutoReceive or Config.AutoMoveToBall) and hrp then
+                local arrived = AutoMoveToLanding(landPos)
+                local ballDist = (cachedBall.Position - hrp.Position).Magnitude
+
+                if Config.AutoReceive and Config.AutoTriggerRec and (arrived or ballDist <= Config.RecTriggerDist) and timeToLand <= Config.RecTriggerTime then
+                    TriggerReceiveAction()
+                end
+            end
+        else
+            LandingMarker.Transparency = 1
+            StatusLabel.Text = "Đang bay..."
+        end
+    else
+        LandingMarker.Transparency = 1
+        for _, d in ipairs(Dots) do d.Transparency = 1 end
+        StatusLabel.Text = "Chờ bóng"
+    end
+end)
