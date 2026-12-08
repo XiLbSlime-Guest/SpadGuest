@@ -1,4 +1,4 @@
---// SlimesPlay | Volleyball Legends (Mobile Touch Auto-Play + Custom Small Hitbox)
+--// SlimesPlay | Volleyball Legends (Match & Practice Ready + Dive Box + Auto Bump/Set/Dive)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -11,22 +11,22 @@ local LocalPlayer = Players.LocalPlayer
 
 local Config = {
     -- Tab 1: Auto Rec & Predict
-    AutoReceive = false,
-    ShowPrediction = true,
-    ShowTrajectory = true,
-    AutoTriggerRec = true,
-    EnableHitbox = true,        -- Bật vùng Hitbox riêng (không làm banh to ra)
-    ShowHitbox = true,          -- Hiện viền mỏng của Hitbox
-    HitboxRadius = 5.5,         -- Bán kính hitbox nhỏ gọn (studs)
-    RecTriggerTime = 0.72,
+    AutoReceive = true,         -- Bật sẵn tự động đỡ/chuyền/lặn
+    RecActionMode = "BUMP",     -- "BUMP" (Đỡ) | "SET" (Chuyền) | "AUTO" (Tự chọn)
+    AutoDive = true,            -- Tự động lặn (DIVE) khi bóng rơi xa
+    DiveTriggerTime = 0.42,     -- Thời gian còn lại để kích hoạt DIVE (giây)
+    PredMarker = true,          -- Vòng tròn xanh lá điểm rơi + chữ IN 0.xs
+    ShowTrajectory = true,      -- Đường nối từ bóng xuống điểm rơi
 
-    -- Tab 2: Movement Ctrl
-    AutoMoveToBall = true,
-    NaturalPatrol = true,
-    OwnSideRadius = 32.0,
-    PatrolRadius = 6.0,
-    MoveSpeed = 24,
-    StopDistance = 2.6,
+    -- Tab 2: Movement & Dive Box
+    AutoMoveToBall = true,      -- Tự chạy tới tâm điểm rơi
+    NaturalPatrol = false,      -- Tắt mặc định để không tự chạy lung tung khi chưa bật
+    BoxEnabled = true,          -- Bật 3D Dive Box (Hitbox nhỏ gọn)
+    ShowBox = true,             -- Hiện viền hộp Hitbox
+    BoxRadius = 7.0,            -- Bán kính hộp Hitbox (studs)
+    BoxHeight = 9.0,            -- Chiều cao hộp Hitbox (studs)
+    MoveSpeed = 26,             -- Tốc độ chạy sân mượt mà
+    StopDistance = 2.4,
 
     -- Vật lý
     Gravity = (Workspace.Gravity > 10 and Workspace.Gravity) or 196.2,
@@ -45,97 +45,111 @@ if Workspace:FindFirstChild("SlimesPlayVisuals") then
     Workspace:FindFirstChild("SlimesPlayVisuals"):Destroy()
 end
 
---// FOLDER CHỨA VISUAL & HITBOX RIÊNG (KHÔNG ĐỤNG VÀO PART BÓNG)
+--// FOLDER VISUAL: 3D DIVE BOX + VÒNG TRÒN XANH LÁ ĐIỂM RƠI + ĐẾM NGƯỢC
 local VisualFolder = Instance.new("Folder")
 VisualFolder.Name = "SlimesPlayVisuals"
 VisualFolder.Parent = Workspace
 
--- Hitbox nhỏ bám quanh nhân vật để đo vùng đỡ bóng chuẩn xác
-local PlayerHitbox = Instance.new("Part")
-PlayerHitbox.Name = "SlimesRecHitbox"
-PlayerHitbox.Shape = Enum.PartType.Ball
-PlayerHitbox.Size = Vector3.new(Config.HitboxRadius * 2, Config.HitboxRadius * 2, Config.HitboxRadius * 2)
-PlayerHitbox.Anchored = true
-PlayerHitbox.CanCollide = false
-PlayerHitbox.CanTouch = false
-PlayerHitbox.CanQuery = false
-PlayerHitbox.Material = Enum.Material.ForceField
-PlayerHitbox.Color = Color3.fromRGB(165, 85, 255)
-PlayerHitbox.Transparency = 1
-PlayerHitbox.Parent = VisualFolder
+-- 1. 3D Dive Box (Hitbox hộp nhỏ bám nhân vật, không làm to trái banh)
+local DiveBoxPart = Instance.new("Part")
+DiveBoxPart.Name = "Slimes3DDiveBox"
+DiveBoxPart.Shape = Enum.PartType.Block
+DiveBoxPart.Size = Vector3.new(Config.BoxRadius * 2, Config.BoxHeight, Config.BoxRadius * 2)
+DiveBoxPart.Anchored = true
+DiveBoxPart.CanCollide = false
+DiveBoxPart.CanTouch = false
+DiveBoxPart.CanQuery = false
+DiveBoxPart.Material = Enum.Material.ForceField
+DiveBoxPart.Color = Color3.fromRGB(0, 235, 130)
+DiveBoxPart.Transparency = 1
+DiveBoxPart.Parent = VisualFolder
 
-local HitboxOutline = Instance.new("SelectionSphere")
-HitboxOutline.Color3 = Color3.fromRGB(0, 220, 255)
-HitboxOutline.SurfaceTransparency = 1
-HitboxOutline.Transparency = 0.55
-HitboxOutline.Adornee = PlayerHitbox
-HitboxOutline.Visible = false
-HitboxOutline.Parent = PlayerHitbox
+local DiveBoxOutline = Instance.new("SelectionBox")
+DiveBoxOutline.Color3 = Color3.fromRGB(0, 255, 140)
+DiveBoxOutline.SurfaceTransparency = 1
+DiveBoxOutline.LineThickness = 0.04
+DiveBoxOutline.Adornee = DiveBoxPart
+DiveBoxOutline.Visible = false
+DiveBoxOutline.Parent = DiveBoxPart
 
--- Vòng tròn điểm rơi & bảng đếm ngược thời gian rơi
+-- 2. Vòng tròn xanh lá phát sáng tại điểm bóng rơi
 local LandingMarker = Instance.new("Part")
 LandingMarker.Name = "SlimesPlayLanding"
 LandingMarker.Shape = Enum.PartType.Cylinder
-LandingMarker.Size = Vector3.new(0.2, 5.5, 5.5)
+LandingMarker.Size = Vector3.new(0.18, 6.2, 6.2)
 LandingMarker.Orientation = Vector3.new(0, 0, 90)
 LandingMarker.Anchored = true
 LandingMarker.CanCollide = false
 LandingMarker.Material = Enum.Material.Neon
-LandingMarker.Color = Color3.fromRGB(0, 220, 255)
+LandingMarker.Color = Color3.fromRGB(45, 235, 85)
 LandingMarker.Transparency = 1
 LandingMarker.Parent = VisualFolder
 
 local LandingRing = Instance.new("CylinderHandleAdornment")
 LandingRing.Name = "SlimesLandingRing"
-LandingRing.Color3 = Color3.fromRGB(165, 85, 255)
-LandingRing.Transparency = 0.15
+LandingRing.Color3 = Color3.fromRGB(80, 255, 110)
+LandingRing.Transparency = 0.1
 LandingRing.AlwaysOnTop = true
 LandingRing.ZIndex = 10
 LandingRing.Height = 0.15
-LandingRing.InnerRadius = 2.1
-LandingRing.Radius = 2.7
+LandingRing.InnerRadius = 2.4
+LandingRing.Radius = 3.1
 LandingRing.CFrame = CFrame.Angles(math.rad(90), 0, 0)
 LandingRing.Adornee = LandingMarker
 LandingRing.Visible = false
 LandingRing.Parent = LandingMarker
 
-local TimerBillboard = Instance.new("BillboardGui")
-TimerBillboard.Name = "SlimesLandTimerGui"
-TimerBillboard.Size = UDim2.new(0, 110, 0, 32)
-TimerBillboard.StudsOffset = Vector3.new(0, 1.4, 0)
-TimerBillboard.AlwaysOnTop = true
-TimerBillboard.Enabled = false
-TimerBillboard.Adornee = LandingMarker
-TimerBillboard.Parent = LandingMarker
+-- Chữ "IN 0.2s" ngay trên vòng tròn điểm rơi
+local FloorTimerGui = Instance.new("BillboardGui")
+FloorTimerGui.Size = UDim2.new(0, 120, 0, 34)
+FloorTimerGui.StudsOffset = Vector3.new(0, 1.3, 0)
+FloorTimerGui.AlwaysOnTop = true
+FloorTimerGui.Enabled = false
+FloorTimerGui.Adornee = LandingMarker
+FloorTimerGui.Parent = LandingMarker
 
-local TimerText = Instance.new("TextLabel")
-TimerText.Size = UDim2.new(1, 0, 1, 0)
-TimerText.BackgroundColor3 = Color3.fromRGB(20, 18, 30)
-TimerText.BackgroundTransparency = 0.25
-TimerText.Font = Enum.Font.GothamBold
-TimerText.Text = "0.00s"
-TimerText.TextColor3 = Color3.fromRGB(0, 235, 255)
-TimerText.TextSize = 14
-TimerText.Parent = TimerBillboard
-Instance.new("UICorner", TimerText).CornerRadius = UDim.new(0, 8)
+local FloorTimerLabel = Instance.new("TextLabel")
+FloorTimerLabel.Size = UDim2.new(1, 0, 1, 0)
+FloorTimerLabel.BackgroundTransparency = 1
+FloorTimerLabel.Font = Enum.Font.GothamBlack
+FloorTimerLabel.Text = "IN 0.0s"
+FloorTimerLabel.TextColor3 = Color3.fromRGB(110, 255, 120)
+FloorTimerLabel.TextStrokeTransparency = 0.2
+FloorTimerLabel.TextSize = 16
+FloorTimerLabel.Parent = FloorTimerGui
 
-local Dots = {}
-local MaxDots = 30
-for i = 1, MaxDots do
-    local dot = Instance.new("Part")
-    dot.Name = "SlimesDot_" .. i
-    dot.Shape = Enum.PartType.Ball
-    dot.Size = Vector3.new(0.32, 0.32, 0.32)
-    dot.Anchored = true
-    dot.CanCollide = false
-    dot.Material = Enum.Material.Neon
-    dot.Color = Color3.fromRGB(190, 120, 255)
-    dot.Transparency = 1
-    dot.Parent = VisualFolder
-    table.insert(Dots, dot)
-end
+-- Số đếm ngược gắn trên trái banh
+local BallTimerGui = Instance.new("BillboardGui")
+BallTimerGui.Size = UDim2.new(0, 90, 0, 30)
+BallTimerGui.StudsOffset = Vector3.new(0, 2.2, 0)
+BallTimerGui.AlwaysOnTop = true
+BallTimerGui.Enabled = false
+BallTimerGui.Parent = VisualFolder
 
---// UI SLIMESPLAY (2 MỤC ĐẦU)
+local BallTimerLabel = Instance.new("TextLabel")
+BallTimerLabel.Size = UDim2.new(1, 0, 1, 0)
+BallTimerLabel.BackgroundTransparency = 1
+BallTimerLabel.Font = Enum.Font.GothamBlack
+BallTimerLabel.Text = "0.0s"
+BallTimerLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+BallTimerLabel.TextStrokeTransparency = 0.15
+BallTimerLabel.TextSize = 18
+BallTimerLabel.Parent = BallTimerGui
+
+-- Đường thẳng nối từ trái banh xuống tâm điểm rơi (Beam)
+local AttBall = Instance.new("Attachment")
+local AttFloor = Instance.new("Attachment", LandingMarker)
+local DropBeam = Instance.new("Beam")
+DropBeam.Attachment0 = AttBall
+DropBeam.Attachment1 = AttFloor
+DropBeam.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(80, 255, 110))
+DropBeam.Width0 = 0.22
+DropBeam.Width1 = 0.22
+DropBeam.FaceCamera = true
+DropBeam.Enabled = false
+DropBeam.Parent = VisualFolder
+
+--// UI SLIMESPLAY (2 MỤC ĐẦU + NÚT SLIME)
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "SlimesPlayUI"
 ScreenGui.ResetOnSpawn = false
@@ -206,11 +220,11 @@ TitleText.TextXAlignment = Enum.TextXAlignment.Left
 TitleText.Parent = TopBar
 
 local SubText = Instance.new("TextLabel")
-SubText.Size = UDim2.new(0, 160, 1, 0)
+SubText.Size = UDim2.new(0, 175, 1, 0)
 SubText.Position = UDim2.new(0, 122, 0, 0)
 SubText.BackgroundTransparency = 1
 SubText.Font = Enum.Font.Gotham
-SubText.Text = "Mobile Auto-Play"
+SubText.Text = "Auto Bump / Set / Dive"
 SubText.TextColor3 = Color3.fromRGB(140, 140, 155)
 SubText.TextSize = 11
 SubText.TextXAlignment = Enum.TextXAlignment.Left
@@ -409,7 +423,7 @@ local function AddInfoRow(parent, title, subText)
     valLbl.BackgroundTransparency = 1
     valLbl.Font = Enum.Font.GothamBold
     valLbl.Text = subText or ""
-    valLbl.TextColor3 = Color3.fromRGB(0, 235, 255)
+    valLbl.TextColor3 = Color3.fromRGB(110, 255, 120)
     valLbl.TextSize = 11
     valLbl.TextXAlignment = Enum.TextXAlignment.Right
     valLbl.Parent = row
@@ -461,45 +475,51 @@ local function AddModeButton(parent, title, options, currentVal, onChange)
 end
 
 local TabRec = CreateTab("Auto Rec & Predict", 1)
-local TabMove = CreateTab("Movement Ctrl", 2)
+local TabMove = CreateTab("Movement & Box", 2)
 
-AddToggle(TabRec, "Auto Play / Auto Rec", "Tự chạy tới điểm rơi & chạm nút Va chạm", Config.AutoReceive, function(v)
+-- Tab 1: Auto Rec & Predict
+AddToggle(TabRec, "Auto Play (Rec / Set)", "Tự chạy tới điểm rơi & bấm đỡ/chuyền", Config.AutoReceive, function(v)
     Config.AutoReceive = v
 end)
 
-AddToggle(TabRec, "Small Hitbox (Nhỏ)", "Tạo vùng hitbox riêng (không làm banh to)", Config.EnableHitbox, function(v)
-    Config.EnableHitbox = v
+AddModeButton(TabRec, "Kiểu chạm bóng", {"BUMP", "SET", "AUTO"}, Config.RecActionMode, function(v)
+    Config.RecActionMode = v
 end)
 
-AddModeButton(TabRec, "Cỡ Hitbox (Studs)", {4.5, 5.5, 6.5, 7.5}, Config.HitboxRadius, function(v)
-    Config.HitboxRadius = v
-    local d = v * 2
-    PlayerHitbox.Size = Vector3.new(d, d, d)
+AddToggle(TabRec, "Auto Dive (Tự lặn)", "Tự bấm DIVE cứu bóng khi rơi xa", Config.AutoDive, function(v)
+    Config.AutoDive = v
 end)
 
-AddToggle(TabRec, "Show Hitbox Ring", "Hiện viền mỏng vùng Hitbox", Config.ShowHitbox, function(v)
-    Config.ShowHitbox = v
+AddToggle(TabRec, "Pred Marker (Vòng tròn)", "Hiện vòng tròn xanh lá & chữ IN 0.xs", Config.PredMarker, function(v)
+    Config.PredMarker = v
 end)
 
-AddToggle(TabRec, "Landing Circle", "Hiện vòng tròn & thời gian bóng rơi", Config.ShowPrediction, function(v)
-    Config.ShowPrediction = v
-end)
+local StatusLabel = AddInfoRow(TabRec, "Trạng thái:", "Sẵn sàng")
 
-AddToggle(TabRec, "Trajectory Line", "Hiện đường quỹ đạo bóng", Config.ShowTrajectory, function(v)
-    Config.ShowTrajectory = v
-end)
-
-local StatusLabel = AddInfoRow(TabRec, "Trạng thái:", "Chờ vào trận")
-
-AddToggle(TabMove, "Auto Move To Ball", "Chỉ chạy tới banh khi rơi sân nhà", Config.AutoMoveToBall, function(v)
+-- Tab 2: Movement & 3D Dive Box
+AddToggle(TabMove, "Auto Move To Ball", "Tự di chuyển tới điểm bóng rơi", Config.AutoMoveToBall, function(v)
     Config.AutoMoveToBall = v
 end)
 
-AddToggle(TabMove, "Natural Patrol", "Đi qua lại nhẹ trong sân khi chờ bóng", Config.NaturalPatrol, function(v)
+AddToggle(TabMove, "3D Dive Box (Hitbox)", "Bật hộp Hitbox nhỏ (không làm banh to)", Config.BoxEnabled, function(v)
+    Config.BoxEnabled = v
+end)
+
+AddModeButton(TabMove, "Box Radius (Bán kính)", {5.5, 7.0, 8.5, 10.0}, Config.BoxRadius, function(v)
+    Config.BoxRadius = v
+    DiveBoxPart.Size = Vector3.new(v * 2, Config.BoxHeight, v * 2)
+end)
+
+AddModeButton(TabMove, "Box Height (Chiều cao)", {7.0, 9.0, 11.0, 13.0}, Config.BoxHeight, function(v)
+    Config.BoxHeight = v
+    DiveBoxPart.Size = Vector3.new(Config.BoxRadius * 2, v, Config.BoxRadius * 2)
+end)
+
+AddToggle(TabMove, "Natural Patrol", "Đi qua lại nhẹ trên sân khi chờ bóng", Config.NaturalPatrol, function(v)
     Config.NaturalPatrol = v
 end)
 
-AddModeButton(TabMove, "Tốc độ chạy", {20, 24, 28, 32}, Config.MoveSpeed, function(v)
+AddModeButton(TabMove, "Tốc độ chạy", {22, 26, 30, 35}, Config.MoveSpeed, function(v)
     Config.MoveSpeed = v
 end)
 
@@ -507,31 +527,7 @@ TabButtons["Auto Rec & Predict"].BackgroundTransparency = 0
 TabButtons["Auto Rec & Predict"].TextColor3 = Color3.fromRGB(255, 255, 255)
 TabRec.Visible = true
 
---// KIỂM TRA ĐÃ JOIN TEAM & VÀO TRẬN ĐẤU CHƯA
-local function IsPlayerInActiveMatch()
-    if LocalPlayer.Team ~= nil then
-        local tName = LocalPlayer.Team.Name:lower()
-        if not tName:find("lobby") and not tName:find("spectat") and not tName:find("none") and not tName:find("neutral") then
-            return true
-        end
-    end
-
-    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
-    if pGui then
-        for _, guiObj in ipairs(pGui:GetDescendants()) do
-            if guiObj:IsA("TextLabel") and guiObj.Visible then
-                local txt = guiObj.Text
-                if txt == "Va chạm" or txt == "Quay về sảnh chờ" or txt == "Đặt" or txt == "Bump" then
-                    return true
-                end
-            end
-        end
-    end
-
-    return false
-end
-
---// TÌM BÓNG THI ĐẤU (GIỮ NGUYÊN SIZE GỐC CỦA BANH)
+--// TÌM BÓNG ĐANG BAY (HOẠT ĐỘNG CẢ TRONG TRẬN LẪN KHI TẬP VỚI MÁY)
 local IgnoredKeywords = {"machine", "spawn", "lobby", "display", "dummy", "icon", "preview", "stand", "shop", "npc"}
 local lastBallPositions = {}
 local estimatedVelocities = {}
@@ -552,7 +548,7 @@ end
 
 local function UpdateAndGetActiveBall(dt)
     local bestBall = nil
-    local bestSpeed = 0.8
+    local bestSpeed = 1.0
 
     for _, obj in ipairs(Workspace:GetDescendants()) do
         if obj:IsA("BasePart") and obj.Transparency < 0.95 and not obj:IsDescendantOf(VisualFolder) then
@@ -585,7 +581,7 @@ local function UpdateAndGetActiveBall(dt)
     return bestBall, bestBall and estimatedVelocities[bestBall] or Vector3.zero
 end
 
---// TÌM ĐỘ CAO MẶT SÂN
+--// TÌM ĐỘ CAO MẶT SÂN & DỰ ĐOÁN ĐIỂM RƠI
 local floorRayParams = RaycastParams.new()
 floorRayParams.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -599,7 +595,6 @@ local function FindGroundY(x, startY, z, ignoreList)
     return Config.FloorY
 end
 
---// DỰ ĐOÁN ĐIỂM RƠI & THỜI GIAN RƠI
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -616,20 +611,12 @@ local function PredictLanding(ball, realVel)
     local currentPos = pos
     local currentVel = realVel
     local dt = Config.StepTime
-    local dotIndex = 1
     local landingPos = nil
     local timeToLand = nil
 
     for t = dt, Config.MaxSimTime, dt do
         local nextVel = currentVel + g * dt
         local nextPos = currentPos + currentVel * dt + 0.5 * g * (dt * dt)
-
-        if Config.ShowPrediction and Config.ShowTrajectory and dotIndex <= MaxDots then
-            local dot = Dots[dotIndex]
-            dot.Position = nextPos
-            dot.Transparency = 0.2 + (dotIndex / MaxDots) * 0.65
-            dotIndex = dotIndex + 1
-        end
 
         local rayDirection = nextPos - currentPos
         local rayResult = Workspace:Raycast(currentPos, rayDirection, rayParams)
@@ -649,10 +636,6 @@ local function PredictLanding(ball, realVel)
         currentVel = nextVel
     end
 
-    for i = dotIndex, MaxDots do
-        Dots[i].Transparency = 1
-    end
-
     if not landingPos and currentVel.Y <= 0 then
         local gY = FindGroundY(currentPos.X, currentPos.Y + 4, currentPos.Z, filterList)
         landingPos = Vector3.new(currentPos.X, gY + 0.1, currentPos.Z)
@@ -663,65 +646,56 @@ local function PredictLanding(ball, realVel)
     return landingPos, timeToLand
 end
 
-local function SetPredictionVisuals(landPos, timeToLand)
-    local show = Config.ShowPrediction and (landPos ~= nil) and (timeToLand ~= nil)
+--// HIỂN THỊ VÒNG TRÒN XANH LÁ & CHỮ IN 0.xs
+local function UpdateVisualMarkers(ball, landPos, timeToLand)
+    local show = Config.PredMarker and (ball ~= nil) and (landPos ~= nil) and (timeToLand ~= nil)
     if not show then
         LandingMarker.Transparency = 1
         LandingRing.Visible = false
-        TimerBillboard.Enabled = false
-        for _, d in ipairs(Dots) do d.Transparency = 1 end
+        FloorTimerGui.Enabled = false
+        BallTimerGui.Enabled = false
+        DropBeam.Enabled = false
         return
     end
 
-    local radius = math.clamp(timeToLand * 1.4, 1.8, 3.6)
     LandingMarker.Position = landPos
-    LandingMarker.Size = Vector3.new(0.2, radius * 2, radius * 2)
-    LandingMarker.Transparency = 0.45
-
-    LandingRing.InnerRadius = radius * 0.82
-    LandingRing.Radius = radius
+    LandingMarker.Transparency = 0.55
     LandingRing.Visible = true
 
-    TimerText.Text = string.format("%.2fs", timeToLand)
-    TimerBillboard.Enabled = true
+    FloorTimerLabel.Text = string.format("IN %.1fs", math.max(0, timeToLand))
+    FloorTimerGui.Enabled = true
+
+    BallTimerGui.Adornee = ball
+    BallTimerLabel.Text = string.format("%.1fs", math.max(0, timeToLand))
+    BallTimerGui.Enabled = true
+
+    AttBall.Parent = ball
+    DropBeam.Enabled = Config.ShowTrajectory
 end
 
---// CẬP NHẬT HITBOX NHỎ BÁM THEO NHÂN VẬT & KIỂM TRA BÓNG CHẠM HITBOX
-local function UpdateAndCheckHitbox(hrp, ball)
-    if not Config.EnableHitbox or not hrp then
-        PlayerHitbox.Transparency = 1
-        HitboxOutline.Visible = false
+--// CẬP NHẬT 3D DIVE BOX & KIỂM TRA BÓNG LỌT VÀO HỘP
+local function UpdateAndCheckDiveBox(hrp, ball)
+    if not Config.BoxEnabled or not hrp then
+        DiveBoxPart.Transparency = 1
+        DiveBoxOutline.Visible = false
         return false
     end
 
-    local hitboxCenter = hrp.Position + Vector3.new(0, 1.2, 0)
-    PlayerHitbox.Position = hitboxCenter
-
-    if Config.ShowHitbox then
-        PlayerHitbox.Transparency = 0.88
-        HitboxOutline.Visible = true
-    else
-        PlayerHitbox.Transparency = 1
-        HitboxOutline.Visible = false
-    end
+    local boxCenter = hrp.Position + Vector3.new(0, (Config.BoxHeight * 0.5) - 2.5, 0)
+    DiveBoxPart.Position = boxCenter
+    DiveBoxPart.Transparency = Config.ShowBox and 0.9 or 1
+    DiveBoxOutline.Visible = Config.ShowBox
 
     if not ball then return false end
-    local distToHitbox = (ball.Position - hitboxCenter).Magnitude
-    local ballHalfSize = ball.Size.Magnitude * 0.28
-    return distToHitbox <= (Config.HitboxRadius + ballHalfSize)
+    local offset = ball.Position - boxCenter
+    local inX = math.abs(offset.X) <= Config.BoxRadius
+    local inZ = math.abs(offset.Z) <= Config.BoxRadius
+    local inY = math.abs(offset.Y) <= (Config.BoxHeight * 0.5)
+    return inX and inY and inZ
 end
 
---// KIỂM TRA SÂN NHÀ
+--// DI CHUYỂN TỰ NHIÊN
 local ownCourtAnchor = nil
-local function IsLandingOnOwnSide(landPos, hrpPos)
-    if not landPos then return false end
-    local anchor = ownCourtAnchor or hrpPos
-    if not anchor then return true end
-    local d = (Vector3.new(landPos.X, 0, landPos.Z) - Vector3.new(anchor.X, 0, anchor.Z)).Magnitude
-    return d <= Config.OwnSideRadius
-end
-
---// DI CHUYỂN TỰ NHIÊN BẰNG HUMANOID:MOVETO
 local patrolWaypoint = nil
 local nextPatrolTick = 0
 
@@ -729,17 +703,19 @@ local function MoveNaturallyTo(targetPos, speed)
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not hrp or not hum or hum.Health <= 0 then return false end
+    if not hrp or not hum or hum.Health <= 0 then return false, 999 end
 
     hum.WalkSpeed = speed
     local flatDelta = Vector3.new(targetPos.X - hrp.Position.X, 0, targetPos.Z - hrp.Position.Z)
-    if flatDelta.Magnitude <= Config.StopDistance then
+    local dist = flatDelta.Magnitude
+
+    if dist <= Config.StopDistance then
         hum:MoveTo(hrp.Position)
-        return true
+        return true, dist
     end
 
     hum:MoveTo(Vector3.new(targetPos.X, hrp.Position.Y, targetPos.Z))
-    return false
+    return false, dist
 end
 
 local function StepNaturalCourtPatrol()
@@ -756,139 +732,129 @@ local function StepNaturalCourtPatrol()
     local now = tick()
     if not patrolWaypoint or now >= nextPatrolTick or (Vector3.new(patrolWaypoint.X, hrp.Position.Y, patrolWaypoint.Z) - hrp.Position).Magnitude <= 1.8 then
         local angle = math.random() * math.pi * 2
-        local dist = math.random(20, math.floor(Config.PatrolRadius * 10)) / 10
         patrolWaypoint = Vector3.new(
-            ownCourtAnchor.X + math.cos(angle) * dist,
+            ownCourtAnchor.X + math.cos(angle) * 5.5,
             hrp.Position.Y,
-            ownCourtAnchor.Z + math.sin(angle) * dist
+            ownCourtAnchor.Z + math.sin(angle) * 5.5
         )
-        nextPatrolTick = now + (math.random(14, 26) / 10)
+        nextPatrolTick = now + 1.8
     end
 
     hum.WalkSpeed = math.max(16, Config.MoveSpeed * 0.72)
     hum:MoveTo(patrolWaypoint)
 end
 
---// CHẠM CẢM ỨNG MOBILE VÀO NÚT "VA CHẠM"
+--// CHẠM NÚT MOBILE TRÊN MÀN HÌNH (BUMP / SET / DIVE)
 local lastTouchTick = 0
-local function TapMobileGuiButton(btn)
-    if not btn or not btn.Visible then return end
-    local inset = GuiService:GetGuiInset()
-    local centerX = btn.AbsolutePosition.X + (btn.AbsoluteSize.X * 0.5) + inset.X
-    local centerY = btn.AbsolutePosition.Y + (btn.AbsoluteSize.Y * 0.5) + inset.Y
+local ButtonKeywords = {
+    BUMP = {"bump", "va chạm", "receive", "rec"},
+    SET  = {"set", "đặt", "toss"},
+    DIVE = {"dive", "lặn"}
+}
 
-    pcall(function()
-        VirtualInputManager:SendTouchEvent(9, 0, centerX, centerY)
-        task.wait(0.03)
-        VirtualInputManager:SendTouchEvent(9, 2, centerX, centerY)
-    end)
-
-    pcall(function()
-        if firesignal then
-            firesignal(btn.TouchTap)
-            firesignal(btn.MouseButton1Down)
-            firesignal(btn.MouseButton1Click)
-            firesignal(btn.Activated)
-        end
-    end)
-end
-
-local function TriggerMobileReceive()
-    if tick() - lastTouchTick < 0.28 then return end
-    lastTouchTick = tick()
+local function TapMobileButtonByAction(actionKey)
+    if tick() - lastTouchTick < 0.26 then return end
+    local keywords = ButtonKeywords[actionKey]
+    if not keywords then return end
 
     local pGui = LocalPlayer:FindFirstChild("PlayerGui")
     if not pGui then return end
 
-    local receiveBtn = nil
+    local targetBtn = nil
     for _, guiObj in ipairs(pGui:GetDescendants()) do
         if guiObj:IsA("GuiButton") and guiObj.Visible and not guiObj:IsDescendantOf(ScreenGui) then
             local gName = guiObj.Name:lower()
-            if gName:find("bump") or gName:find("rec") or gName:find("receive") or gName:find("collision") then
-                receiveBtn = guiObj
-                break
-            end
-            for _, child in ipairs(guiObj:GetDescendants()) do
-                if child:IsA("TextLabel") and child.Visible then
-                    local t = child.Text:lower()
-                    if t == "va chạm" or t:find("va chạm") or t == "bump" or t == "receive" then
-                        receiveBtn = guiObj
-                        break
-                    end
+            for _, kw in ipairs(keywords) do
+                if gName:find(kw) then
+                    targetBtn = guiObj
+                    break
                 end
             end
-            if receiveBtn then break end
+            if not targetBtn then
+                for _, child in ipairs(guiObj:GetDescendants()) do
+                    if child:IsA("TextLabel") and child.Visible then
+                        local t = child.Text:lower()
+                        for _, kw in ipairs(keywords) do
+                            if t == kw or t:find(kw) then
+                                targetBtn = guiObj
+                                break
+                            end
+                        end
+                    end
+                    if targetBtn then break end
+                end
+            end
+            if targetBtn then break end
         end
     end
 
-    if receiveBtn then
-        TapMobileGuiButton(receiveBtn)
+    if targetBtn then
+        lastTouchTick = tick()
+        local inset = GuiService:GetGuiInset()
+        local cx = targetBtn.AbsolutePosition.X + (targetBtn.AbsoluteSize.X * 0.5) + inset.X
+        local cy = targetBtn.AbsolutePosition.Y + (targetBtn.AbsoluteSize.Y * 0.5) + inset.Y
+
+        pcall(function()
+            VirtualInputManager:SendTouchEvent(9, 0, cx, cy)
+            task.wait(0.03)
+            VirtualInputManager:SendTouchEvent(9, 2, cx, cy)
+        end)
+
+        pcall(function()
+            if firesignal then
+                firesignal(targetBtn.TouchTap)
+                firesignal(targetBtn.MouseButton1Down)
+                firesignal(targetBtn.MouseButton1Click)
+                firesignal(targetBtn.Activated)
+            end
+        end)
     end
 end
 
 --// VÒNG LẶP CHÍNH
-local wasInMatch = false
 RunService.Heartbeat:Connect(function(dt)
-    local inMatch = IsPlayerInActiveMatch()
-
-    if inMatch and not wasInMatch then
-        local char = LocalPlayer.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            ownCourtAnchor = hrp.Position
-            patrolWaypoint = nil
-        end
-    elseif not inMatch then
-        ownCourtAnchor = nil
-        patrolWaypoint = nil
-    end
-    wasInMatch = inMatch
-
     local activeBall, ballVel = UpdateAndGetActiveBall(dt)
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-
-    if not inMatch then
-        SetPredictionVisuals(nil, nil)
-        UpdateAndCheckHitbox(nil, nil)
-        StatusLabel.Text = "Chờ vào trận"
-        return
-    end
 
     if hrp and not ownCourtAnchor then
         ownCourtAnchor = hrp.Position
     end
 
-    local inHitbox = UpdateAndCheckHitbox(hrp, activeBall)
+    local ballInDiveBox = UpdateAndCheckDiveBox(hrp, activeBall)
 
-    if activeBall and ballVel.Magnitude >= 0.8 then
+    if activeBall and ballVel.Magnitude >= 1.0 then
         local landPos, timeToLand = PredictLanding(activeBall, ballVel)
-        SetPredictionVisuals(landPos, timeToLand)
+        UpdateVisualMarkers(activeBall, landPos, timeToLand)
 
         if landPos and timeToLand then
-            local onOwnSide = IsLandingOnOwnSide(landPos, hrp and hrp.Position)
-            StatusLabel.Text = onOwnSide and string.format("Sân mình: %.2fs", timeToLand) or "Sân đối thủ"
+            StatusLabel.Text = string.format("IN %.1fs", timeToLand)
 
             if hrp and (Config.AutoReceive or Config.AutoMoveToBall) then
-                if onOwnSide then
-                    local arrived = MoveNaturallyTo(landPos, Config.MoveSpeed)
-                    -- Kích hoạt chạm nút Va chạm ngay khi bóng chạm vào vùng Hitbox nhỏ hoặc tới điểm rơi
-                    if Config.AutoReceive and Config.AutoTriggerRec and (inHitbox or (arrived and timeToLand <= Config.RecTriggerTime)) then
-                        TriggerMobileReceive()
+                local arrived, distToLand = MoveNaturallyTo(landPos, Config.MoveSpeed)
+
+                if Config.AutoReceive then
+                    -- 1. Nếu bóng rơi xa tầm chạy và sắp chạm sàn -> tự bấm DIVE lặn cứu bóng
+                    if Config.AutoDive and not arrived and distToLand > 4.5 and distToLand <= 16.0 and timeToLand <= Config.DiveTriggerTime then
+                        TapMobileButtonByAction("DIVE")
+                        StatusLabel.Text = "Auto DIVE!"
+                    -- 2. Nếu bóng lọt vào 3D Dive Box hoặc nhân vật đã tới vòng tròn -> bấm BUMP / SET
+                    elseif (ballInDiveBox or arrived) and timeToLand <= 0.85 then
+                        local chosenAction = Config.RecActionMode
+                        if chosenAction == "AUTO" then
+                            chosenAction = (activeBall.Position.Y > hrp.Position.Y + 4.5 and ballVel.Magnitude < 28) and "SET" or "BUMP"
+                        end
+                        TapMobileButtonByAction(chosenAction)
+                        StatusLabel.Text = "Auto " .. chosenAction
                     end
-                else
-                    StepNaturalCourtPatrol()
                 end
             end
         else
-            StatusLabel.Text = "Bóng đang bay"
-            if hrp and (Config.AutoReceive or Config.AutoMoveToBall) then
-                StepNaturalCourtPatrol()
-            end
+            StatusLabel.Text = "Đang theo bóng"
         end
     else
-        SetPredictionVisuals(nil, nil)
-        StatusLabel.Text = "Đang trong trận"
+        UpdateVisualMarkers(nil, nil, nil)
+        StatusLabel.Text = "Chờ bóng..."
         if hrp and (Config.AutoReceive or Config.AutoMoveToBall) then
             StepNaturalCourtPatrol()
         end
