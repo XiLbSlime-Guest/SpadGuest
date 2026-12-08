@@ -1,9 +1,9 @@
---// SlimesPlay | Volleyball Legends (Side-to-Side Court Patrol + Ball Prediction + Auto Receive)
+--// SlimesPlay | Volleyball Legends (Natural Court Movement + Real Ball Filter + Auto Receive)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
@@ -17,13 +17,10 @@ local Config = {
     RecTriggerTime = 0.55,
 
     AutoMoveToBall = true,
-    SidePatrol = true,          -- Đi qua đi lại trên sân khi không lao bóng
-    PatrolRange = 7.5,          -- Biên độ qua lại (studs)
-    PatrolSpeed = 24,           -- Tốc độ đi qua lại nhẹ nhàng cho tự nhiên
-    MoveMode = "SmartPull",     -- "SmartPull" | "InstantTP"
-    MoveSpeed = 85,
-    StopDistance = 2.4,
-    ForceDampening = 0.35,
+    NaturalPatrol = true,       -- Di chuyển qua lại tự nhiên trong khu vực sân
+    PatrolRadius = 9.0,         -- Bán kính di chuyển qua lại quanh tâm sân
+    MoveSpeed = 32,             -- Tốc độ chạy tự nhiên (WalkSpeed)
+    StopDistance = 2.5,
 
     Gravity = Workspace.Gravity,
     FloorY = 2.5,
@@ -59,12 +56,12 @@ SelectionRing.Adornee = LandingMarker
 SelectionRing.Parent = LandingMarker
 
 local Dots = {}
-local MaxDots = 32
+local MaxDots = 30
 for i = 1, MaxDots do
     local dot = Instance.new("Part")
     dot.Name = "SlimesDot_" .. i
     dot.Shape = Enum.PartType.Ball
-    dot.Size = Vector3.new(0.32, 0.32, 0.32)
+    dot.Size = Vector3.new(0.3, 0.3, 0.3)
     dot.Anchored = true
     dot.CanCollide = false
     dot.Material = Enum.Material.Neon
@@ -83,9 +80,9 @@ ScreenGui.Parent = ParentGui
 
 local ToggleBtn = Instance.new("ImageButton")
 ToggleBtn.Name = "SlimesToggleBtn"
-ToggleBtn.Size = UDim2.new(0, 54, 0, 54)
-ToggleBtn.Position = UDim2.new(0, 18, 0, 75)
-ToggleBtn.BackgroundColor3 = Color3.fromRGB(22, 18, 32)
+ToggleBtn.Size = UDim2.new(0, 52, 0, 52)
+ToggleBtn.Position = UDim2.new(0, 18, 0, 72)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(28, 22, 42)
 ToggleBtn.Image = Config.SlimeToggleIcon
 ToggleBtn.ScaleType = Enum.ScaleType.Fit
 ToggleBtn.Parent = ScreenGui
@@ -95,10 +92,20 @@ local ToggleStroke = Instance.new("UIStroke", ToggleBtn)
 ToggleStroke.Color = Color3.fromRGB(155, 85, 255)
 ToggleStroke.Thickness = 2
 
+local FallbackBadge = Instance.new("TextLabel")
+FallbackBadge.Size = UDim2.new(1, 0, 0, 14)
+FallbackBadge.Position = UDim2.new(0, 0, 1, -14)
+FallbackBadge.BackgroundTransparency = 1
+FallbackBadge.Font = Enum.Font.GothamBold
+FallbackBadge.Text = "SLIME"
+FallbackBadge.TextColor3 = Color3.fromRGB(200, 150, 255)
+FallbackBadge.TextSize = 9
+FallbackBadge.Parent = ToggleBtn
+
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.new(0, 440, 0, 260)
-MainFrame.Position = UDim2.new(0.5, -220, 0.5, -130)
+MainFrame.Size = UDim2.new(0, 440, 0, 255)
+MainFrame.Position = UDim2.new(0.5, -220, 0.5, -127)
 MainFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
@@ -392,8 +399,18 @@ end
 local TabRec = CreateTab("Auto Rec & Predict", 1)
 local TabMove = CreateTab("Movement Ctrl", 2)
 
-AddToggle(TabRec, "Auto Receive", "Tự chạy tới điểm rơi & đỡ bóng", Config.AutoReceive, function(v)
+local courtCenter = nil
+local function CaptureCourtCenter()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        courtCenter = hrp.Position
+    end
+end
+
+AddToggle(TabRec, "Auto Receive", "Tự chạy tới điểm rơi & bấm đỡ bóng", Config.AutoReceive, function(v)
     Config.AutoReceive = v
+    if v then CaptureCourtCenter() end
 end)
 
 AddToggle(TabRec, "Landing Circle", "Hiện vòng tròn điểm bóng rơi", Config.ShowPrediction, function(v)
@@ -404,25 +421,23 @@ AddToggle(TabRec, "Trajectory Line", "Hiện đường quỹ đạo bóng", Conf
     Config.ShowTrajectory = v
 end)
 
-AddToggle(TabRec, "Auto Action Rec", "Tự bấm đỡ / gọi remote khi bóng tới gần", Config.AutoTriggerRec, function(v)
+AddToggle(TabRec, "Auto Action Rec", "Tự bấm nút Va chạm khi bóng vào tầm", Config.AutoTriggerRec, function(v)
     Config.AutoTriggerRec = v
 end)
 
 local StatusLabel = AddInfoRow(TabRec, "Trạng thái:", "Sẵn sàng")
 
-AddToggle(TabMove, "Auto Move To Ball", "Có bóng / điểm rơi là tự chạy tới ngay", Config.AutoMoveToBall, function(v)
+AddToggle(TabMove, "Auto Move To Ball", "Chạy tự nhiên tới điểm rơi của bóng", Config.AutoMoveToBall, function(v)
     Config.AutoMoveToBall = v
+    if v then CaptureCourtCenter() end
 end)
 
-AddToggle(TabMove, "Side Patrol (Qua lại)", "Đi qua lại tự nhiên trên sân khi chờ bóng", Config.SidePatrol, function(v)
-    Config.SidePatrol = v
+AddToggle(TabMove, "Natural Patrol", "Di chuyển qua lại tự nhiên trên sân", Config.NaturalPatrol, function(v)
+    Config.NaturalPatrol = v
+    if v then CaptureCourtCenter() end
 end)
 
-AddModeButton(TabMove, "Kiểu di chuyển", {"SmartPull", "InstantTP"}, Config.MoveMode, function(v)
-    Config.MoveMode = v
-end)
-
-AddModeButton(TabMove, "Tốc độ chạy", {70, 85, 105, 125}, Config.MoveSpeed, function(v)
+AddModeButton(TabMove, "Tốc độ chạy sân", {26, 32, 38, 45}, Config.MoveSpeed, function(v)
     Config.MoveSpeed = v
 end)
 
@@ -430,58 +445,36 @@ TabButtons["Auto Rec & Predict"].BackgroundTransparency = 0
 TabButtons["Auto Rec & Predict"].TextColor3 = Color3.fromRGB(255, 255, 255)
 TabRec.Visible = true
 
---// QUÉT REMOTE SẴN CÓ CỦA GAME
-local GameRemotes = {}
-local function ScanGameRemotes()
-    table.clear(GameRemotes)
-    for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
-        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
-            local n = obj.Name:lower()
-            if n:find("ball") or n:find("hit") or n:find("bump") or n:find("rec") or n:find("dive") or n:find("block") then
-                table.insert(GameRemotes, obj)
+--// LỌC ĐÚNG BÓNG ĐANG THI ĐẤU (LOẠI BỎ MÁY BẮN BÓNG / BÓNG TRANG TRÍ NGOÀI SÂN)
+local IgnoredKeywords = {"machine", "spawn", "lobby", "display", "dummy", "icon", "preview", "stand", "shop", "npc"}
+
+local function IsIgnoredAncestor(obj)
+    local parent = obj.Parent
+    while parent and parent ~= Workspace do
+        local pname = parent.Name:lower()
+        for _, kw in ipairs(IgnoredKeywords) do
+            if pname:find(kw) then
+                return true
             end
         end
-    end
-end
-ScanGameRemotes()
-
-local function FireGameRemotes(ball)
-    for _, remote in ipairs(GameRemotes) do
-        pcall(function()
-            if remote:IsA("RemoteEvent") then
-                remote:FireServer(ball and ball.Position or Vector3.zero, ball)
-            elseif remote:IsA("RemoteFunction") then
-                remote:InvokeServer(ball and ball.Position or Vector3.zero, ball)
-            end
-        end)
-    end
-end
-
---// TÌM BÓNG TRONG WORKSPACE
-local function IsValidBallPart(part)
-    if not part or not part:IsA("BasePart") or not part:IsDescendantOf(Workspace) then
-        return false
-    end
-    local n = part.Name:lower()
-    if n == "ball" or n == "volleyball" or n:find("volleyball") or n:find("ball") then
-        if part.Size.Magnitude >= 1.2 then
-            return true
-        end
+        parent = parent.Parent
     end
     return false
 end
 
-local function GetBall()
+local function GetActiveBall()
     local bestBall = nil
-    local bestScore = -1
+    local bestSpeed = 1.5
 
     for _, obj in ipairs(Workspace:GetDescendants()) do
-        if IsValidBallPart(obj) then
-            local speed = obj.AssemblyLinearVelocity.Magnitude
-            local score = speed + (not obj.Anchored and 5 or 0)
-            if score > bestScore then
-                bestScore = score
-                bestBall = obj
+        if obj:IsA("BasePart") and not obj.Anchored and obj.Transparency < 0.9 then
+            local n = obj.Name:lower()
+            if (n == "ball" or n == "volleyball" or n:find("volleyball") or n:find("ball")) and not IsIgnoredAncestor(obj) then
+                local speed = obj.AssemblyLinearVelocity.Magnitude
+                if speed > bestSpeed then
+                    bestSpeed = speed
+                    bestBall = obj
+                end
             end
         end
     end
@@ -496,12 +489,6 @@ local function PredictLanding(ball)
     local pos = ball.Position
     local vel = ball.AssemblyLinearVelocity
     local g = Vector3.new(0, -Config.Gravity, 0)
-
-    if vel.Magnitude < 1.2 then
-        local fallbackPos = Vector3.new(pos.X, Config.FloorY, pos.Z)
-        for _, d in ipairs(Dots) do d.Transparency = 1 end
-        return fallbackPos, 0.25, true
-    end
 
     local filterList = {ball, LandingMarker, unpack(Dots)}
     if LocalPlayer.Character then
@@ -548,97 +535,80 @@ local function PredictLanding(ball)
         Dots[i].Transparency = 1
     end
 
-    if not landingPos then
-        landingPos = Vector3.new(currentPos.X, Config.FloorY, currentPos.Z)
-        timeToLand = Config.MaxSimTime
-    end
-
-    return landingPos, timeToLand, false
+    return landingPos, timeToLand
 end
 
---// DI CHUYỂN TỚI ĐIỂM RƠI
-local function AutoMoveToLanding(targetPos, customSpeed)
+--// DI CHUYỂN TỰ NHIÊN BẰNG HUMANOID:MOVETO
+local patrolWaypoint = nil
+local nextPatrolTick = 0
+
+local function MoveNaturallyTo(targetPos, speedOverride)
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hrp or not hum or hum.Health <= 0 then return false end
 
-    local lv = hrp.AssemblyLinearVelocity
-    hrp.AssemblyLinearVelocity = Vector3.new(
-        lv.X * (1 - Config.ForceDampening * 0.5),
-        math.clamp(lv.Y, -60, 60),
-        lv.Z * (1 - Config.ForceDampening * 0.5)
-    )
+    hum.WalkSpeed = speedOverride or Config.MoveSpeed
 
     local flatDelta = Vector3.new(targetPos.X - hrp.Position.X, 0, targetPos.Z - hrp.Position.Z)
-    local dist = flatDelta.Magnitude
-
-    if dist <= Config.StopDistance then
-        hrp.AssemblyLinearVelocity = Vector3.new(0, hrp.AssemblyLinearVelocity.Y, 0)
+    if flatDelta.Magnitude <= Config.StopDistance then
+        hum:MoveTo(hrp.Position)
         return true
     end
 
-    if Config.MoveMode == "InstantTP" and not customSpeed then
-        hrp.AssemblyLinearVelocity = Vector3.zero
-        hrp.CFrame = CFrame.new(Vector3.new(targetPos.X, hrp.Position.Y + 0.15, targetPos.Z))
-        return true
-    else
-        local dir = flatDelta.Unit
-        local spd = customSpeed or math.min(Config.MoveSpeed, math.max(32, dist * 7.5))
-        hrp.AssemblyLinearVelocity = Vector3.new(dir.X * spd, hrp.AssemblyLinearVelocity.Y, dir.Z * spd)
-        hum:Move(dir, false)
-
-        if hrp.AssemblyLinearVelocity.Magnitude < 4 then
-            hrp.CFrame = hrp.CFrame + (dir * math.min(dist, spd * 0.02))
-        end
-        return false
-    end
+    hum:MoveTo(Vector3.new(targetPos.X, hrp.Position.Y, targetPos.Z))
+    return false
 end
 
---// DI CHUYỂN QUA LẠI TỰ NHIÊN TRÊN SÂN KHI CHỜ BÓNG
-local patrolAnchor = nil
-local patrolPhase = 0
-local function StepSidePatrol(dt)
-    if not Config.SidePatrol then return end
+local function StepNaturalCourtPatrol()
+    if not Config.NaturalPatrol then return end
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hrp or not hum or hum.Health <= 0 then return end
 
-    if not patrolAnchor then
-        patrolAnchor = hrp.Position
+    if not courtCenter then
+        courtCenter = hrp.Position
     end
 
-    if (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(patrolAnchor.X, 0, patrolAnchor.Z)).Magnitude > Config.PatrolRange * 2.5 then
-        patrolAnchor = hrp.Position
+    local now = tick()
+    if not patrolWaypoint or now >= nextPatrolTick or (Vector3.new(patrolWaypoint.X, hrp.Position.Y, patrolWaypoint.Z) - hrp.Position).Magnitude <= 2.0 then
+        local angle = math.random() * math.pi * 2
+        local dist = math.random(30, math.floor(Config.PatrolRadius * 10)) / 10
+        patrolWaypoint = Vector3.new(
+            courtCenter.X + math.cos(angle) * dist,
+            hrp.Position.Y,
+            courtCenter.Z + math.sin(angle) * dist
+        )
+        nextPatrolTick = now + (math.random(12, 24) / 10)
     end
 
-    patrolPhase = patrolPhase + dt * (Config.PatrolSpeed / math.max(Config.PatrolRange, 1))
-    local offsetX = math.sin(patrolPhase) * Config.PatrolRange
-    local patrolTarget = Vector3.new(patrolAnchor.X + offsetX, hrp.Position.Y, patrolAnchor.Z)
-
-    local delta = Vector3.new(patrolTarget.X - hrp.Position.X, 0, patrolTarget.Z - hrp.Position.Z)
-    if delta.Magnitude > 0.4 then
-        local dir = delta.Unit
-        hrp.AssemblyLinearVelocity = Vector3.new(dir.X * Config.PatrolSpeed, hrp.AssemblyLinearVelocity.Y, dir.Z * Config.PatrolSpeed)
-        hum:Move(dir, false)
-    end
+    hum.WalkSpeed = math.max(18, Config.MoveSpeed * 0.72)
+    hum:MoveTo(patrolWaypoint)
 end
 
+--// KÍCH HOẠT ĐỠ BÓNG
 local lastRecTick = 0
-local function TriggerReceiveAction(ball)
-    if tick() - lastRecTick < 0.3 then return end
+local function TriggerReceiveAction()
+    if tick() - lastRecTick < 0.35 then return end
     lastRecTick = tick()
 
-    local char = LocalPlayer.Character
-    if char then
-        local tool = char:FindFirstChildOfClass("Tool")
-        if tool then
-            pcall(function() tool:Activate() end)
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if pGui then
+        for _, guiObj in ipairs(pGui:GetDescendants()) do
+            if guiObj:IsA("TextLabel") and (guiObj.Text == "Va chạm" or guiObj.Text == "Bump" or guiObj.Text == "Receive") then
+                local btn = guiObj:FindFirstAncestorWhichIsA("GuiButton")
+                if btn and btn.Visible then
+                    pcall(function()
+                        if firesignal then
+                            firesignal(btn.MouseButton1Click)
+                            firesignal(btn.Activated)
+                        end
+                    end)
+                end
+            end
         end
     end
-
-    FireGameRemotes(ball)
 
     pcall(function()
         local vim = game:GetService("VirtualInputManager")
@@ -650,53 +620,56 @@ end
 
 --// VÒNG LẶP CHÍNH
 local cachedBall = nil
-RunService.Heartbeat:Connect(function(dt)
-    if not cachedBall or not cachedBall.Parent then
-        cachedBall = GetBall()
-    else
-        local candidate = GetBall()
-        if candidate and candidate ~= cachedBall and candidate.AssemblyLinearVelocity.Magnitude > cachedBall.AssemblyLinearVelocity.Magnitude + 2 then
-            cachedBall = candidate
-        end
+RunService.Heartbeat:Connect(function()
+    if not cachedBall or not cachedBall.Parent or cachedBall.AssemblyLinearVelocity.Magnitude < 1.5 then
+        cachedBall = GetActiveBall()
     end
 
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
-    if cachedBall and cachedBall.Parent then
-        local landPos, timeToLand, isSlow = PredictLanding(cachedBall)
+    if cachedBall and cachedBall.AssemblyLinearVelocity.Magnitude >= 1.5 then
+        local landPos, timeToLand = PredictLanding(cachedBall)
 
-        if Config.ShowPrediction and landPos then
-            LandingMarker.Position = landPos
-            LandingMarker.Transparency = 0.3
-            local scale = math.clamp(timeToLand * 3.5, 2.4, 6.2)
-            LandingMarker.Size = Vector3.new(0.15, scale, scale)
+        if landPos then
+            if Config.ShowPrediction then
+                LandingMarker.Position = landPos
+                LandingMarker.Transparency = 0.3
+                local scale = math.clamp(timeToLand * 3.5, 2.4, 6.2)
+                LandingMarker.Size = Vector3.new(0.15, scale, scale)
+            else
+                LandingMarker.Transparency = 1
+            end
+
+            StatusLabel.Text = string.format("Rơi sau %.2fs", timeToLand)
+
+            if (Config.AutoReceive or Config.AutoMoveToBall) and hrp then
+                local distFromCourt = courtCenter and (Vector3.new(landPos.X, 0, landPos.Z) - Vector3.new(courtCenter.X, 0, courtCenter.Z)).Magnitude or 0
+                if not courtCenter or distFromCourt <= 34 then
+                    local arrived = MoveNaturallyTo(landPos, Config.MoveSpeed)
+                    local ballDist = (cachedBall.Position - hrp.Position).Magnitude
+
+                    if Config.AutoReceive and Config.AutoTriggerRec and (arrived or ballDist <= Config.RecTriggerDist) and timeToLand <= Config.RecTriggerTime then
+                        TriggerReceiveAction()
+                    end
+                else
+                    StepNaturalCourtPatrol()
+                end
+            end
         else
             LandingMarker.Transparency = 1
-        end
-
-        StatusLabel.Text = isSlow
-            and string.format("Bóng gần (%s)", cachedBall.Name)
-            or string.format("Rơi sau %.2fs", timeToLand)
-
-        if (Config.AutoReceive or Config.AutoMoveToBall) and hrp and landPos then
-            patrolAnchor = landPos
-            local arrived = AutoMoveToLanding(landPos)
-            local ballDist = (cachedBall.Position - hrp.Position).Magnitude
-
-            if Config.AutoReceive and Config.AutoTriggerRec and (arrived or ballDist <= Config.RecTriggerDist) and (timeToLand <= Config.RecTriggerTime or isSlow) then
-                TriggerReceiveAction(cachedBall)
+            StatusLabel.Text = "Bóng đang bay"
+            if Config.AutoReceive or Config.AutoMoveToBall then
+                StepNaturalCourtPatrol()
             end
-        elseif Config.AutoReceive or Config.AutoMoveToBall then
-            StepSidePatrol(dt)
         end
     else
         LandingMarker.Transparency = 1
         for _, d in ipairs(Dots) do d.Transparency = 1 end
-        StatusLabel.Text = "Chờ bóng"
+        StatusLabel.Text = "Đang canh sân"
 
         if Config.AutoReceive or Config.AutoMoveToBall then
-            StepSidePatrol(dt)
+            StepNaturalCourtPatrol()
         end
     end
 end)
