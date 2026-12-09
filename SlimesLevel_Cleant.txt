@@ -443,9 +443,11 @@ end
 
 local savedFloorCanCollide = {}
 local savedLightingProps = nil
+local savedTerrainProps = nil
+local savedQualityLevel = nil
 local savedEffectEnabled = setmetatable({}, { __mode = "k" })
 local savedPartProps = setmetatable({}, { __mode = "k" })
-local savedDecalTransparency = setmetatable({}, { __mode = "k" })
+local savedSoundVol = setmetatable({}, { __mode = "k" })
 local cleanedInstances = setmetatable({}, { __mode = "k" })
 
 local function snapshotLightingOnce()
@@ -453,8 +455,24 @@ local function snapshotLightingOnce()
 	savedLightingProps = {
 		GlobalShadows = Lighting.GlobalShadows,
 		FogEnd = Lighting.FogEnd,
-		Brightness = Lighting.Brightness
+		Brightness = Lighting.Brightness,
+		EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
+		EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale
 	}
+	pcall(function()
+		local t = workspace.Terrain
+		if t then
+			savedTerrainProps = {
+				Decoration = t.Decoration,
+				WaterWaveSize = t.WaterWaveSize,
+				WaterWaveSpeed = t.WaterWaveSpeed,
+				WaterReflectance = t.WaterReflectance
+			}
+		end
+	end)
+	pcall(function()
+		savedQualityLevel = settings().Rendering.QualityLevel
+	end)
 end
 
 local function isImportantPlayableInstance(obj)
@@ -464,6 +482,17 @@ local function isImportantPlayableInstance(obj)
 		if n:sub(1, 12) == "CLIENT_BALL_" then
 			return true
 		end
+		if p == player.Character then
+			return true
+		end
+		p = p.Parent
+	end
+	return false
+end
+
+local function isAnyCharacterInstance(obj)
+	local p = obj
+	while p and p ~= workspace do
 		if p:IsA("Model") and p:FindFirstChildOfClass("Humanoid") then
 			return true
 		end
@@ -476,34 +505,32 @@ local function recordAndApplyFixLagToInstance(obj)
 	if not obj or not obj.Parent or cleanedInstances[obj] then return end
 	cleanedInstances[obj] = true
 
-	if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+	if isImportantPlayableInstance(obj) then
+		return
+	end
+
+	if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("Explosion") or obj:IsA("Highlight") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
 		if savedEffectEnabled[obj] == nil then
 			savedEffectEnabled[obj] = obj.Enabled
 		end
 		obj.Enabled = false
-	elseif obj:IsA("Decal") or obj:IsA("Texture") then
-		if not isImportantPlayableInstance(obj) then
-			if savedDecalTransparency[obj] == nil then
-				savedDecalTransparency[obj] = obj.Transparency
-			end
-			obj.Transparency = 1
+	elseif obj:IsA("Sound") then
+		if savedSoundVol[obj] == nil then
+			savedSoundVol[obj] = obj.Volume
 		end
+		obj.Volume = 0
 	elseif obj:IsA("BasePart") then
 		if savedPartProps[obj] == nil then
 			savedPartProps[obj] = {
-				Material = obj.Material,
 				CastShadow = obj.CastShadow,
-				TextureID = obj:IsA("MeshPart") and obj.TextureID or nil,
+				Reflectance = obj.Reflectance,
 				CanTouch = obj.CanTouch,
 				CanQuery = obj.CanQuery
 			}
 		end
-		obj.Material = Enum.Material.SmoothPlastic
 		obj.CastShadow = false
-		if obj:IsA("MeshPart") and not isImportantPlayableInstance(obj) then
-			obj.TextureID = ""
-		end
-		if not isImportantPlayableInstance(obj) and not obj.CanCollide then
+		obj.Reflectance = 0
+		if not isAnyCharacterInstance(obj) and not obj.CanCollide then
 			obj.CanTouch = false
 			obj.CanQuery = false
 		end
@@ -516,11 +543,16 @@ local function applyStrongFixLagNow()
 	fixLagAppliedOnce = true
 	snapshotLightingOnce()
 	pcall(function()
+		settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+	end)
+	pcall(function()
 		Lighting.GlobalShadows = false
 		Lighting.FogEnd = 100000
 		Lighting.Brightness = 1
+		Lighting.EnvironmentDiffuseScale = 0
+		Lighting.EnvironmentSpecularScale = 0
 		for _, eff in ipairs(Lighting:GetChildren()) do
-			if eff:IsA("PostEffect") or eff:IsA("Atmosphere") then
+			if eff:IsA("PostEffect") or eff:IsA("Atmosphere") or eff:IsA("Clouds") then
 				if savedEffectEnabled[eff] == nil then
 					savedEffectEnabled[eff] = eff.Enabled
 				end
@@ -529,11 +561,20 @@ local function applyStrongFixLagNow()
 		end
 	end)
 	pcall(function()
+		local t = workspace.Terrain
+		if t then
+			t.Decoration = false
+			t.WaterWaveSize = 0
+			t.WaterWaveSpeed = 0
+			t.WaterReflectance = 0
+		end
+	end)
+	pcall(function()
 		local count = 0
 		for _, obj in ipairs(workspace:GetDescendants()) do
 			recordAndApplyFixLagToInstance(obj)
 			count += 1
-			if count >= 600 then
+			if count >= 1500 then
 				count = 0
 				task.wait()
 			end
@@ -544,10 +585,23 @@ end
 local function restoreFromFixLag()
 	fixLagAppliedOnce = false
 	pcall(function()
+		if savedQualityLevel then
+			settings().Rendering.QualityLevel = savedQualityLevel
+		end
+	end)
+	pcall(function()
 		if savedLightingProps then
 			Lighting.GlobalShadows = savedLightingProps.GlobalShadows
 			Lighting.FogEnd = savedLightingProps.FogEnd
 			Lighting.Brightness = savedLightingProps.Brightness
+			Lighting.EnvironmentDiffuseScale = savedLightingProps.EnvironmentDiffuseScale
+			Lighting.EnvironmentSpecularScale = savedLightingProps.EnvironmentSpecularScale
+		end
+		if savedTerrainProps and workspace.Terrain then
+			workspace.Terrain.Decoration = savedTerrainProps.Decoration
+			workspace.Terrain.WaterWaveSize = savedTerrainProps.WaterWaveSize
+			workspace.Terrain.WaterWaveSpeed = savedTerrainProps.WaterWaveSpeed
+			workspace.Terrain.WaterReflectance = savedTerrainProps.WaterReflectance
 		end
 		for eff, prevEnabled in pairs(savedEffectEnabled) do
 			if eff and eff.Parent then
@@ -556,20 +610,17 @@ local function restoreFromFixLag()
 		end
 	end)
 	pcall(function()
-		for dec, prevTrans in pairs(savedDecalTransparency) do
-			if dec and dec.Parent then
-				dec.Transparency = prevTrans
+		for snd, prevVol in pairs(savedSoundVol) do
+			if snd and snd.Parent then
+				snd.Volume = prevVol
 			end
 		end
 		for part, props in pairs(savedPartProps) do
 			if part and part.Parent and part:IsA("BasePart") then
-				part.Material = props.Material
 				part.CastShadow = props.CastShadow
+				part.Reflectance = props.Reflectance
 				part.CanTouch = props.CanTouch
 				part.CanQuery = props.CanQuery
-				if props.TextureID ~= nil and part:IsA("MeshPart") then
-					part.TextureID = props.TextureID
-				end
 			end
 		end
 		for floorPart, prevCollide in pairs(savedFloorCanCollide) do
@@ -809,31 +860,19 @@ makeDraggableFrame(main, main, false)
 makeDraggableFrame(header, main, false)
 makeDraggableFrame(circleBtn, circleBtn, true)
 
-local afkStrideSign = 1
+local afkYawSign = 1
 local lastAntiAfkTick = 0
 local function triggerAntiAfk(forceNow)
 	if unloaded then return end
 	local now = tick()
-	if (not forceNow) and (now - lastAntiAfkTick < 15) then return end
+	if (not forceNow) and (now - lastAntiAfkTick < 25) then return end
 	lastAntiAfkTick = now
 
 	pcall(function()
-		local c = player.Character
-		local h = c and c:FindFirstChildOfClass("Humanoid")
-		local hrp = c and c:FindFirstChild("HumanoidRootPart")
-		if h and h.Health > 0 then
-			afkStrideSign = -afkStrideSign
-			h:Move(Vector3.new(afkStrideSign, 0, 0), true)
-			task.delay(0.15, function()
-				if h and h.Parent then h:Move(Vector3.zero, true) end
-			end)
-			if hrp and not autoFarmOn() then
-				hrp.CFrame = hrp.CFrame * CFrame.new(afkStrideSign * 0.5, 0, 0)
-			end
-			local st = h:GetState()
-			if st ~= Enum.HumanoidStateType.Jumping and st ~= Enum.HumanoidStateType.Freefall then
-				h:ChangeState(Enum.HumanoidStateType.Jumping)
-			end
+		local cam = workspace.CurrentCamera
+		if cam then
+			afkYawSign = -afkYawSign
+			cam.CFrame = cam.CFrame * CFrame.Angles(0, afkYawSign * 0.0001, 0)
 		end
 	end)
 end
@@ -847,7 +886,6 @@ trackConn(player.CharacterAdded:Connect(function()
 		local c = player.Character
 		local h = c and c:FindFirstChildOfClass("Humanoid")
 		if h then h.AutoRotate = not autoFarmOn() end
-		triggerAntiAfk(true)
 	end
 end))
 
@@ -878,7 +916,7 @@ local function getBall()
 	if cachedBallPart and cachedBallPart:IsA("BasePart") and cachedBallPart.Parent and cachedBallPart:IsDescendantOf(workspace) and cachedBallId ~= 0 then
 		return cachedBallPart, cachedBallId
 	end
-	if (now - lastBallSearch) < 0.05 then return nil, 0 end
+	if (now - lastBallSearch) < 0.03 then return nil, 0 end
 	lastBallSearch = now
 	for _, v in ipairs(workspace:GetDescendants()) do
 		local part, id = extractBallFromInstance(v)
@@ -947,8 +985,43 @@ local function returnToHomeCourt(hrp)
 	end)
 end
 
-local activeBlockCalls = 0
-local lastBlockSend = 0
+local function spamBlockZeroDelay(bid, rallyDir)
+	if not CreateHitbox or not Interact or bid == 0 then return end
+	local ts = getTimestamp()
+	local key = "Block" .. tostring(math.random(1000000, 9999999))
+	task.spawn(function()
+		pcall(function()
+			CreateHitbox:InvokeServer({ BallId = bid, Charge = 0, Key = key, ClientTimestamp = ts, Move = "Block" })
+		end)
+	end)
+	task.spawn(function()
+		pcall(function()
+			Interact:InvokeServer({
+				Charge = 0, Move = "Block", SpecialCharge = 0, TiltDirection = Vector3.new(0, -1, 0),
+				BallId = bid, MoveDirection = rallyDir, Key = key, From = "Touch",
+				LookVector = rallyDir, Timestamp = ts, ClientCanRunSpecial = false, CustomClient = {}
+			})
+		end)
+	end)
+end
+
+local function fastTpToBall(hrp, ball)
+	local bPos = ball.Position
+	local bVel = ball.AssemblyLinearVelocity
+	local sideOffsetZ = (selectedTeam == 1) and 0.95 or -0.95
+	local leadPos = Vector3.new(
+		bPos.X + (bVel.X * 0.012),
+		bPos.Y + (bVel.Y * 0.012) - 0.1,
+		bPos.Z + (bVel.Z * 0.012) + sideOffsetZ
+	)
+	pcall(function()
+		hrp.CanCollide = false
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		hrp.CFrame = CFrame.new(leadPos) * hrp.CFrame.Rotation
+	end)
+end
+
 local lastGroundProtect = 0
 
 trackConn(RunService.Heartbeat:Connect(function()
@@ -1013,39 +1086,27 @@ trackConn(RunService.Heartbeat:Connect(function()
 	end
 
 	isRallyActive = true
-	local sideOffsetZ = (selectedTeam == 1) and 1.15 or -1.15
-	local leadPos = Vector3.new(
-		bPos.X + (bVel.X * 0.014),
-		bPos.Y + (bVel.Y * 0.014) - 0.15,
-		bPos.Z + (bVel.Z * 0.014) + sideOffsetZ
-	)
+	fastTpToBall(hrp, ball)
 
-	pcall(function()
-		hrp.CanCollide = false
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.CFrame = CFrame.new(leadPos) * hrp.CFrame.Rotation
-	end)
+	local rallyDir = (selectedTeam == 1) and Vector3.new(0, 0.25, -1).Unit or Vector3.new(0, 0.25, 1).Unit
+	spamBlockZeroDelay(bid, rallyDir)
+end))
 
-	if CreateHitbox and Interact and activeBlockCalls < 4 and (now - lastBlockSend) >= 0.014 then
-		lastBlockSend = now
-		activeBlockCalls += 1
-		local rallyDir = (selectedTeam == 1) and Vector3.new(0, 0.25, -1).Unit or Vector3.new(0, 0.25, 1).Unit
-		local ts = getTimestamp()
-		local key = "Block" .. tostring(math.random(1000000, 9999999))
-		task.spawn(function()
-			pcall(function()
-				CreateHitbox:InvokeServer({ BallId = bid, Charge = 0, Key = key, ClientTimestamp = ts, Move = "Block" })
-			end)
-			pcall(function()
-				Interact:InvokeServer({
-					Charge = 0, Move = "Block", SpecialCharge = 0, TiltDirection = Vector3.new(0, -1, 0),
-					BallId = bid, MoveDirection = rallyDir, Key = key, From = "Client",
-					LookVector = rallyDir, Timestamp = ts, ClientCanRunSpecial = false, CustomClient = {}
-				})
-			end)
-			activeBlockCalls = math.max(0, activeBlockCalls - 1)
-		end)
+trackConn(RunService.RenderStepped:Connect(function()
+	if unloaded or not autoFarmOn() or not isRallyActive then return end
+	local hrp = getHRP()
+	local ball, bid = getBall()
+	if hrp and ball and bid ~= 0 then
+		fastTpToBall(hrp, ball)
+	end
+end))
+
+trackConn(RunService.Stepped:Connect(function()
+	if unloaded or not autoFarmOn() or not isRallyActive then return end
+	local hrp = getHRP()
+	local ball, bid = getBall()
+	if hrp and ball and bid ~= 0 then
+		fastTpToBall(hrp, ball)
 	end
 end))
 
@@ -1071,19 +1132,16 @@ task.spawn(function()
 	end
 end)
 
-local activeJumpCalls = 0
 task.spawn(function()
 	while not unloaded do
-		if autoFarmOn() and isRallyActive and Jump and activeJumpCalls < 3 then
-			activeJumpCalls += 1
+		if autoFarmOn() and isRallyActive and Jump then
 			jumpState = not jumpState
 			local st = jumpState
 			task.spawn(function()
 				pcall(function() Jump:InvokeServer(st) end)
-				activeJumpCalls = math.max(0, activeJumpCalls - 1)
 			end)
 		end
-		task.wait(0.012)
+		task.wait()
 	end
 end)
 
@@ -1103,7 +1161,6 @@ local RequestJoin = findRequestJoinRemote()
 task.spawn(function()
 	while not unloaded do
 		if autoFarmOn() and not isPlayerInMatch() then
-			triggerAntiAfk(true)
 			if not RequestJoin or not RequestJoin.Parent then RequestJoin = findRequestJoinRemote() end
 			if RequestJoin then
 				local side = selectedTeam
