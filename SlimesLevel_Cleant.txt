@@ -581,11 +581,23 @@ local function restoreFromFixLag()
 	table.clear(cleanedInstances)
 end
 
+local homeCourtCFrame = nil
+local isRallyActive = false
+local lastTrackedBallId = 0
+
 local autoFarmOn, setAutoFarmState = createMenuRow("Auto Farm", "⚔️", 0, function(isOn)
+	isRallyActive = false
+	if isOn then
+		homeCourtCFrame = nil
+	end
 	local c = player.Character
 	local h = c and c:FindFirstChildOfClass("Humanoid")
+	local hrp = c and c:FindFirstChild("HumanoidRootPart")
 	if h then
 		h.AutoRotate = not isOn
+	end
+	if not isOn and hrp then
+		hrp.CanCollide = true
 	end
 end)
 
@@ -638,6 +650,8 @@ Instance.new("UICorner", teamModeBtn).CornerRadius = UDim.new(0, 7)
 teamModeBtn.MouseButton1Click:Connect(function()
 	if unloaded then return end
 	selectedTeam = (selectedTeam == 1) and 2 or 1
+	homeCourtCFrame = nil
+	isRallyActive = false
 	teamModeBtn.Text = (selectedTeam == 1) and "TEAM 1" or "TEAM 2"
 	teamModeBtn.BackgroundColor3 = (selectedTeam == 1) and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(220, 38, 38)
 end)
@@ -725,7 +739,9 @@ makeActionBtn("UNLOAD SCRIPT", 171, Color3.fromRGB(255, 128, 198), function()
 	restoreFromFixLag()
 	local c = player.Character
 	local h = c and c:FindFirstChildOfClass("Humanoid")
+	local hrp = c and c:FindFirstChild("HumanoidRootPart")
 	if h then h.AutoRotate = true end
+	if hrp then hrp.CanCollide = true end
 	jumpState = false
 	cachedBallPart = nil
 	cachedBallId = 0
@@ -793,11 +809,6 @@ makeDraggableFrame(main, main, false)
 makeDraggableFrame(header, main, false)
 makeDraggableFrame(circleBtn, circleBtn, true)
 
-local VirtualUser = nil
-local VirtualInputManager = nil
-pcall(function() VirtualUser = game:GetService("VirtualUser") end)
-pcall(function() VirtualInputManager = game:GetService("VirtualInputManager") end)
-
 local afkStrideSign = 1
 local lastAntiAfkTick = 0
 local function triggerAntiAfk(forceNow)
@@ -805,24 +816,6 @@ local function triggerAntiAfk(forceNow)
 	local now = tick()
 	if (not forceNow) and (now - lastAntiAfkTick < 15) then return end
 	lastAntiAfkTick = now
-
-	pcall(function()
-		if VirtualUser then
-			local cf = workspace.CurrentCamera and workspace.CurrentCamera.CFrame or CFrame.new()
-			VirtualUser:CaptureController()
-			VirtualUser:ClickButton2(Vector2.zero, cf)
-		end
-	end)
-
-	pcall(function()
-		if VirtualInputManager then
-			local key = (afkStrideSign > 0) and Enum.KeyCode.A or Enum.KeyCode.D
-			VirtualInputManager:SendKeyEvent(true, key, false, game)
-			task.delay(0.06, function()
-				pcall(function() VirtualInputManager:SendKeyEvent(false, key, false, game) end)
-			end)
-		end
-	end)
 
 	pcall(function()
 		local c = player.Character
@@ -835,7 +828,7 @@ local function triggerAntiAfk(forceNow)
 				if h and h.Parent then h:Move(Vector3.zero, true) end
 			end)
 			if hrp and not autoFarmOn() then
-				hrp.CFrame = hrp.CFrame * CFrame.new(afkStrideSign * 0.6, 0, 0)
+				hrp.CFrame = hrp.CFrame * CFrame.new(afkStrideSign * 0.5, 0, 0)
 			end
 			local st = h:GetState()
 			if st ~= Enum.HumanoidStateType.Jumping and st ~= Enum.HumanoidStateType.Freefall then
@@ -848,6 +841,8 @@ end
 trackConn(player.Idled:Connect(function() if not unloaded then triggerAntiAfk(true) end end))
 trackConn(player.CharacterAdded:Connect(function()
 	if not unloaded then
+		homeCourtCFrame = nil
+		isRallyActive = false
 		task.wait(0.4)
 		local c = player.Character
 		local h = c and c:FindFirstChildOfClass("Humanoid")
@@ -906,6 +901,15 @@ local function getTimestamp()
 	return (ok and typeof(t) == "number") and t or tick()
 end
 
+local function isPlayerInMatch()
+	local ok, res = pcall(function()
+		local inGameFlag = (player:GetAttribute("InGame") == true) or (player:GetAttribute("Playing") == true)
+		local posAttr = tonumber(player:GetAttribute("Position") or player:GetAttribute("Slot"))
+		return inGameFlag and posAttr and posAttr >= 1 and posAttr <= 12
+	end)
+	return ok and res or false
+end
+
 local sharedRaycastParams = RaycastParams.new()
 sharedRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -930,6 +934,19 @@ local function protectGroundFromSinking()
 	end)
 end
 
+local function returnToHomeCourt(hrp)
+	isRallyActive = false
+	if not hrp or not homeCourtCFrame then return end
+	pcall(function()
+		hrp.CanCollide = true
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		if (hrp.Position - homeCourtCFrame.Position).Magnitude > 0.35 then
+			hrp.CFrame = homeCourtCFrame
+		end
+	end)
+end
+
 local activeBlockCalls = 0
 local lastBlockSend = 0
 local lastGroundProtect = 0
@@ -943,7 +960,10 @@ trackConn(RunService.Heartbeat:Connect(function()
 		protectGroundFromSinking()
 	end
 
-	if not autoFarmOn() then return end
+	if not autoFarmOn() then
+		isRallyActive = false
+		return
+	end
 
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -952,15 +972,52 @@ trackConn(RunService.Heartbeat:Connect(function()
 	end
 
 	local hrp = getHRP()
+	if not hrp then return end
+
+	if not isPlayerInMatch() then
+		homeCourtCFrame = nil
+		isRallyActive = false
+		return
+	end
+
+	if not homeCourtCFrame and hrp.Position.Magnitude > 5 and hrp.Position.Magnitude < 250 and math.abs(hrp.Position.Y) < 120 then
+		homeCourtCFrame = hrp.CFrame
+	end
+
 	local ball, bid = getBall()
-	if not hrp or not ball or bid == 0 then return end
+	if not ball or bid == 0 then
+		lastTrackedBallId = 0
+		returnToHomeCourt(hrp)
+		return
+	end
+
+	if bid ~= lastTrackedBallId then
+		lastTrackedBallId = bid
+		returnToHomeCourt(hrp)
+	end
 
 	local bPos = ball.Position
 	local bVel = ball.AssemblyLinearVelocity
+	local courtPos = homeCourtCFrame and homeCourtCFrame.Position or hrp.Position
+	local flatDistFromCourt = Vector3.new(bPos.X - courtPos.X, 0, bPos.Z - courtPos.Z).Magnitude
+	local ballHeightAboveCourt = bPos.Y - courtPos.Y
+	local ballSpeed = bVel.Magnitude
+
+	local rallyStarted = (flatDistFromCourt <= 78)
+		and (ballHeightAboveCourt <= 42)
+		and (ballHeightAboveCourt > 1.8 or ballSpeed >= 3.0)
+
+	if not rallyStarted then
+		returnToHomeCourt(hrp)
+		return
+	end
+
+	isRallyActive = true
+	local sideOffsetZ = (selectedTeam == 1) and 1.15 or -1.15
 	local leadPos = Vector3.new(
-		bPos.X + (bVel.X * 0.015),
-		bPos.Y + (bVel.Y * 0.015) - 1.35,
-		bPos.Z + (bVel.Z * 0.015)
+		bPos.X + (bVel.X * 0.014),
+		bPos.Y + (bVel.Y * 0.014) - 0.15,
+		bPos.Z + (bVel.Z * 0.014) + sideOffsetZ
 	)
 
 	pcall(function()
@@ -973,8 +1030,7 @@ trackConn(RunService.Heartbeat:Connect(function()
 	if CreateHitbox and Interact and activeBlockCalls < 4 and (now - lastBlockSend) >= 0.014 then
 		lastBlockSend = now
 		activeBlockCalls += 1
-		local diff = bPos - hrp.Position
-		local look = (diff.Magnitude > 0.01) and diff.Unit or Vector3.new(0, 1, 0)
+		local rallyDir = (selectedTeam == 1) and Vector3.new(0, 0.25, -1).Unit or Vector3.new(0, 0.25, 1).Unit
 		local ts = getTimestamp()
 		local key = "Block" .. tostring(math.random(1000000, 9999999))
 		task.spawn(function()
@@ -984,8 +1040,8 @@ trackConn(RunService.Heartbeat:Connect(function()
 			pcall(function()
 				Interact:InvokeServer({
 					Charge = 0, Move = "Block", SpecialCharge = 0, TiltDirection = Vector3.new(0, -1, 0),
-					BallId = bid, MoveDirection = look, Key = key, From = "Client",
-					LookVector = look, Timestamp = ts, ClientCanRunSpecial = false, CustomClient = {}
+					BallId = bid, MoveDirection = rallyDir, Key = key, From = "Client",
+					LookVector = rallyDir, Timestamp = ts, ClientCanRunSpecial = false, CustomClient = {}
 				})
 			end)
 			activeBlockCalls = math.max(0, activeBlockCalls - 1)
@@ -1018,7 +1074,7 @@ end)
 local activeJumpCalls = 0
 task.spawn(function()
 	while not unloaded do
-		if autoFarmOn() and Jump and activeJumpCalls < 3 then
+		if autoFarmOn() and isRallyActive and Jump and activeJumpCalls < 3 then
 			activeJumpCalls += 1
 			jumpState = not jumpState
 			local st = jumpState
@@ -1043,15 +1099,6 @@ local function findRequestJoinRemote()
 end
 
 local RequestJoin = findRequestJoinRemote()
-
-local function isPlayerInMatch()
-	local ok, res = pcall(function()
-		local inGameFlag = (player:GetAttribute("InGame") == true) or (player:GetAttribute("Playing") == true)
-		local posAttr = tonumber(player:GetAttribute("Position") or player:GetAttribute("Slot"))
-		return inGameFlag and posAttr and posAttr >= 1 and posAttr <= 12
-	end)
-	return ok and res or false
-end
 
 task.spawn(function()
 	while not unloaded do
