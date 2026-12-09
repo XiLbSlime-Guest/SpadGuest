@@ -632,23 +632,26 @@ local function restoreFromFixLag()
 	table.clear(cleanedInstances)
 end
 
-local homeCourtCFrame = nil
-local isRallyActive = false
-local lastTrackedBallId = 0
+local jumpState = false
+local lastBallPos = nil
+local lastBallVel = Vector3.zero
+local lastBallSampleTime = 0
+local estBallVel = Vector3.zero
+local estBallAccel = Vector3.zero
+local cachedBallPart = nil
+local cachedBallId = 0
+local lastBallSearch = 0
+local homeAnchorCF = nil
+local highPerchCF = nil
+local lastActiveBallId = 0
+local hadContactThisPoint = false
+local pointResetUntil = 0
+local lastManualLookClock = 0
 
 local autoFarmOn, setAutoFarmState = createMenuRow("Auto Farm", "⚔️", 0, function(isOn)
-	isRallyActive = false
-	if isOn then
-		homeCourtCFrame = nil
-	end
-	local c = player.Character
-	local h = c and c:FindFirstChildOfClass("Humanoid")
-	local hrp = c and c:FindFirstChild("HumanoidRootPart")
-	if h then
-		h.AutoRotate = not isOn
-	end
-	if not isOn and hrp then
-		hrp.CanCollide = true
+	if not isOn then
+		lastBallPos, lastBallVel, estBallAccel = nil, Vector3.zero, Vector3.zero
+		lastActiveBallId, hadContactThisPoint = 0, false
 	end
 end)
 
@@ -701,8 +704,7 @@ Instance.new("UICorner", teamModeBtn).CornerRadius = UDim.new(0, 7)
 teamModeBtn.MouseButton1Click:Connect(function()
 	if unloaded then return end
 	selectedTeam = (selectedTeam == 1) and 2 or 1
-	homeCourtCFrame = nil
-	isRallyActive = false
+	highPerchCF = nil
 	teamModeBtn.Text = (selectedTeam == 1) and "TEAM 1" or "TEAM 2"
 	teamModeBtn.BackgroundColor3 = (selectedTeam == 1) and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(220, 38, 38)
 end)
@@ -730,10 +732,6 @@ local function makeActionBtn(label, yPos, txtColor, cb)
 	btn.MouseButton1Click:Connect(function() cb(btn) end)
 end
 
-local jumpState = false
-local cachedBallPart = nil
-local cachedBallId = 0
-local lastBallSearch = 0
 local menuVisible = true
 local lastToggleClock = 0
 
@@ -788,14 +786,15 @@ makeActionBtn("UNLOAD SCRIPT", 171, Color3.fromRGB(255, 128, 198), function()
 	setAutoFarmState(false)
 	setFixLagState(false)
 	restoreFromFixLag()
-	local c = player.Character
-	local h = c and c:FindFirstChildOfClass("Humanoid")
-	local hrp = c and c:FindFirstChild("HumanoidRootPart")
-	if h then h.AutoRotate = true end
-	if hrp then hrp.CanCollide = true end
 	jumpState = false
+	lastBallPos = nil
+	lastBallVel = Vector3.zero
+	estBallAccel = Vector3.zero
 	cachedBallPart = nil
 	cachedBallId = 0
+	lastActiveBallId = 0
+	hadContactThisPoint = false
+	highPerchCF = nil
 	for _, conn in ipairs(connections) do
 		pcall(function() conn:Disconnect() end)
 	end
@@ -860,6 +859,12 @@ makeDraggableFrame(main, main, false)
 makeDraggableFrame(header, main, false)
 makeDraggableFrame(circleBtn, circleBtn, true)
 
+trackConn(UserInputService.InputChanged:Connect(function(inp)
+	if not unloaded and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+		if inp.Delta.Magnitude > 0.4 then lastManualLookClock = os.clock() end
+	end
+end))
+
 local afkYawSign = 1
 local lastAntiAfkTick = 0
 local function triggerAntiAfk(forceNow)
@@ -867,7 +872,6 @@ local function triggerAntiAfk(forceNow)
 	local now = tick()
 	if (not forceNow) and (now - lastAntiAfkTick < 25) then return end
 	lastAntiAfkTick = now
-
 	pcall(function()
 		local cam = workspace.CurrentCamera
 		if cam then
@@ -880,12 +884,8 @@ end
 trackConn(player.Idled:Connect(function() if not unloaded then triggerAntiAfk(true) end end))
 trackConn(player.CharacterAdded:Connect(function()
 	if not unloaded then
-		homeCourtCFrame = nil
-		isRallyActive = false
-		task.wait(0.4)
-		local c = player.Character
-		local h = c and c:FindFirstChildOfClass("Humanoid")
-		if h then h.AutoRotate = not autoFarmOn() end
+		task.wait(0.5)
+		triggerAntiAfk(true)
 	end
 end))
 
@@ -916,7 +916,7 @@ local function getBall()
 	if cachedBallPart and cachedBallPart:IsA("BasePart") and cachedBallPart.Parent and cachedBallPart:IsDescendantOf(workspace) and cachedBallId ~= 0 then
 		return cachedBallPart, cachedBallId
 	end
-	if (now - lastBallSearch) < 0.03 then return nil, 0 end
+	if (now - lastBallSearch) < 0.05 then return nil, 0 end
 	lastBallSearch = now
 	for _, v in ipairs(workspace:GetDescendants()) do
 		local part, id = extractBallFromInstance(v)
@@ -939,14 +939,204 @@ local function getTimestamp()
 	return (ok and typeof(t) == "number") and t or tick()
 end
 
-local function isPlayerInMatch()
-	local ok, res = pcall(function()
-		local inGameFlag = (player:GetAttribute("InGame") == true) or (player:GetAttribute("Playing") == true)
-		local posAttr = tonumber(player:GetAttribute("Position") or player:GetAttribute("Slot"))
-		return inGameFlag and posAttr and posAttr >= 1 and posAttr <= 12
-	end)
-	return ok and res or false
+local function findHighPerchPosition(hrp)
+	if highPerchCF then return highPerchCF end
+	local basePos = (homeAnchorCF and homeAnchorCF.Position) or (hrp and hrp.Position) or Vector3.new(0, 4, 0)
+	local lookDir = (homeAnchorCF and homeAnchorCF.LookVector) or (hrp and hrp.CFrame.LookVector) or Vector3.new(0, 0, -1)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local ignoreList = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then table.insert(ignoreList, plr.Character) end
+	end
+	rp.FilterDescendantsInstances = ignoreList
+
+	local bestTopY, bestPos = nil, nil
+	local offsets = {
+		Vector3.new(0, 0, 0), Vector3.new(18, 0, 0), Vector3.new(-18, 0, 0),
+		Vector3.new(0, 0, 18), Vector3.new(0, 0, -18), Vector3.new(26, 0, 26),
+		Vector3.new(-26, 0, -26), Vector3.new(26, 0, -26), Vector3.new(-26, 0, 26)
+	}
+	for _, off in ipairs(offsets) do
+		local hit = workspace:Raycast(Vector3.new(basePos.X + off.X, basePos.Y + 45, basePos.Z + off.Z), Vector3.new(0, -65, 0), rp)
+		if hit and hit.Instance and hit.Instance:IsA("BasePart") and hit.Instance.CanCollide then
+			if hit.Position.Y >= (basePos.Y + 4) and hit.Position.Y <= (basePos.Y + 38) then
+				if (not bestTopY) or hit.Position.Y > bestTopY then
+					bestTopY = hit.Position.Y
+					bestPos = Vector3.new(hit.Position.X, hit.Position.Y + 3.2, hit.Position.Z)
+				end
+			end
+		end
+	end
+	if not bestPos then
+		bestPos = Vector3.new(basePos.X, math.max(basePos.Y + 14, 16), basePos.Z)
+	end
+	highPerchCF = CFrame.lookAt(bestPos, bestPos + Vector3.new(lookDir.X, 0, lookDir.Z))
+	return highPerchCF
 end
+
+local function teleportBackToOwnCourt(hrp)
+	if not hrp or not hrp.Parent then return end
+	local targetCF = homeAnchorCF
+	if selectedTeam == 1 then
+		targetCF = findHighPerchPosition(hrp)
+	elseif not targetCF then
+		targetCF = CFrame.new(hrp.Position.X, math.max(hrp.Position.Y, 4), hrp.Position.Z)
+	end
+	pcall(function()
+		hrp.CanCollide = true
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		hrp.CFrame = targetCF
+	end)
+end
+
+local function updateBallMotion(ball)
+	local now = tick()
+	local pos, rawVel = ball.Position, ball.AssemblyLinearVelocity
+	if lastBallPos and lastBallSampleTime > 0 then
+		local dt = now - lastBallSampleTime
+		if dt > 0.001 and dt < 0.5 then
+			local derivedVel = (pos - lastBallPos) / dt
+			local chosenVel = rawVel
+			if rawVel.Magnitude < 1.5 and derivedVel.Magnitude > 1.5 then
+				chosenVel = derivedVel
+			elseif rawVel.Magnitude >= 1.5 and derivedVel.Magnitude >= 1.5 then
+				chosenVel = rawVel:Lerp(derivedVel, 0.5)
+			elseif derivedVel.Magnitude > rawVel.Magnitude then
+				chosenVel = derivedVel
+			end
+			estBallAccel = (estBallVel.Magnitude > 0.5) and estBallAccel:Lerp((chosenVel - lastBallVel) / dt, 0.3) or Vector3.zero
+			estBallVel, lastBallVel = chosenVel, chosenVel
+		end
+	else
+		estBallVel, lastBallVel, estBallAccel = rawVel, rawVel, Vector3.zero
+	end
+	lastBallPos, lastBallSampleTime = pos, now
+end
+
+local function predictCatchPoint(ball, hrp)
+	local pos, vel, acc = ball.Position, estBallVel, estBallAccel
+	local dist = hrp and (pos - hrp.Position).Magnitude or 0
+	local horizon = math.clamp(0.018 + (dist * 0.0014), 0.018, 0.055)
+	local px = pos.X + vel.X * horizon + 0.35 * acc.X * horizon * horizon
+	local py = math.clamp(pos.Y + vel.Y * horizon + 0.35 * acc.Y * horizon * horizon, pos.Y - 1.15, pos.Y + 0.45)
+	local pz = pos.Z + vel.Z * horizon + 0.35 * acc.Z * horizon * horizon
+	return Vector3.new(px, py, pz)
+end
+
+local function isBallWayOnOpponentSide(ball)
+	if not homeAnchorCF or not ball then return false end
+	local dxz = Vector3.new(ball.Position.X - homeAnchorCF.Position.X, 0, ball.Position.Z - homeAnchorCF.Position.Z)
+	if dxz.Magnitude > 44 then
+		local av = Vector3.new(estBallVel.X, 0, estBallVel.Z)
+		if av.Magnitude > 4 and dxz.Unit:Dot(av.Unit) > 0.35 then return true end
+	end
+	return false
+end
+
+local BLOCK_BURST_COUNT = 5
+local function fireBlockBurst(ball, bid, look, move, tilt, ts)
+	if unloaded or bid == 0 or not ball or not CreateHitbox or not Interact then return end
+	hadContactThisPoint = true
+	for _ = 1, BLOCK_BURST_COUNT do
+		local key = "Block" .. tostring(math.random(1000000, 9999999))
+		task.spawn(function()
+			pcall(function()
+				CreateHitbox:InvokeServer({ BallId = bid, Charge = 0, Key = key, ClientTimestamp = ts, Move = "Block" })
+			end)
+		end)
+		task.spawn(function()
+			pcall(function()
+				Interact:InvokeServer({
+					Charge = 0, Move = "Block", SpecialCharge = 0, TiltDirection = tilt,
+					BallId = bid, MoveDirection = move, Key = key, From = "Touch",
+					LookVector = look, Timestamp = ts, ClientCanRunSpecial = false, CustomClient = {}
+				})
+			end)
+		end)
+	end
+end
+
+local lastTpTime, lastFarmTick = 0, 0
+trackConn(RunService.Heartbeat:Connect(function()
+	if unloaded then return end
+	if not autoFarmOn() then
+		lastBallPos, lastBallVel, estBallAccel = nil, Vector3.zero, Vector3.zero
+		lastActiveBallId, hadContactThisPoint = 0, false
+		return
+	end
+
+	local hrp = getHRP()
+	if hrp and hrp.Position.Magnitude > 5 and hrp.Position.Magnitude < 250 and math.abs(hrp.Position.Y) < 120 then
+		if not homeAnchorCF then homeAnchorCF = hrp.CFrame end
+	end
+
+	local now = tick()
+	if (now - lastFarmTick) < 0.004 then return end
+	lastFarmTick = now
+
+	local ball, bid = getBall()
+	if bid ~= 0 and bid ~= lastActiveBallId then
+		if lastActiveBallId ~= 0 and hadContactThisPoint and hrp then
+			teleportBackToOwnCourt(hrp)
+			pointResetUntil = now + 0.14
+		end
+		lastActiveBallId, hadContactThisPoint = bid, false
+	end
+
+	if not ball or bid == 0 then
+		if hadContactThisPoint and hrp then
+			teleportBackToOwnCourt(hrp)
+			hadContactThisPoint = false
+			pointResetUntil = now + 0.15
+		elseif selectedTeam == 1 and hrp and highPerchCF then
+			teleportBackToOwnCourt(hrp)
+		end
+		lastBallPos, lastBallVel, estBallAccel = nil, Vector3.zero, Vector3.zero
+		return
+	end
+
+	if now < pointResetUntil then
+		if hrp then teleportBackToOwnCourt(hrp) end
+		return
+	end
+
+	updateBallMotion(ball)
+	if not hrp then return end
+
+	if isBallWayOnOpponentSide(ball) and not hadContactThisPoint then
+		teleportBackToOwnCourt(hrp)
+		return
+	end
+
+	if (now - lastTpTime) >= 0.004 then
+		lastTpTime = now
+		local catchPos = predictCatchPoint(ball, hrp)
+		local deltaVec = catchPos - hrp.Position
+		local stepPos = deltaVec.Magnitude > 52 and (hrp.Position + deltaVec.Unit * 52) or catchPos
+		local flatCurrent = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+		local desiredFlat = Vector3.new(ball.Position.X - stepPos.X, 0, ball.Position.Z - stepPos.Z)
+		local lookDir = flatCurrent.Magnitude > 0.05 and flatCurrent.Unit or Vector3.new(0, 0, -1)
+		if desiredFlat.Magnitude > 0.15 and (os.clock() - lastManualLookClock) > 0.18 then
+			local blended = lookDir:Lerp(desiredFlat.Unit, 0.3)
+			if blended.Magnitude > 0.05 then lookDir = blended.Unit end
+		end
+		local targetCF = CFrame.lookAt(stepPos, stepPos + lookDir)
+		pcall(function()
+			hrp.CanCollide = false
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.CFrame = hrp.CFrame:Lerp(targetCF, 0.97)
+		end)
+	end
+
+	if (hrp.Position - ball.Position).Magnitude <= (ball.Size.Magnitude * 0.5 + 34) then
+		local diff = ball.Position - hrp.Position
+		local look = (diff.Magnitude > 0.01) and diff.Unit or hrp.CFrame.LookVector
+		fireBlockBurst(ball, bid, look, look, Vector3.new(0, -1, 0), getTimestamp())
+	end
+end))
 
 local sharedRaycastParams = RaycastParams.new()
 sharedRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -972,145 +1162,11 @@ local function protectGroundFromSinking()
 	end)
 end
 
-local function returnToHomeCourt(hrp)
-	isRallyActive = false
-	if not hrp or not homeCourtCFrame then return end
-	pcall(function()
-		hrp.CanCollide = true
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		if (hrp.Position - homeCourtCFrame.Position).Magnitude > 0.35 then
-			hrp.CFrame = homeCourtCFrame
-		end
-	end)
-end
-
-local function spamBlockZeroDelay(bid, rallyDir)
-	if not CreateHitbox or not Interact or bid == 0 then return end
-	local ts = getTimestamp()
-	local key = "Block" .. tostring(math.random(1000000, 9999999))
-	task.spawn(function()
-		pcall(function()
-			CreateHitbox:InvokeServer({ BallId = bid, Charge = 0, Key = key, ClientTimestamp = ts, Move = "Block" })
-		end)
-	end)
-	task.spawn(function()
-		pcall(function()
-			Interact:InvokeServer({
-				Charge = 0, Move = "Block", SpecialCharge = 0, TiltDirection = Vector3.new(0, -1, 0),
-				BallId = bid, MoveDirection = rallyDir, Key = key, From = "Touch",
-				LookVector = rallyDir, Timestamp = ts, ClientCanRunSpecial = false, CustomClient = {}
-			})
-		end)
-	end)
-end
-
-local function fastTpToBall(hrp, ball)
-	local bPos = ball.Position
-	local bVel = ball.AssemblyLinearVelocity
-	local sideOffsetZ = (selectedTeam == 1) and 0.95 or -0.95
-	local leadPos = Vector3.new(
-		bPos.X + (bVel.X * 0.012),
-		bPos.Y + (bVel.Y * 0.012) - 0.1,
-		bPos.Z + (bVel.Z * 0.012) + sideOffsetZ
-	)
-	pcall(function()
-		hrp.CanCollide = false
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.CFrame = CFrame.new(leadPos) * hrp.CFrame.Rotation
-	end)
-end
-
-local lastGroundProtect = 0
-
-trackConn(RunService.Heartbeat:Connect(function()
-	if unloaded then return end
-	local now = tick()
-
-	if fixLagOn() and not autoFarmOn() and (now - lastGroundProtect) >= 0.5 then
-		lastGroundProtect = now
-		protectGroundFromSinking()
-	end
-
-	if not autoFarmOn() then
-		isRallyActive = false
-		return
-	end
-
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if hum and hum.AutoRotate then
-		hum.AutoRotate = false
-	end
-
-	local hrp = getHRP()
-	if not hrp then return end
-
-	if not isPlayerInMatch() then
-		homeCourtCFrame = nil
-		isRallyActive = false
-		return
-	end
-
-	if not homeCourtCFrame and hrp.Position.Magnitude > 5 and hrp.Position.Magnitude < 250 and math.abs(hrp.Position.Y) < 120 then
-		homeCourtCFrame = hrp.CFrame
-	end
-
-	local ball, bid = getBall()
-	if not ball or bid == 0 then
-		lastTrackedBallId = 0
-		returnToHomeCourt(hrp)
-		return
-	end
-
-	if bid ~= lastTrackedBallId then
-		lastTrackedBallId = bid
-		returnToHomeCourt(hrp)
-	end
-
-	local bPos = ball.Position
-	local bVel = ball.AssemblyLinearVelocity
-	local courtPos = homeCourtCFrame and homeCourtCFrame.Position or hrp.Position
-	local flatDistFromCourt = Vector3.new(bPos.X - courtPos.X, 0, bPos.Z - courtPos.Z).Magnitude
-	local ballHeightAboveCourt = bPos.Y - courtPos.Y
-	local ballSpeed = bVel.Magnitude
-
-	local rallyStarted = (flatDistFromCourt <= 78)
-		and (ballHeightAboveCourt <= 42)
-		and (ballHeightAboveCourt > 1.8 or ballSpeed >= 3.0)
-
-	if not rallyStarted then
-		returnToHomeCourt(hrp)
-		return
-	end
-
-	isRallyActive = true
-	fastTpToBall(hrp, ball)
-
-	local rallyDir = (selectedTeam == 1) and Vector3.new(0, 0.25, -1).Unit or Vector3.new(0, 0.25, 1).Unit
-	spamBlockZeroDelay(bid, rallyDir)
-end))
-
-trackConn(RunService.RenderStepped:Connect(function()
-	if unloaded or not autoFarmOn() or not isRallyActive then return end
-	local hrp = getHRP()
-	local ball, bid = getBall()
-	if hrp and ball and bid ~= 0 then
-		fastTpToBall(hrp, ball)
-	end
-end))
-
-trackConn(RunService.Stepped:Connect(function()
-	if unloaded or not autoFarmOn() or not isRallyActive then return end
-	local hrp = getHRP()
-	local ball, bid = getBall()
-	if hrp and ball and bid ~= 0 then
-		fastTpToBall(hrp, ball)
-	end
-end))
-
 local lastHeightBypass = 0
+trackConn(RunService.Heartbeat:Connect(function()
+	if not unloaded and fixLagOn() then protectGroundFromSinking() end
+end))
+
 task.spawn(function()
 	while not unloaded do
 		local now = tick()
@@ -1128,20 +1184,20 @@ task.spawn(function()
 			end
 		end
 		triggerAntiAfk(false)
-		task.wait(1.5)
+		task.wait(2)
 	end
 end)
 
 task.spawn(function()
 	while not unloaded do
-		if autoFarmOn() and isRallyActive and Jump then
+		if autoFarmOn() and Jump then
 			jumpState = not jumpState
 			local st = jumpState
 			task.spawn(function()
 				pcall(function() Jump:InvokeServer(st) end)
 			end)
 		end
-		task.wait()
+		task.wait(0.015)
 	end
 end)
 
@@ -1157,6 +1213,15 @@ local function findRequestJoinRemote()
 end
 
 local RequestJoin = findRequestJoinRemote()
+
+local function isPlayerInMatch()
+	local ok, res = pcall(function()
+		local inGameFlag = (player:GetAttribute("InGame") == true) or (player:GetAttribute("Playing") == true)
+		local posAttr = tonumber(player:GetAttribute("Position") or player:GetAttribute("Slot"))
+		return inGameFlag and posAttr and posAttr >= 1 and posAttr <= 12
+	end)
+	return ok and res or false
+end
 
 task.spawn(function()
 	while not unloaded do
@@ -1176,10 +1241,10 @@ task.spawn(function()
 					pcall(function()
 						if RequestJoin:IsA("RemoteFunction") then RequestJoin:InvokeServer(side, pos) else RequestJoin:FireServer(side, pos) end
 					end)
-					task.wait(0.05)
+					task.wait(0.08)
 				end
 			end
 		end
-		task.wait(0.6)
+		task.wait(1.2)
 	end
 end)
