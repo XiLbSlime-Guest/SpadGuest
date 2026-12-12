@@ -1,0 +1,854 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+
+for _, name in ipairs({ "RollSpyMobile", "SlimesLevelRollUI", "SlimesRollUI", "RemoteScannerMobile", "SlimesCaptureSpy" }) do
+	local old = playerGui:FindFirstChild(name)
+	if old then old:Destroy() end
+end
+
+-- Lấy trực tiếp các Service của sleitnick_knit@1.7.0
+local function getKnitServices()
+	local packages = ReplicatedStorage:FindFirstChild("Packages")
+	local index = packages and packages:FindFirstChild("_Index")
+	local knitPkg = index and index:FindFirstChild("sleitnick_knit@1.7.0")
+	local knit = knitPkg and knitPkg:FindFirstChild("knit")
+	return knit and knit:FindFirstChild("Services")
+end
+
+local Services = getKnitServices()
+local StyleService = Services and Services:FindFirstChild("StyleService")
+local SettingsService = Services and Services:FindFirstChild("SettingsService")
+local GameService = Services and Services:FindFirstChild("GameService")
+
+local RollRemote = StyleService and StyleService:FindFirstChild("RF") and StyleService.RF:FindFirstChild("Roll")
+local ChangeSettingRemote = SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("ChangeSetting")
+local UpdateKeybindRemote = SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("UpdateKeybind")
+local SetFlagRemote = GameService and GameService:FindFirstChild("RF") and GameService.RF:FindFirstChild("SetFlag")
+
+local RefreshStylesEvent = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("RefreshStyles")
+local UltraRolledEvent = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("UltraRolled")
+
+-- Fallback quét tự động nếu game cập nhật version Knit
+if (not RollRemote or not UpdateKeybindRemote) and ReplicatedStorage:FindFirstChild("Packages") then
+	for _, desc in ipairs(ReplicatedStorage.Packages:GetDescendants()) do
+		if desc:IsA("RemoteFunction") and desc.Name == "Roll" and string.find(desc:GetFullName(), "StyleService", 1, true) then
+			RollRemote = desc
+		elseif desc:IsA("RemoteFunction") and desc.Name == "UpdateKeybind" and string.find(desc:GetFullName(), "SettingsService", 1, true) then
+			UpdateKeybindRemote = desc
+		elseif desc:IsA("RemoteFunction") and desc.Name == "SetFlag" and string.find(desc:GetFullName(), "GameService", 1, true) then
+			SetFlagRemote = desc
+		elseif desc:IsA("RemoteFunction") and desc.Name == "ChangeSetting" and string.find(desc:GetFullName(), "SettingsService", 1, true) then
+			ChangeSettingRemote = desc
+		elseif desc:IsA("RemoteEvent") and desc.Name == "RefreshStyles" and string.find(desc:GetFullName(), "StyleService", 1, true) then
+			RefreshStylesEvent = desc
+		elseif desc:IsA("RemoteEvent") and desc.Name == "UltraRolled" and string.find(desc:GetFullName(), "StyleService", 1, true) then
+			UltraRolledEvent = desc
+		end
+	end
+end
+
+local CONFIG_FILE = "SlimesLevel_RollConfig.json"
+
+local Config = {
+	SpinType = "Lucky", -- "Lucky" | "Normal"
+	MaxRolls = nil, -- Để trống = roll tới khi trúng Target
+	DelaySeconds = 0.15,
+	AutoDataBack = false, -- Mặc định OFF để tránh tự Data Back khi chưa bật
+	TargetStyles = {}, -- Mặc định để trống cho người chơi tự nhập
+}
+
+local function setTargetsFromText(raw)
+	local map, count = {}, 0
+	for part in string.gmatch(raw or "", "[^,]+") do
+		local clean = part:match("^%s*(.-)%s*$")
+		if clean ~= "" then
+			map[string.lower(clean)] = clean
+			count += 1
+		end
+	end
+	Config.TargetStyles = map
+	return count
+end
+
+local function getTargetsText()
+	local arr = {}
+	for _, v in pairs(Config.TargetStyles) do
+		table.insert(arr, v)
+	end
+	table.sort(arr)
+	return table.concat(arr, ", ")
+end
+
+local function isTarget(styleName)
+	if not styleName or styleName == "" then return false end
+	local clean = string.lower(tostring(styleName):match("^%s*(.-)%s*$"))
+	if Config.TargetStyles[clean] ~= nil then
+		return true
+	end
+	for k in pairs(Config.TargetStyles) do
+		if string.find(clean, k, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function saveConfigToDisk()
+	if not writefile then return end
+	pcall(function()
+		writefile(CONFIG_FILE, HttpService:JSONEncode({
+			SpinType = Config.SpinType,
+			MaxRolls = Config.MaxRolls,
+			DelaySeconds = Config.DelaySeconds,
+			AutoDataBack = Config.AutoDataBack,
+			TargetText = getTargetsText(),
+		}))
+	end)
+end
+
+local function loadConfigFromDisk()
+	if not (isfile and readfile) then return end
+	pcall(function()
+		if isfile(CONFIG_FILE) then
+			local decoded = HttpService:JSONDecode(readfile(CONFIG_FILE))
+			if type(decoded) == "table" then
+				if decoded.SpinType == "Lucky" or decoded.SpinType == "Normal" then
+					Config.SpinType = decoded.SpinType
+				end
+				if tonumber(decoded.MaxRolls) then
+					Config.MaxRolls = math.clamp(math.floor(tonumber(decoded.MaxRolls)), 1, 999)
+				else
+					Config.MaxRolls = nil
+				end
+				if tonumber(decoded.DelaySeconds) and tonumber(decoded.DelaySeconds) >= 0 then
+					Config.DelaySeconds = tonumber(decoded.DelaySeconds)
+				end
+				if decoded.AutoDataBack ~= nil then
+					Config.AutoDataBack = decoded.AutoDataBack == true
+				end
+				if type(decoded.TargetText) == "string" then
+					setTargetsFromText(decoded.TargetText)
+				end
+			end
+		end
+	end)
+end
+
+loadConfigFromDisk()
+
+-- =========================================================
+-- GIAO DIỆN SLIMES ROLL (COMPACT DARK MODE)
+-- =========================================================
+local WIN_W, WIN_H = 290, 292
+local TOP_H = 34
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SlimesRollUI"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 999999
+gui.Parent = playerGui
+
+local function round(inst, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 8)
+	c.Parent = inst
+	return c
+end
+
+local function stroke(inst, color, thickness, transparency)
+	local s = Instance.new("UIStroke")
+	s.Color = color or Color3.fromRGB(255, 255, 255)
+	s.Thickness = thickness or 1
+	s.Transparency = transparency or 0.85
+	s.Parent = inst
+	return s
+end
+
+-- Nút viên thuốc đóng/mở phía trên cùng: "Slimes Roll ▲" / "Slimes Roll ▼"
+local topToggleBtn = Instance.new("TextButton")
+topToggleBtn.Name = "TopToggleBtn"
+topToggleBtn.Size = UDim2.new(0, 144, 0, 28)
+topToggleBtn.AnchorPoint = Vector2.new(0.5, 0)
+topToggleBtn.Position = UDim2.new(0.5, 0, 0, 8)
+topToggleBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 24)
+topToggleBtn.BorderSizePixel = 0
+topToggleBtn.TextColor3 = Color3.fromRGB(245, 245, 247)
+topToggleBtn.Font = Enum.Font.GothamBold
+topToggleBtn.TextSize = 11
+topToggleBtn.Text = "Slimes Roll ▲"
+topToggleBtn.Parent = gui
+round(topToggleBtn, 14)
+stroke(topToggleBtn, Color3.fromRGB(255, 255, 255), 1, 0.85)
+
+-- Khung cửa sổ chính nền tối (thu gọn)
+local window = Instance.new("Frame")
+window.Name = "MainWindow"
+window.Size = UDim2.new(0, WIN_W, 0, WIN_H)
+window.AnchorPoint = Vector2.new(0.5, 0)
+window.Position = UDim2.new(0.5, 0, 0, 42)
+window.BackgroundColor3 = Color3.fromRGB(22, 22, 24)
+window.BorderSizePixel = 0
+window.Active = true
+window.Parent = gui
+round(window, 13)
+stroke(window, Color3.fromRGB(255, 255, 255), 1, 0.86)
+
+-- Thanh tiêu đề trên cùng (kéo thả cửa sổ + 3 nút điều khiển)
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, TOP_H)
+topBar.BackgroundTransparency = 1
+topBar.Parent = window
+
+do
+	local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
+	topBar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = window.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+	topBar.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			local delta = input.Position - dragStart
+			window.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -96, 1, 0)
+titleLabel.Position = UDim2.new(0, 12, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.TextColor3 = Color3.fromRGB(246, 246, 248)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 12
+titleLabel.Text = "Slimes Roll"
+titleLabel.Parent = topBar
+
+local function makeHeaderCtrlBtn(symbol, xOffset)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 22, 0, 22)
+	btn.Position = UDim2.new(1, xOffset, 0.5, -11)
+	btn.BackgroundColor3 = Color3.fromRGB(36, 36, 40)
+	btn.BorderSizePixel = 0
+	btn.TextColor3 = Color3.fromRGB(230, 230, 235)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 11
+	btn.Text = symbol
+	btn.Parent = topBar
+	round(btn, 6)
+	stroke(btn, Color3.fromRGB(255, 255, 255), 1, 0.9)
+	return btn
+end
+
+local minBtn = makeHeaderCtrlBtn("—", -80)
+local maxBtn = makeHeaderCtrlBtn("▢", -55)
+local closeBtn = makeHeaderCtrlBtn("✕", -30)
+
+-- Vùng nội dung chính
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, -18, 1, -(TOP_H + 6))
+content.Position = UDim2.new(0, 9, 0, TOP_H)
+content.BackgroundTransparency = 1
+content.Parent = window
+
+-- 1. Thanh Trạng thái
+local statusBox = Instance.new("Frame")
+statusBox.Size = UDim2.new(1, 0, 0, 26)
+statusBox.Position = UDim2.new(0, 0, 0, 0)
+statusBox.BackgroundColor3 = Color3.fromRGB(32, 32, 35)
+statusBox.BorderSizePixel = 0
+statusBox.Parent = content
+round(statusBox, 7)
+stroke(statusBox, Color3.fromRGB(255, 255, 255), 1, 0.88)
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -12, 1, 0)
+statusLabel.Position = UDim2.new(0, 6, 0, 0)
+statusLabel.BackgroundTransparency = 1
+statusLabel.TextColor3 = Color3.fromRGB(235, 235, 240)
+statusLabel.Font = Enum.Font.GothamMedium
+statusLabel.TextSize = 11
+statusLabel.Text = "Trạng thái: Sẵn sàng"
+statusLabel.Parent = statusBox
+
+-- 2. Target Style (để trống mặc định, tự lưu khi nhập/roll)
+local targetLabel = Instance.new("TextLabel")
+targetLabel.Size = UDim2.new(1, 0, 0, 15)
+targetLabel.Position = UDim2.new(0, 2, 0, 31)
+targetLabel.BackgroundTransparency = 1
+targetLabel.TextXAlignment = Enum.TextXAlignment.Left
+targetLabel.TextColor3 = Color3.fromRGB(244, 244, 246)
+targetLabel.Font = Enum.Font.GothamBold
+targetLabel.TextSize = 11
+targetLabel.Text = "Target Style (để trống hoặc ghi style cần roll)"
+targetLabel.Parent = content
+
+local targetBox = Instance.new("TextBox")
+targetBox.Size = UDim2.new(1, 0, 0, 26)
+targetBox.Position = UDim2.new(0, 0, 0, 48)
+targetBox.BackgroundColor3 = Color3.fromRGB(32, 32, 35)
+targetBox.BorderSizePixel = 0
+targetBox.TextColor3 = Color3.fromRGB(245, 245, 248)
+targetBox.PlaceholderText = ""
+targetBox.Text = getTargetsText()
+targetBox.Font = Enum.Font.GothamMedium
+targetBox.TextSize = 11
+targetBox.ClearTextOnFocus = false
+targetBox.Parent = content
+round(targetBox, 7)
+stroke(targetBox, Color3.fromRGB(255, 255, 255), 1, 0.88)
+
+-- 3. Spin Type: Lucky Spin / Normal Spin
+local spinTypeRow = Instance.new("Frame")
+spinTypeRow.Size = UDim2.new(1, 0, 0, 26)
+spinTypeRow.Position = UDim2.new(0, 0, 0, 80)
+spinTypeRow.BackgroundTransparency = 1
+spinTypeRow.Parent = content
+
+local spinTypeLabel = Instance.new("TextLabel")
+spinTypeLabel.Size = UDim2.new(0, 82, 1, 0)
+spinTypeLabel.Position = UDim2.new(0, 2, 0, 0)
+spinTypeLabel.BackgroundTransparency = 1
+spinTypeLabel.TextXAlignment = Enum.TextXAlignment.Left
+spinTypeLabel.TextColor3 = Color3.fromRGB(244, 244, 246)
+spinTypeLabel.Font = Enum.Font.GothamBold
+spinTypeLabel.TextSize = 11
+spinTypeLabel.Text = "Spin Type"
+spinTypeLabel.Parent = spinTypeRow
+
+local segWrap = Instance.new("Frame")
+segWrap.Size = UDim2.new(1, -86, 1, 0)
+segWrap.Position = UDim2.new(0, 86, 0, 0)
+segWrap.BackgroundColor3 = Color3.fromRGB(32, 32, 35)
+segWrap.BorderSizePixel = 0
+segWrap.Parent = spinTypeRow
+round(segWrap, 7)
+stroke(segWrap, Color3.fromRGB(255, 255, 255), 1, 0.88)
+
+local luckyBtn = Instance.new("TextButton")
+luckyBtn.Size = UDim2.new(0.5, -3, 1, -4)
+luckyBtn.Position = UDim2.new(0, 2, 0, 2)
+luckyBtn.BackgroundColor3 = Color3.fromRGB(16, 110, 224)
+luckyBtn.BorderSizePixel = 0
+luckyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+luckyBtn.Font = Enum.Font.GothamBold
+luckyBtn.TextSize = 10
+luckyBtn.Text = "Lucky Spin"
+luckyBtn.Parent = segWrap
+round(luckyBtn, 6)
+
+local normalBtn = Instance.new("TextButton")
+normalBtn.Size = UDim2.new(0.5, -3, 1, -4)
+normalBtn.Position = UDim2.new(0.5, 1, 0, 2)
+normalBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 35)
+normalBtn.BorderSizePixel = 0
+normalBtn.TextColor3 = Color3.fromRGB(170, 170, 178)
+normalBtn.Font = Enum.Font.GothamBold
+normalBtn.TextSize = 10
+normalBtn.Text = "Normal Spin"
+normalBtn.Parent = segWrap
+round(normalBtn, 6)
+
+-- 4. Roll Count (tùy chọn giới hạn tối đa, để trống = roll tới khi trúng Target) + Delay
+local rollCountLabel = Instance.new("TextLabel")
+rollCountLabel.Size = UDim2.new(1, 0, 0, 15)
+rollCountLabel.Position = UDim2.new(0, 2, 0, 112)
+rollCountLabel.BackgroundTransparency = 1
+rollCountLabel.TextXAlignment = Enum.TextXAlignment.Left
+rollCountLabel.TextColor3 = Color3.fromRGB(244, 244, 246)
+rollCountLabel.Font = Enum.Font.GothamBold
+rollCountLabel.TextSize = 11
+rollCountLabel.Text = "Roll Count (trống = roll tới Target)"
+rollCountLabel.Parent = content
+
+local countDelayRow = Instance.new("Frame")
+countDelayRow.Size = UDim2.new(1, 0, 0, 26)
+countDelayRow.Position = UDim2.new(0, 0, 0, 129)
+countDelayRow.BackgroundTransparency = 1
+countDelayRow.Parent = content
+
+local rollCountBox = Instance.new("TextBox")
+rollCountBox.Size = UDim2.new(0.5, -3, 1, 0)
+rollCountBox.Position = UDim2.new(0, 0, 0, 0)
+rollCountBox.BackgroundColor3 = Color3.fromRGB(32, 32, 35)
+rollCountBox.BorderSizePixel = 0
+rollCountBox.TextColor3 = Color3.fromRGB(245, 245, 248)
+rollCountBox.PlaceholderText = ""
+rollCountBox.Text = Config.MaxRolls and tostring(Config.MaxRolls) or ""
+rollCountBox.Font = Enum.Font.GothamMedium
+rollCountBox.TextSize = 11
+rollCountBox.ClearTextOnFocus = false
+rollCountBox.Parent = countDelayRow
+round(rollCountBox, 7)
+stroke(rollCountBox, Color3.fromRGB(255, 255, 255), 1, 0.88)
+
+local delayBox = Instance.new("TextBox")
+delayBox.Size = UDim2.new(0.5, -3, 1, 0)
+delayBox.Position = UDim2.new(0.5, 3, 0, 0)
+delayBox.BackgroundColor3 = Color3.fromRGB(32, 32, 35)
+delayBox.BorderSizePixel = 0
+delayBox.TextColor3 = Color3.fromRGB(245, 245, 248)
+delayBox.PlaceholderText = "Delay: 0.15s"
+delayBox.Text = string.format("Delay: %.2fs", Config.DelaySeconds)
+delayBox.Font = Enum.Font.GothamBold
+delayBox.TextSize = 11
+delayBox.ClearTextOnFocus = false
+delayBox.Parent = countDelayRow
+round(delayBox, 7)
+stroke(delayBox, Color3.fromRGB(255, 255, 255), 1, 0.92)
+
+-- 5. Hàng nút Roll (xanh dương) + Auto Roll (Target): OFF
+local rollActionRow = Instance.new("Frame")
+rollActionRow.Size = UDim2.new(1, 0, 0, 27)
+rollActionRow.Position = UDim2.new(0, 0, 0, 161)
+rollActionRow.BackgroundTransparency = 1
+rollActionRow.Parent = content
+
+local rollOnceBtn = Instance.new("TextButton")
+rollOnceBtn.Size = UDim2.new(0.32, -3, 1, 0)
+rollOnceBtn.Position = UDim2.new(0, 0, 0, 0)
+rollOnceBtn.BackgroundColor3 = Color3.fromRGB(16, 110, 224)
+rollOnceBtn.BorderSizePixel = 0
+rollOnceBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+rollOnceBtn.Font = Enum.Font.GothamBold
+rollOnceBtn.TextSize = 11
+rollOnceBtn.Text = "Roll"
+rollOnceBtn.Parent = rollActionRow
+round(rollOnceBtn, 7)
+
+local autoRollBtn = Instance.new("TextButton")
+autoRollBtn.Size = UDim2.new(0.68, -3, 1, 0)
+autoRollBtn.Position = UDim2.new(0.32, 3, 0, 0)
+autoRollBtn.BackgroundColor3 = Color3.fromRGB(12, 145, 76)
+autoRollBtn.BorderSizePixel = 0
+autoRollBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+autoRollBtn.Font = Enum.Font.GothamBold
+autoRollBtn.TextSize = 11
+autoRollBtn.Text = "Auto Roll (Target): OFF"
+autoRollBtn.Parent = rollActionRow
+round(autoRollBtn, 7)
+
+-- 6. Hàng nút Auto Data Back: OFF + Data Back
+local dbActionRow = Instance.new("Frame")
+dbActionRow.Size = UDim2.new(1, 0, 0, 27)
+dbActionRow.Position = UDim2.new(0, 0, 0, 193)
+dbActionRow.BackgroundTransparency = 1
+dbActionRow.Parent = content
+
+local autoDbBtn = Instance.new("TextButton")
+autoDbBtn.Size = UDim2.new(0.58, -3, 1, 0)
+autoDbBtn.Position = UDim2.new(0, 0, 0, 0)
+autoDbBtn.BackgroundColor3 = Color3.fromRGB(48, 48, 54)
+autoDbBtn.BorderSizePixel = 0
+autoDbBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+autoDbBtn.Font = Enum.Font.GothamBold
+autoDbBtn.TextSize = 11
+autoDbBtn.Text = "Auto Data Back: OFF"
+autoDbBtn.Parent = dbActionRow
+round(autoDbBtn, 7)
+
+local manualDbBtn = Instance.new("TextButton")
+manualDbBtn.Size = UDim2.new(0.42, -3, 1, 0)
+manualDbBtn.Position = UDim2.new(0.58, 3, 0, 0)
+manualDbBtn.BackgroundColor3 = Color3.fromRGB(14, 92, 196)
+manualDbBtn.BorderSizePixel = 0
+manualDbBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+manualDbBtn.Font = Enum.Font.GothamBold
+manualDbBtn.TextSize = 11
+manualDbBtn.Text = "Data Back"
+manualDbBtn.Parent = dbActionRow
+round(manualDbBtn, 7)
+
+-- 7. Nút đỏ Tạm dừng ngay
+local stopBtn = Instance.new("TextButton")
+stopBtn.Size = UDim2.new(1, 0, 0, 27)
+stopBtn.Position = UDim2.new(0, 0, 0, 225)
+stopBtn.BackgroundColor3 = Color3.fromRGB(205, 45, 48)
+stopBtn.BorderSizePixel = 0
+stopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+stopBtn.Font = Enum.Font.GothamBold
+stopBtn.TextSize = 11
+stopBtn.Text = "Tạm dừng ngay"
+stopBtn.Parent = content
+round(stopBtn, 7)
+
+-- =========================================================
+-- LOGIC HOẠT ĐỘNG & SỰ KIỆN
+-- =========================================================
+local State = {
+	Running = false,
+	Paused = false,
+	Busy = false,
+	DataBacking = false,
+	LastStyle = nil,
+	LastRarity = nil,
+}
+
+if RefreshStylesEvent then
+	RefreshStylesEvent.OnClientEvent:Connect(function(data)
+		if type(data) == "table" then
+			State.LastStyle = data.Style or data.StyleName or data.Name or State.LastStyle
+			State.LastRarity = data.Rarity or State.LastRarity
+		elseif type(data) == "string" then
+			State.LastStyle = data
+		end
+	end)
+end
+
+if UltraRolledEvent then
+	UltraRolledEvent.OnClientEvent:Connect(function(styleName, rarity)
+		if type(styleName) == "string" then State.LastStyle = styleName end
+		State.LastRarity = (type(rarity) == "string") and rarity or "Ultra"
+	end)
+end
+
+local function setStatus(text)
+	statusLabel.Text = "Trạng thái: " .. tostring(text)
+end
+
+local function syncTargetBoxAndSave()
+	setTargetsFromText(targetBox.Text)
+	targetBox.Text = getTargetsText()
+	saveConfigToDisk()
+end
+
+local function refreshUI()
+	local isLucky = (Config.SpinType == "Lucky")
+	luckyBtn.BackgroundColor3 = isLucky and Color3.fromRGB(16, 110, 224) or Color3.fromRGB(32, 32, 35)
+	luckyBtn.TextColor3 = isLucky and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(170, 170, 178)
+	normalBtn.BackgroundColor3 = (not isLucky) and Color3.fromRGB(16, 110, 224) or Color3.fromRGB(32, 32, 35)
+	normalBtn.TextColor3 = (not isLucky) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(170, 170, 178)
+
+	delayBox.Text = string.format("Delay: %.2fs", Config.DelaySeconds)
+
+	autoRollBtn.Text = State.Running and "Auto Roll (Target): ON" or "Auto Roll (Target): OFF"
+	autoRollBtn.BackgroundColor3 = State.Running
+		and Color3.fromRGB(16, 175, 92)
+		or Color3.fromRGB(12, 145, 76)
+
+	autoDbBtn.Text = Config.AutoDataBack and "Auto Data Back: ON" or "Auto Data Back: OFF"
+	autoDbBtn.BackgroundColor3 = Config.AutoDataBack
+		and Color3.fromRGB(16, 110, 224)
+		or Color3.fromRGB(48, 48, 54)
+
+	topToggleBtn.Text = window.Visible and "Slimes Roll ▲" or "Slimes Roll ▼"
+end
+
+-- Cơ chế Data Back: UpdateKeybind("MouseButton1", true, "Spike\255\254") + Teleport tức thì
+local function triggerDataBack()
+	if State.DataBacking then return end
+	if not UpdateKeybindRemote then
+		setStatus("Thiếu UpdateKeybindRemote")
+		return
+	end
+
+	State.DataBacking = true
+	State.Running = false
+	State.Busy = false
+	refreshUI()
+	setStatus("Đang Data Back + Rejoin...")
+	saveConfigToDisk()
+
+	local corruptKeybind = "Spike" .. string.char(255, 254)
+	pcall(function()
+		UpdateKeybindRemote:InvokeServer("MouseButton1", true, corruptKeybind)
+	end)
+
+	local okTp, errTp = pcall(function()
+		TeleportService:Teleport(game.PlaceId, localPlayer)
+	end)
+	if not okTp then
+		State.DataBacking = false
+		setStatus("Lỗi Teleport: " .. tostring(errTp))
+	end
+end
+
+local function invokeRollOnce(isLucky)
+	if not RollRemote then
+		return false, "Thiếu StyleService.RF.Roll", "?", "?"
+	end
+
+	State.LastStyle = nil
+	State.LastRarity = nil
+
+	if SetFlagRemote then
+		pcall(function()
+			SetFlagRemote:InvokeServer("Style1")
+		end)
+	end
+
+	local ok, raw = pcall(function()
+		return RollRemote:InvokeServer(isLucky)
+	end)
+	if not ok then
+		return false, tostring(raw), "?", "?"
+	end
+
+	task.wait()
+
+	if type(raw) == "table" then
+		if raw.Success == false then
+			return false, tostring(raw.Message or raw.Reason or "Hết lượt quay"), "?", "?"
+		end
+		local sName = raw.StyleName or raw.Style or raw.Name or raw.Result or State.LastStyle or "Rolled"
+		local rName = raw.Rarity or raw.Tier or State.LastRarity or "?"
+		return true, tostring(sName), tostring(rName), tostring(sName)
+	elseif type(raw) == "string" and raw ~= "" then
+		return true, raw, tostring(State.LastRarity or "?"), raw
+	elseif raw == false then
+		return false, "Hết spin hoặc server từ chối", "?", "?"
+	else
+		local sName = tostring(State.LastStyle or "Rolled")
+		return true, sName, tostring(State.LastRarity or "?"), sName
+	end
+end
+
+-- Auto Roll tích hợp sẵn Roll Until Target, luôn giữ & lưu style đã nhập
+local function runAutoRoll()
+	if State.Busy or State.DataBacking then return end
+
+	syncTargetBoxAndSave()
+	local d = rollCountBox.Text:match("%d+")
+	if d then
+		Config.MaxRolls = math.clamp(math.floor(tonumber(d)), 1, 999)
+		rollCountBox.Text = tostring(Config.MaxRolls)
+	else
+		Config.MaxRolls = nil
+		rollCountBox.Text = ""
+	end
+	saveConfigToDisk()
+
+	if getTargetsText() == "" then
+		State.Running = false
+		setStatus("Chưa nhập Target Style")
+		refreshUI()
+		return
+	end
+
+	if ChangeSettingRemote then
+		pcall(function()
+			ChangeSettingRemote:InvokeServer("FastMode", true)
+		end)
+	end
+
+	local maxLimit = Config.MaxRolls -- nil = roll vô hạn cho tới khi trúng Target
+	State.Busy = true
+	State.Paused = false
+	State.Running = true
+	refreshUI()
+
+	local hitTarget = false
+	local stoppedByUser = false
+	local rolledAtLeastOnce = false
+	local wantLucky = (Config.SpinType == "Lucky")
+
+	local attempt = 0
+	while true do
+		if (not State.Running) or State.Paused then
+			stoppedByUser = true
+			break
+		end
+
+		if maxLimit and attempt >= maxLimit then
+			break
+		end
+
+		attempt += 1
+		setStatus(string.format("Đang roll #%d (tìm Target)...", attempt))
+
+		local ok, _, _, styleName = invokeRollOnce(wantLucky)
+		if not ok then
+			setStatus("Dừng: " .. tostring(styleName))
+			break
+		end
+
+		rolledAtLeastOnce = true
+		setStatus(string.format("#%d: %s", attempt, styleName))
+
+		if isTarget(styleName) then
+			hitTarget = true
+			saveConfigToDisk()
+			setStatus("Trúng Target: " .. styleName .. " (đã lưu)")
+			break
+		end
+
+		if State.Running and not State.Paused then
+			if Config.DelaySeconds > 0 then
+				task.wait(Config.DelaySeconds)
+			else
+				task.wait()
+			end
+		end
+	end
+
+	local canAutoDataBack = rolledAtLeastOnce
+		and (not hitTarget)
+		and (not stoppedByUser)
+		and (not State.Paused)
+		and Config.AutoDataBack
+
+	State.Running = false
+	State.Busy = false
+	refreshUI()
+
+	if stoppedByUser then
+		setStatus("Đã tạm dừng")
+		return
+	end
+
+	if canAutoDataBack then
+		triggerDataBack()
+	elseif not hitTarget then
+		setStatus("Chưa trúng Target (" .. tostring(attempt) .. " lượt)")
+	end
+end
+
+targetBox.FocusLost:Connect(function()
+	syncTargetBoxAndSave()
+end)
+
+luckyBtn.MouseButton1Click:Connect(function()
+	Config.SpinType = "Lucky"
+	saveConfigToDisk()
+	refreshUI()
+end)
+
+normalBtn.MouseButton1Click:Connect(function()
+	Config.SpinType = "Normal"
+	saveConfigToDisk()
+	refreshUI()
+end)
+
+rollCountBox.FocusLost:Connect(function()
+	local d = rollCountBox.Text:match("%d+")
+	if d then
+		Config.MaxRolls = math.clamp(math.floor(tonumber(d)), 1, 999)
+		rollCountBox.Text = tostring(Config.MaxRolls)
+	else
+		Config.MaxRolls = nil
+		rollCountBox.Text = ""
+	end
+	saveConfigToDisk()
+end)
+
+delayBox.Focused:Connect(function()
+	delayBox.Text = tostring(Config.DelaySeconds)
+end)
+
+delayBox.FocusLost:Connect(function()
+	local num = tonumber(delayBox.Text:match("[%d%.]+"))
+	if num and num >= 0 then
+		Config.DelaySeconds = math.clamp(num, 0, 60)
+	end
+	saveConfigToDisk()
+	refreshUI()
+end)
+
+rollOnceBtn.MouseButton1Click:Connect(function()
+	if State.Busy or State.DataBacking then return end
+	syncTargetBoxAndSave()
+	task.spawn(function()
+		State.Busy = true
+		setStatus("Đang roll 1 lượt...")
+		local ok, _, _, styleName = invokeRollOnce(Config.SpinType == "Lucky")
+		if ok then
+			setStatus("Ra: " .. tostring(styleName))
+		else
+			setStatus("Lỗi: " .. tostring(styleName))
+		end
+		State.Busy = false
+	end)
+end)
+
+autoRollBtn.MouseButton1Click:Connect(function()
+	if State.Running then
+		State.Paused = true
+		State.Running = false
+		refreshUI()
+		return
+	end
+	if State.Busy or State.DataBacking then return end
+	task.spawn(runAutoRoll)
+end)
+
+autoDbBtn.MouseButton1Click:Connect(function()
+	Config.AutoDataBack = not Config.AutoDataBack
+	saveConfigToDisk()
+	refreshUI()
+end)
+
+manualDbBtn.MouseButton1Click:Connect(function()
+	triggerDataBack()
+end)
+
+stopBtn.MouseButton1Click:Connect(function()
+	State.Paused = true
+	State.Running = false
+	setStatus("Đã tạm dừng ngay")
+	refreshUI()
+end)
+
+-- Nút đóng/tắt trên cùng: Slimes Roll ▲ / ▼
+topToggleBtn.MouseButton1Click:Connect(function()
+	window.Visible = not window.Visible
+	if window.Visible then
+		content.Visible = true
+		window.Size = UDim2.new(0, WIN_W, 0, WIN_H)
+	end
+	refreshUI()
+end)
+
+-- 3 nút góc phải trên: thu nhỏ / phóng to / đóng
+minBtn.MouseButton1Click:Connect(function()
+	content.Visible = not content.Visible
+	window.Size = content.Visible and UDim2.new(0, WIN_W, 0, WIN_H) or UDim2.new(0, WIN_W, 0, TOP_H)
+end)
+
+local maximized = false
+local prevSize, prevPos = window.Size, window.Position
+maxBtn.MouseButton1Click:Connect(function()
+	content.Visible = true
+	if not maximized then
+		prevSize = window.Size
+		prevPos = window.Position
+		window.Size = UDim2.new(0, 350, 0, 330)
+		maximized = true
+	else
+		window.Size = prevSize
+		window.Position = prevPos
+		maximized = false
+	end
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+	window.Visible = false
+	refreshUI()
+end)
+
+refreshUI()
