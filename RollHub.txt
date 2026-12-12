@@ -12,75 +12,11 @@ for _, name in ipairs({ "RollSpyMobile", "SlimesLevelRollUI", "SlimesRollUI", "R
 	if old then old:Destroy() end
 end
 
-local CONFIG_FILE = "RollHub_Config.json"
-local CACHE_FILE = "RollHub_Cache.json"
-local SOURCE_FILE = "RollHub_Source.lua"
-local SCRIPT_SOURCE_CACHE = nil
-
+local CONFIG_FILE = "RollHub_Config_v2.json"
 local KNOWN_STYLES_HINT = {
 	"Sanju",
 	"Kisuki",
 }
-
-local function getTeleportQueueFn()
-	if type(queue_on_teleport) == "function" then
-		return queue_on_teleport
-	end
-	if type(syn) == "table" and type(syn.queue_on_teleport) == "function" then
-		return syn.queue_on_teleport
-	end
-	if type(queueteleport) == "function" then
-		return queueteleport
-	end
-	if type(fluxus) == "table" and type(fluxus.queue_on_teleport) == "function" then
-		return fluxus.queue_on_teleport
-	end
-	return nil
-end
-
-local function captureScriptSource()
-	if SCRIPT_SOURCE_CACHE and #SCRIPT_SOURCE_CACHE > 100 then
-		return SCRIPT_SOURCE_CACHE
-	end
-
-	pcall(function()
-		if debug and debug.info then
-			local src = debug.info(1, "s")
-			if type(src) == "string" and src ~= "" and isfile and readfile and isfile(src) then
-				local content = readfile(src)
-				if type(content) == "string" and #content > 100 then
-					SCRIPT_SOURCE_CACHE = content
-				end
-			end
-		end
-	end)
-
-	if (not SCRIPT_SOURCE_CACHE or #SCRIPT_SOURCE_CACHE <= 100) and isfile and readfile then
-		for _, candidateName in ipairs({ SOURCE_FILE, "RollHub.txt", "RollHub.lua", "HubRoll.txt", "RollSlimes.txt", "Roll_Slimes_10.txt" }) do
-			pcall(function()
-				if isfile(candidateName) then
-					local content = readfile(candidateName)
-					if type(content) == "string" and #content > 100 and string.find(content, "SlimesRollUI", 1, true) then
-						SCRIPT_SOURCE_CACHE = content
-					end
-				end
-			end)
-			if SCRIPT_SOURCE_CACHE and #SCRIPT_SOURCE_CACHE > 100 then
-				break
-			end
-		end
-	end
-
-	if SCRIPT_SOURCE_CACHE and #SCRIPT_SOURCE_CACHE > 100 and writefile then
-		pcall(function()
-			writefile(SOURCE_FILE, SCRIPT_SOURCE_CACHE)
-		end)
-	end
-
-	return SCRIPT_SOURCE_CACHE
-end
-
-captureScriptSource()
 
 local function getKnitServices()
 	local packages = ReplicatedStorage:FindFirstChild("Packages")
@@ -143,7 +79,6 @@ local Config = {
 	MaxRolls = 10,
 	DelaySeconds = 0.15,
 	AutoRollbackRejoin = true,
-	AutoExecuteAfterRejoin = true,
 	TargetStyles = { sanju = "Sanju", kisuki = "Kisuki" },
 }
 
@@ -205,71 +140,20 @@ local function buildConfigPayload()
 		MaxRolls = Config.MaxRolls,
 		DelaySeconds = Config.DelaySeconds,
 		AutoRollbackRejoin = Config.AutoRollbackRejoin,
-		AutoExecuteAfterRejoin = Config.AutoExecuteAfterRejoin,
 		TargetText = getTargetsText(),
 	}
 end
 
-local TELEPORT_QUEUED_ONCE = false
-local function armTeleportAutoExecute(forceRequeue)
-	if not Config.AutoExecuteAfterRejoin then return false end
-	if TELEPORT_QUEUED_ONCE and not forceRequeue then return true end
-
-	local qfn = getTeleportQueueFn()
-	if not qfn then return false end
-
-	local src = captureScriptSource()
-	local payloadCode = nil
-
-	if src and #src > 100 then
-		payloadCode = src
-	elseif isfile and readfile and isfile(SOURCE_FILE) then
-		payloadCode = string.format('if isfile and readfile and isfile(%q) then loadstring(readfile(%q))() end', SOURCE_FILE, SOURCE_FILE)
-	end
-
-	if payloadCode and payloadCode ~= "" then
-		local ok = pcall(function()
-			qfn(payloadCode)
-		end)
-		if ok then
-			TELEPORT_QUEUED_ONCE = true
-			return true
-		end
-	end
-	return false
-end
-
-local function saveConfigAndCache(resumeOnRejoin)
+local function saveConfig()
+	if not writefile then return end
 	local payload = buildConfigPayload()
-	if writefile then
-		pcall(function()
-			writefile(CONFIG_FILE, HttpService:JSONEncode(payload))
-		end)
-		if Config.AutoExecuteAfterRejoin then
-			pcall(function()
-				writefile(CACHE_FILE, HttpService:JSONEncode({
-					SavedAt = os.time(),
-					ResumeAutoRoll = (resumeOnRejoin == true),
-					Config = payload,
-				}))
-			end)
-		elseif isfile and delfile then
-			pcall(function()
-				if isfile(CACHE_FILE) then
-					delfile(CACHE_FILE)
-				end
-			end)
-		end
-	end
-
-	if Config.AutoExecuteAfterRejoin then
-		armTeleportAutoExecute(false)
-	end
+	pcall(function()
+		writefile(CONFIG_FILE, HttpService:JSONEncode(payload))
+	end)
 end
 
-local function loadConfigAndCache()
-	if not (isfile and readfile) then return false end
-	local shouldResume = false
+local function loadConfig()
+	if not (isfile and readfile) then return end
 	pcall(function()
 		if isfile(CONFIG_FILE) then
 			local decoded = HttpService:JSONDecode(readfile(CONFIG_FILE))
@@ -286,32 +170,15 @@ local function loadConfigAndCache()
 				if decoded.AutoRollbackRejoin ~= nil then
 					Config.AutoRollbackRejoin = (decoded.AutoRollbackRejoin == true)
 				end
-				if decoded.AutoExecuteAfterRejoin ~= nil then
-					Config.AutoExecuteAfterRejoin = (decoded.AutoExecuteAfterRejoin == true)
-				end
 				if type(decoded.TargetText) == "string" then
 					setTargetsFromText(decoded.TargetText)
 				end
 			end
 		end
-
-		if isfile(CACHE_FILE) then
-			local cacheDecoded = HttpService:JSONDecode(readfile(CACHE_FILE))
-			if type(cacheDecoded) == "table" then
-				if Config.AutoExecuteAfterRejoin and cacheDecoded.ResumeAutoRoll == true then
-					shouldResume = true
-				end
-			end
-		end
-
-		if Config.AutoExecuteAfterRejoin then
-			armTeleportAutoExecute(false)
-		end
 	end)
-	return shouldResume
 end
 
-local autoResumeAfterRejoin = loadConfigAndCache()
+loadConfig()
 
 -- =========================================================
 -- GIAO DIỆN MENU NHỎ GỌN (ROLLHUB)
@@ -629,39 +496,27 @@ autoRollBtn.Text = "Auto Roll: OFF"
 autoRollBtn.Parent = bodyFrame
 round(autoRollBtn, 6)
 
--- 6. Auto Data Back | Auto Execute | Data Back
+-- 6. Auto Data Back | Data Back
 local autoDataBackBtn = Instance.new("TextButton")
-autoDataBackBtn.Size = UDim2.new(0.36, 0, 0, 27)
+autoDataBackBtn.Size = UDim2.new(0.58, 0, 0, 27)
 autoDataBackBtn.Position = UDim2.new(0, 0, 0, 202)
 autoDataBackBtn.BackgroundColor3 = Color3.fromRGB(24, 118, 232)
 autoDataBackBtn.BorderSizePixel = 0
 autoDataBackBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 autoDataBackBtn.Font = Enum.Font.GothamBold
-autoDataBackBtn.TextSize = 9
+autoDataBackBtn.TextSize = 10
 autoDataBackBtn.Text = "Auto Data Back: ON"
 autoDataBackBtn.Parent = bodyFrame
 round(autoDataBackBtn, 6)
 
-local autoExecBtn = Instance.new("TextButton")
-autoExecBtn.Size = UDim2.new(0.36, 0, 0, 27)
-autoExecBtn.Position = UDim2.new(0.375, 0, 0, 202)
-autoExecBtn.BackgroundColor3 = Color3.fromRGB(24, 118, 232)
-autoExecBtn.BorderSizePixel = 0
-autoExecBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-autoExecBtn.Font = Enum.Font.GothamBold
-autoExecBtn.TextSize = 9
-autoExecBtn.Text = "Auto Execute: ON"
-autoExecBtn.Parent = bodyFrame
-round(autoExecBtn, 6)
-
 local dataBackNowBtn = Instance.new("TextButton")
-dataBackNowBtn.Size = UDim2.new(0.25, 0, 0, 27)
-dataBackNowBtn.Position = UDim2.new(0.75, 0, 0, 202)
+dataBackNowBtn.Size = UDim2.new(0.40, 0, 0, 27)
+dataBackNowBtn.Position = UDim2.new(0.60, 0, 0, 202)
 dataBackNowBtn.BackgroundColor3 = Color3.fromRGB(24, 118, 232)
 dataBackNowBtn.BorderSizePixel = 0
 dataBackNowBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 dataBackNowBtn.Font = Enum.Font.GothamBold
-dataBackNowBtn.TextSize = 9
+dataBackNowBtn.TextSize = 10
 dataBackNowBtn.Text = "Data Back"
 dataBackNowBtn.Parent = bodyFrame
 round(dataBackNowBtn, 6)
@@ -680,7 +535,7 @@ stopImmBtn.Parent = bodyFrame
 round(stopImmBtn, 6)
 
 -- =========================================================
--- LOGIC ROLL, AUTO EXECUTE & DATA BACK
+-- LOGIC ROLL & DATA BACK (KHÔNG AUTO EXECUTE, KHÔNG TỰ ROLL)
 -- =========================================================
 local State = {
 	Running = false,
@@ -726,7 +581,7 @@ local function syncInputsAndSave()
 	end
 	delayBox.Text = string.format("Delay: %ss", tostring(Config.DelaySeconds))
 
-	saveConfigAndCache(false)
+	saveConfig()
 end
 
 local function refreshUI()
@@ -751,14 +606,12 @@ local function refreshUI()
 	autoDataBackBtn.Text = Config.AutoRollbackRejoin and "Auto Data Back: ON" or "Auto Data Back: OFF"
 	autoDataBackBtn.BackgroundColor3 = Config.AutoRollbackRejoin and Color3.fromRGB(24, 118, 232) or Color3.fromRGB(52, 54, 62)
 
-	autoExecBtn.Text = Config.AutoExecuteAfterRejoin and "Auto Execute: ON" or "Auto Execute: OFF"
-	autoExecBtn.BackgroundColor3 = Config.AutoExecuteAfterRejoin and Color3.fromRGB(24, 118, 232) or Color3.fromRGB(52, 54, 62)
-
 	topToggleBtn.Text = window.Visible and "RollHub ^" or "RollHub v"
 end
 
-local function triggerDataBack(resumeAfterTp, reasonNote)
+local function triggerDataBack(reasonNote)
 	if State.DataBacking then return end
+	refreshRemoteRefs()
 	if not UpdateKeybindRemote then
 		setStatus("Thiếu UpdateKeybindRemote (không Data Back)")
 		return
@@ -770,9 +623,7 @@ local function triggerDataBack(resumeAfterTp, reasonNote)
 	refreshUI()
 	setStatus("Data Back (" .. tostring(reasonNote or "Hoàn tất") .. ") -> Rejoin...")
 
-	local shouldResume = (resumeAfterTp == true) and Config.AutoExecuteAfterRejoin
-	saveConfigAndCache(shouldResume)
-	armTeleportAutoExecute(true)
+	saveConfig()
 
 	local corruptKeybind = "Spike" .. string.char(255, 254)
 	pcall(function()
@@ -785,7 +636,6 @@ local function triggerDataBack(resumeAfterTp, reasonNote)
 	end)
 	if not okTp then
 		State.DataBacking = false
-		saveConfigAndCache(false)
 		setStatus("Lỗi Teleport: " .. tostring(errTp))
 	end
 end
@@ -857,6 +707,7 @@ local function parseRollResponse(results)
 end
 
 local function invokeRollStrict(wantLucky)
+	refreshRemoteRefs()
 	if not RollRemote then
 		return false, "Thiếu RollRemote", "?", "?", false
 	end
@@ -872,6 +723,7 @@ local function invokeRollStrict(wantLucky)
 end
 
 local function prepareGameBeforeRoll()
+	refreshRemoteRefs()
 	if SetFlagRemote then
 		pcall(function() SetFlagRemote:InvokeServer("Style1") end)
 	end
@@ -888,15 +740,14 @@ local function runAutoRoll()
 
 	if getTargetsText() == "" then
 		State.Running = false
-		saveConfigAndCache(false)
 		setStatus("Chưa nhập Target Style")
 		refreshUI()
 		return
 	end
 
+	refreshRemoteRefs()
 	if not RollRemote then
 		State.Running = false
-		saveConfigAndCache(false)
 		setStatus("Không tìm thấy RollRemote")
 		refreshUI()
 		return
@@ -955,7 +806,6 @@ local function runAutoRoll()
 
 		if isTarget(styleName) then
 			hitTarget = true
-			saveConfigAndCache(false)
 			setStatus("Trúng Target: " .. tostring(styleName))
 			break
 		end
@@ -980,18 +830,15 @@ local function runAutoRoll()
 	refreshUI()
 
 	if stoppedByUser then
-		saveConfigAndCache(false)
 		setStatus(string.format("Đã dừng tại %d/%d", attempt, maxLimit))
 		return
 	end
 
 	if canRollbackRejoin then
 		local note = outOfSpinsFlag and ("Hết lượt ở " .. tostring(attempt) .. "/" .. tostring(maxLimit)) or (tostring(attempt) .. "/" .. tostring(maxLimit))
-		triggerDataBack(true, note)
+		triggerDataBack(note)
 		return
 	end
-
-	saveConfigAndCache(false)
 
 	if fatalErrorText then
 		setStatus(string.format("Dừng (%d/%d): %s", attempt, maxLimit, fatalErrorText))
@@ -1017,14 +864,14 @@ end)
 decCountBtn.MouseButton1Click:Connect(function()
 	Config.MaxRolls = normalizeSpinCount(Config.MaxRolls - 1)
 	spinCountBox.Text = tostring(Config.MaxRolls)
-	saveConfigAndCache(false)
+	saveConfig()
 	setStatus("Spin count: " .. tostring(Config.MaxRolls))
 end)
 
 incCountBtn.MouseButton1Click:Connect(function()
 	Config.MaxRolls = normalizeSpinCount(Config.MaxRolls + 1)
 	spinCountBox.Text = tostring(Config.MaxRolls)
-	saveConfigAndCache(false)
+	saveConfig()
 	setStatus("Spin count: " .. tostring(Config.MaxRolls))
 end)
 
@@ -1038,7 +885,7 @@ luckyTabBtn.MouseButton1Click:Connect(function()
 		return
 	end
 	Config.SpinType = "Lucky"
-	saveConfigAndCache(false)
+	saveConfig()
 	refreshUI()
 	setStatus("Đã chọn Lucky Spin")
 end)
@@ -1049,7 +896,7 @@ normalTabBtn.MouseButton1Click:Connect(function()
 		return
 	end
 	Config.SpinType = "Normal"
-	saveConfigAndCache(false)
+	saveConfig()
 	refreshUI()
 	setStatus("Đã chọn Normal Spin")
 end)
@@ -1058,7 +905,6 @@ autoRollBtn.MouseButton1Click:Connect(function()
 	if State.Running then
 		State.Paused = true
 		State.Running = false
-		saveConfigAndCache(false)
 		refreshUI()
 		setStatus("Đã tắt Auto Roll")
 		return
@@ -1069,39 +915,19 @@ end)
 
 autoDataBackBtn.MouseButton1Click:Connect(function()
 	Config.AutoRollbackRejoin = not Config.AutoRollbackRejoin
-	saveConfigAndCache(false)
-	refreshUI()
-end)
-
-autoExecBtn.MouseButton1Click:Connect(function()
-	Config.AutoExecuteAfterRejoin = not Config.AutoExecuteAfterRejoin
-	if Config.AutoExecuteAfterRejoin then
-		local okQueue = armTeleportAutoExecute(true)
-		saveConfigAndCache(false)
-		setStatus(okQueue and "Auto Execute: ON (Đã nạp)" or "Auto Execute: ON (Chờ TP)")
-	else
-		saveConfigAndCache(false)
-		setStatus("Auto Execute: OFF")
-	end
+	saveConfig()
 	refreshUI()
 end)
 
 dataBackNowBtn.MouseButton1Click:Connect(function()
-	triggerDataBack(false, "Thủ công")
+	triggerDataBack("Thủ công")
 end)
 
 stopImmBtn.MouseButton1Click:Connect(function()
 	State.Paused = true
 	State.Running = false
-	saveConfigAndCache(false)
 	refreshUI()
 	setStatus("Đã tạm dừng ngay")
-end)
-
-localPlayer.OnTeleport:Connect(function()
-	if Config.AutoExecuteAfterRejoin then
-		armTeleportAutoExecute(true)
-	end
 end)
 
 topToggleBtn.MouseButton1Click:Connect(function()
@@ -1140,37 +966,4 @@ closeBtn.MouseButton1Click:Connect(function()
 end)
 
 refreshUI()
-
-if autoResumeAfterRejoin and getTargetsText() ~= "" then
-	saveConfigAndCache(false)
-	task.spawn(function()
-		setStatus("Auto Execute: Đợi tải game...")
-		if not game:IsLoaded() then
-			game.Loaded:Wait()
-		end
-
-		local waitCount = 0
-		while (not RollRemote) and waitCount < 80 do
-			waitCount += 1
-			Services = getKnitServices()
-			StyleService = Services and Services:FindFirstChild("StyleService")
-			RollRemote = StyleService and StyleService:FindFirstChild("RF") and StyleService.RF:FindFirstChild("Roll")
-			task.wait(0.25)
-		end
-
-		task.wait(1.2)
-
-		if not RollRemote then
-			setStatus("Auto Execute: Thiếu RollRemote (đã dừng)")
-			return
-		end
-
-		if (not State.Running) and (not State.Busy) and (not State.DataBacking) then
-			setStatus("Auto Execute: Đang roll tiếp...")
-			runAutoRoll()
-		end
-	end)
-else
-	saveConfigAndCache(false)
-	setStatus("Sẵn sàng (Auto Roll: OFF)")
-end
+setStatus("Sẵn sàng (Auto Roll: OFF)")
