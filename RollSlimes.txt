@@ -1,0 +1,1275 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+
+for _, name in ipairs({ "RollSpyMobile", "SlimesLevelRollUI", "RemoteScannerMobile", "SlimesCaptureSpy" }) do
+	local old = playerGui:FindFirstChild(name)
+	if old then old:Destroy() end
+end
+
+-- Lấy trực tiếp các Service của sleitnick_knit@1.7.0
+local function getKnitServices()
+	local packages = ReplicatedStorage:FindFirstChild("Packages")
+	local index = packages and packages:FindFirstChild("_Index")
+	local knitPkg = index and index:FindFirstChild("sleitnick_knit@1.7.0")
+	local knit = knitPkg and knitPkg:FindFirstChild("knit")
+	return knit and knit:FindFirstChild("Services")
+end
+
+local Services = getKnitServices()
+local StyleService = Services and Services:FindFirstChild("StyleService")
+local SettingsService = Services and Services:FindFirstChild("SettingsService")
+local GameService = Services and Services:FindFirstChild("GameService")
+
+local RollRemote = StyleService and StyleService:FindFirstChild("RF") and StyleService.RF:FindFirstChild("Roll")
+local ChangeSettingRemote = SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("ChangeSetting")
+local UpdateKeybindRemote = SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("UpdateKeybind")
+local SetFlagRemote = GameService and GameService:FindFirstChild("RF") and GameService.RF:FindFirstChild("SetFlag")
+
+local RefreshStylesEvent = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("RefreshStyles")
+local UltraRolledEvent = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("UltraRolled")
+
+-- Fallback quét tự động nếu game cập nhật version Knit
+if (not RollRemote or not UpdateKeybindRemote) and ReplicatedStorage:FindFirstChild("Packages") then
+	for _, desc in ipairs(ReplicatedStorage.Packages:GetDescendants()) do
+		if desc:IsA("RemoteFunction") and desc.Name == "Roll" and string.find(desc:GetFullName(), "StyleService", 1, true) then
+			RollRemote = desc
+		elseif desc:IsA("RemoteFunction") and desc.Name == "UpdateKeybind" and string.find(desc:GetFullName(), "SettingsService", 1, true) then
+			UpdateKeybindRemote = desc
+		elseif desc:IsA("RemoteFunction") and desc.Name == "SetFlag" and string.find(desc:GetFullName(), "GameService", 1, true) then
+			SetFlagRemote = desc
+		elseif desc:IsA("RemoteFunction") and desc.Name == "ChangeSetting" and string.find(desc:GetFullName(), "SettingsService", 1, true) then
+			ChangeSettingRemote = desc
+		elseif desc:IsA("RemoteEvent") and desc.Name == "RefreshStyles" and string.find(desc:GetFullName(), "StyleService", 1, true) then
+			RefreshStylesEvent = desc
+		elseif desc:IsA("RemoteEvent") and desc.Name == "UltraRolled" and string.find(desc:GetFullName(), "StyleService", 1, true) then
+			UltraRolledEvent = desc
+		end
+	end
+end
+
+local CONFIG_FILE = "SlimesLevel_RollConfig.json"
+
+local Config = {
+	SpinType = "Lucky", -- "Lucky" | "Normal"
+	MaxRolls = 5,
+	DelaySeconds = 0.05,
+	AutoDataBack = true,
+	TargetStyles = {},
+}
+
+local function setTargetsFromText(raw)
+	local map, count = {}, 0
+	for part in string.gmatch(raw or "", "[^,]+") do
+		local clean = part:match("^%s*(.-)%s*$")
+		if clean ~= "" then
+			map[string.lower(clean)] = clean
+			count += 1
+		end
+	end
+	Config.TargetStyles = map
+	return count
+end
+
+local function getTargetsText()
+	local arr = {}
+	for _, v in pairs(Config.TargetStyles) do
+		table.insert(arr, v)
+	end
+	table.sort(arr)
+	return table.concat(arr, ", ")
+end
+
+local function isTarget(styleName)
+	if not styleName or styleName == "" then return false end
+	local clean = string.lower(tostring(styleName):match("^%s*(.-)%s*$"))
+	if Config.TargetStyles[clean] ~= nil then
+		return true
+	end
+	for k in pairs(Config.TargetStyles) do
+		if string.find(clean, k, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function saveConfigToDisk()
+	if not writefile then return end
+	pcall(function()
+		writefile(CONFIG_FILE, HttpService:JSONEncode({
+			SpinType = Config.SpinType,
+			MaxRolls = Config.MaxRolls,
+			DelaySeconds = Config.DelaySeconds,
+			AutoDataBack = Config.AutoDataBack,
+			TargetText = getTargetsText(),
+		}))
+	end)
+end
+
+local function loadConfigFromDisk()
+	if not (isfile and readfile) then return end
+	pcall(function()
+		if isfile(CONFIG_FILE) then
+			local decoded = HttpService:JSONDecode(readfile(CONFIG_FILE))
+			if type(decoded) == "table" then
+				if decoded.SpinType == "Lucky" or decoded.SpinType == "Normal" then
+					Config.SpinType = decoded.SpinType
+				end
+				if tonumber(decoded.MaxRolls) then
+					Config.MaxRolls = math.clamp(math.floor(tonumber(decoded.MaxRolls)), 1, 25)
+				end
+				if tonumber(decoded.DelaySeconds) and tonumber(decoded.DelaySeconds) >= 0 then
+					Config.DelaySeconds = tonumber(decoded.DelaySeconds)
+				end
+				if decoded.AutoDataBack ~= nil then
+					Config.AutoDataBack = decoded.AutoDataBack == true
+				end
+				if type(decoded.TargetText) == "string" and decoded.TargetText ~= "" then
+					setTargetsFromText(decoded.TargetText)
+				end
+			end
+		end
+	end)
+end
+
+loadConfigFromDisk()
+
+-- =====================================================================
+-- FLUENT DARK UI (GIỐNG VIDEO)
+-- =====================================================================
+local Theme = {
+	WindowBg = Color3.fromRGB(24, 24, 28),
+	SidebarBg = Color3.fromRGB(20, 20, 24),
+	CardBg = Color3.fromRGB(33, 33, 39),
+	CardHover = Color3.fromRGB(40, 40, 48),
+	InputBg = Color3.fromRGB(22, 22, 27),
+	Border = Color3.fromRGB(54, 54, 62),
+	Accent = Color3.fromRGB(56, 165, 245),
+	TextPrimary = Color3.fromRGB(242, 244, 248),
+	TextSecondary = Color3.fromRGB(155, 160, 170),
+	ToggleOff = Color3.fromRGB(56, 56, 64),
+}
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SlimesLevelRollUI"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 999999
+gui.Parent = playerGui
+
+local function addCorner(inst, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 8)
+	c.Parent = inst
+	return c
+end
+
+local function addStroke(inst, color, thickness, transparency)
+	local s = Instance.new("UIStroke")
+	s.Color = color or Theme.Border
+	s.Thickness = thickness or 1
+	s.Transparency = transparency or 0
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = inst
+	return s
+end
+
+-- Hỗ trợ kéo thả mượt trên cả Mobile & PC
+local function makeDraggable(dragHandle, targetFrame, onClickCallback)
+	local dragging = false
+	local moved = false
+	local dragStart, startPos
+
+	dragHandle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			moved = false
+			dragStart = input.Position
+			startPos = targetFrame.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			if delta.Magnitude > 5 then
+				moved = true
+			end
+			targetFrame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+			dragging = false
+			if not moved and onClickCallback then
+				onClickCallback()
+			end
+		end
+	end)
+end
+
+-- =====================================================================
+-- TOAST NOTIFICATION GÓC DƯỚI BÊN PHẢI (GIỐNG VIDEO)
+-- =====================================================================
+local toastHolder = Instance.new("Frame")
+toastHolder.Name = "ToastHolder"
+toastHolder.Size = UDim2.new(0, 255, 0, 300)
+toastHolder.Position = UDim2.new(1, -269, 1, -314)
+toastHolder.BackgroundTransparency = 1
+toastHolder.ZIndex = 40
+toastHolder.Parent = gui
+
+local toastLayout = Instance.new("UIListLayout")
+toastLayout.Padding = UDim.new(0, 6)
+toastLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+toastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+toastLayout.SortOrder = Enum.SortOrder.LayoutOrder
+toastLayout.Parent = toastHolder
+
+local toastOrder = 0
+local function notify(titleText, bodyText, duration)
+	toastOrder += 1
+	local card = Instance.new("Frame")
+	card.LayoutOrder = toastOrder
+	card.Size = UDim2.new(1, 0, 0, 0)
+	card.AutomaticSize = Enum.AutomaticSize.Y
+	card.BackgroundColor3 = Theme.WindowBg
+	card.BackgroundTransparency = 0.08
+	card.ZIndex = 41
+	card.Parent = toastHolder
+	addCorner(card, 8)
+	addStroke(card, Theme.Border, 1, 0.2)
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 8)
+	pad.PaddingBottom = UDim.new(0, 8)
+	pad.PaddingLeft = UDim.new(0, 11)
+	pad.PaddingRight = UDim.new(0, 11)
+	pad.Parent = card
+
+	local vList = Instance.new("UIListLayout")
+	vList.Padding = UDim.new(0, 2)
+	vList.SortOrder = Enum.SortOrder.LayoutOrder
+	vList.Parent = card
+
+	local tLabel = Instance.new("TextLabel")
+	tLabel.LayoutOrder = 1
+	tLabel.Size = UDim2.new(1, 0, 0, 16)
+	tLabel.BackgroundTransparency = 1
+	tLabel.TextXAlignment = Enum.TextXAlignment.Left
+	tLabel.Font = Enum.Font.GothamBold
+	tLabel.TextSize = 12
+	tLabel.TextColor3 = Theme.TextPrimary
+	tLabel.Text = tostring(titleText or "Style")
+	tLabel.ZIndex = 42
+	tLabel.Parent = card
+
+	local bLabel = Instance.new("TextLabel")
+	bLabel.LayoutOrder = 2
+	bLabel.Size = UDim2.new(1, 0, 0, 0)
+	bLabel.AutomaticSize = Enum.AutomaticSize.Y
+	bLabel.BackgroundTransparency = 1
+	bLabel.TextXAlignment = Enum.TextXAlignment.Left
+	bLabel.TextWrapped = true
+	bLabel.Font = Enum.Font.Gotham
+	bLabel.TextSize = 11
+	bLabel.TextColor3 = Theme.TextSecondary
+	bLabel.Text = tostring(bodyText or "")
+	bLabel.ZIndex = 42
+	bLabel.Parent = card
+
+	task.delay(duration or 3.2, function()
+		if card and card.Parent then
+			local tween = TweenService:Create(card, TweenInfo.new(0.22), { BackgroundTransparency = 1 })
+			tween:Play()
+			tLabel.TextTransparency = 0.5
+			bLabel.TextTransparency = 0.5
+			task.wait(0.22)
+			if card then card:Destroy() end
+		end
+	end)
+end
+
+-- =====================================================================
+-- TOP PILL THU GỌN Ở CẠNH TRÊN (GIỐNG VIDEO)
+-- =====================================================================
+local topPill = Instance.new("TextButton")
+topPill.Name = "TopPill"
+topPill.Size = UDim2.new(0, 148, 0, 30)
+topPill.Position = UDim2.new(0.5, -74, 0, 6)
+topPill.BackgroundColor3 = Theme.WindowBg
+topPill.BackgroundTransparency = 0.08
+topPill.Text = ""
+topPill.AutoButtonColor = false
+topPill.ZIndex = 20
+topPill.Parent = gui
+addCorner(topPill, 15)
+addStroke(topPill, Theme.Border, 1, 0.15)
+
+local pillIcon = Instance.new("ImageLabel")
+pillIcon.Size = UDim2.new(0, 16, 0, 16)
+pillIcon.Position = UDim2.new(0, 10, 0.5, -8)
+pillIcon.BackgroundTransparency = 1
+pillIcon.Image = "rbxassetid://102358855796513"
+pillIcon.ZIndex = 21
+pillIcon.Parent = topPill
+
+local pillText = Instance.new("TextLabel")
+pillText.Size = UDim2.new(1, -34, 1, 0)
+pillText.Position = UDim2.new(0, 30, 0, 0)
+pillText.BackgroundTransparency = 1
+pillText.TextXAlignment = Enum.TextXAlignment.Left
+pillText.Font = Enum.Font.GothamBold
+pillText.TextSize = 11
+pillText.TextColor3 = Theme.TextPrimary
+pillText.Text = "Auto Roll (Fast)"
+pillText.ZIndex = 21
+pillText.Parent = topPill
+
+-- =====================================================================
+-- CỬA SỔ CHÍNH (SIDEBAR TRÁI + NỘI DUNG PHẢI)
+-- =====================================================================
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainWindow"
+mainFrame.Size = UDim2.new(0, 470, 0, 305)
+mainFrame.Position = UDim2.new(0.5, -235, 0.5, -152)
+mainFrame.BackgroundColor3 = Theme.WindowBg
+mainFrame.BackgroundTransparency = 0.08
+mainFrame.ClipsDescendants = true
+mainFrame.Visible = true
+mainFrame.ZIndex = 10
+mainFrame.Parent = gui
+addCorner(mainFrame, 10)
+addStroke(mainFrame, Theme.Border, 1, 0.1)
+
+-- Thanh tiêu đề trên cùng
+local topBar = Instance.new("Frame")
+topBar.Name = "TopBar"
+topBar.Size = UDim2.new(1, 0, 0, 44)
+topBar.BackgroundTransparency = 1
+topBar.ZIndex = 11
+topBar.Parent = mainFrame
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -90, 0, 18)
+titleLabel.Position = UDim2.new(0, 14, 0, 6)
+titleLabel.BackgroundTransparency = 1
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 13
+titleLabel.TextColor3 = Theme.TextPrimary
+titleLabel.Text = "Auto Roll (Fast)"
+titleLabel.ZIndex = 12
+titleLabel.Parent = topBar
+
+local subTitleLabel = Instance.new("TextLabel")
+subTitleLabel.Size = UDim2.new(1, -90, 0, 14)
+subTitleLabel.Position = UDim2.new(0, 14, 0, 23)
+subTitleLabel.BackgroundTransparency = 1
+subTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+subTitleLabel.Font = Enum.Font.Gotham
+subTitleLabel.TextSize = 10
+subTitleLabel.TextColor3 = Theme.TextSecondary
+subTitleLabel.Text = "SlimesLevel • " .. ((RollRemote and UpdateKeybindRemote) and "Sẵn sàng" or "Thiếu Remote")
+subTitleLabel.ZIndex = 12
+subTitleLabel.Parent = topBar
+
+-- Nút thu nhỏ (—) và đóng (×) góc trên bên phải
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 26, 0, 26)
+minBtn.Position = UDim2.new(1, -60, 0, 9)
+minBtn.BackgroundTransparency = 1
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 14
+minBtn.TextColor3 = Theme.TextSecondary
+minBtn.Text = "—"
+minBtn.ZIndex = 12
+minBtn.Parent = topBar
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 26, 0, 26)
+closeBtn.Position = UDim2.new(1, -32, 0, 9)
+closeBtn.BackgroundTransparency = 1
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 15
+closeBtn.TextColor3 = Theme.TextSecondary
+closeBtn.Text = "×"
+closeBtn.ZIndex = 12
+closeBtn.Parent = topBar
+
+-- Đường kẻ ngang dưới TopBar
+local topDivider = Instance.new("Frame")
+topDivider.Size = UDim2.new(1, 0, 0, 1)
+topDivider.Position = UDim2.new(0, 0, 0, 44)
+topDivider.BackgroundColor3 = Theme.Border
+topDivider.BackgroundTransparency = 0.4
+topDivider.BorderSizePixel = 0
+topDivider.ZIndex = 11
+topDivider.Parent = mainFrame
+
+-- Sidebar bên trái
+local sidebar = Instance.new("Frame")
+sidebar.Name = "Sidebar"
+sidebar.Size = UDim2.new(0, 126, 1, -45)
+sidebar.Position = UDim2.new(0, 0, 0, 45)
+sidebar.BackgroundColor3 = Theme.SidebarBg
+sidebar.BackgroundTransparency = 0.35
+sidebar.BorderSizePixel = 0
+sidebar.ZIndex = 11
+sidebar.Parent = mainFrame
+
+local sidePad = Instance.new("UIPadding")
+sidePad.PaddingTop = UDim.new(0, 8)
+sidePad.PaddingBottom = UDim.new(0, 8)
+sidePad.PaddingLeft = UDim.new(0, 8)
+sidePad.PaddingRight = UDim.new(0, 8)
+sidePad.Parent = sidebar
+
+local sideList = Instance.new("UIListLayout")
+sideList.Padding = UDim.new(0, 4)
+sideList.SortOrder = Enum.SortOrder.LayoutOrder
+sideList.Parent = sidebar
+
+-- Đường kẻ dọc phân cách Sidebar & Content
+local sideDivider = Instance.new("Frame")
+sideDivider.Size = UDim2.new(0, 1, 1, -45)
+sideDivider.Position = UDim2.new(0, 126, 0, 45)
+sideDivider.BackgroundColor3 = Theme.Border
+sideDivider.BackgroundTransparency = 0.4
+sideDivider.BorderSizePixel = 0
+sideDivider.ZIndex = 11
+sideDivider.Parent = mainFrame
+
+-- Vùng nội dung bên phải
+local contentArea = Instance.new("Frame")
+contentArea.Name = "ContentArea"
+contentArea.Size = UDim2.new(1, -127, 1, -45)
+contentArea.Position = UDim2.new(0, 127, 0, 45)
+contentArea.BackgroundTransparency = 1
+contentArea.ZIndex = 11
+contentArea.Parent = mainFrame
+
+-- =====================================================================
+-- FLOATING DROPDOWN MANAGER (KHÔNG BỊ CẮT KHI CUỘN)
+-- =====================================================================
+local activeDropdownOverlay = nil
+
+local function closeDropdown()
+	if activeDropdownOverlay then
+		activeDropdownOverlay:Destroy()
+		activeDropdownOverlay = nil
+	end
+end
+
+local function openDropdown(anchorBtn, options, currentVal, onSelect)
+	closeDropdown()
+
+	local overlay = Instance.new("TextButton")
+	overlay.Name = "DropdownOverlay"
+	overlay.Size = UDim2.new(1, 0, 1, 0)
+	overlay.BackgroundTransparency = 1
+	overlay.Text = ""
+	overlay.ZIndex = 50
+	overlay.Parent = gui
+	activeDropdownOverlay = overlay
+
+	overlay.MouseButton1Click:Connect(closeDropdown)
+
+	local absPos = anchorBtn.AbsolutePosition
+	local absSize = anchorBtn.AbsoluteSize
+	local screenSize = gui.AbsoluteSize
+
+	local itemHeight = 28
+	local maxVisible = math.min(#options, 6)
+	local dropHeight = maxVisible * itemHeight + 8
+	local dropWidth = math.max(absSize.X, 110)
+
+	local posX = math.clamp(absPos.X + absSize.X - dropWidth, 8, screenSize.X - dropWidth - 8)
+	local posY = absPos.Y + absSize.Y + 4
+	if posY + dropHeight > screenSize.Y - 10 then
+		posY = math.max(10, absPos.Y - dropHeight - 4)
+	end
+
+	local menu = Instance.new("Frame")
+	menu.Size = UDim2.new(0, dropWidth, 0, dropHeight)
+	menu.Position = UDim2.new(0, posX, 0, posY)
+	menu.BackgroundColor3 = Color3.fromRGB(26, 26, 31)
+	menu.ZIndex = 51
+	menu.Parent = overlay
+	addCorner(menu, 8)
+	addStroke(menu, Theme.Border, 1, 0)
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Size = UDim2.new(1, -6, 1, -6)
+	scroll.Position = UDim2.new(0, 3, 0, 3)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 3
+	scroll.ScrollBarImageColor3 = Theme.Accent
+	scroll.CanvasSize = UDim2.new(0, 0, 0, #options * itemHeight)
+	scroll.ZIndex = 52
+	scroll.Parent = menu
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 2)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = scroll
+
+	for idx, opt in ipairs(options) do
+		local isSelected = (tostring(opt.value) == tostring(currentVal))
+
+		local itemBtn = Instance.new("TextButton")
+		itemBtn.LayoutOrder = idx
+		itemBtn.Size = UDim2.new(1, -4, 0, itemHeight - 2)
+		itemBtn.BackgroundColor3 = isSelected and Color3.fromRGB(42, 42, 50) or Color3.fromRGB(26, 26, 31)
+		itemBtn.Text = ""
+		itemBtn.AutoButtonColor = false
+		itemBtn.ZIndex = 53
+		itemBtn.Parent = scroll
+		addCorner(itemBtn, 5)
+
+		if isSelected then
+			local bar = Instance.new("Frame")
+			bar.Size = UDim2.new(0, 3, 0, 14)
+			bar.Position = UDim2.new(0, 3, 0.5, -7)
+			bar.BackgroundColor3 = Theme.Accent
+			bar.BorderSizePixel = 0
+			bar.ZIndex = 54
+			bar.Parent = itemBtn
+			addCorner(bar, 2)
+		end
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -16, 1, 0)
+		lbl.Position = UDim2.new(0, 12, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Font = isSelected and Enum.Font.GothamBold or Enum.Font.Gotham
+		lbl.TextSize = 11
+		lbl.TextColor3 = isSelected and Theme.TextPrimary or Theme.TextSecondary
+		lbl.Text = tostring(opt.label)
+		lbl.ZIndex = 54
+		lbl.Parent = itemBtn
+
+		itemBtn.MouseButton1Click:Connect(function()
+			closeDropdown()
+			onSelect(opt.value)
+		end)
+	end
+end
+
+-- =====================================================================
+-- HELPER TẠO TAB & CARD CHUẨN FLUENT UI
+-- =====================================================================
+local Tabs = {}
+local TabButtons = {}
+local currentTabName = nil
+
+local function selectTab(name)
+	currentTabName = name
+	closeDropdown()
+	for tabName, page in pairs(Tabs) do
+		page.Visible = (tabName == name)
+	end
+	for tabName, info in pairs(TabButtons) do
+		local active = (tabName == name)
+		info.button.BackgroundColor3 = active and Theme.CardBg or Theme.SidebarBg
+		info.button.BackgroundTransparency = active and 0.15 or 1
+		info.indicator.Visible = active
+		info.label.TextColor3 = active and Theme.TextPrimary or Theme.TextSecondary
+		info.label.Font = active and Enum.Font.GothamBold or Enum.Font.GothamSemibold
+		info.icon.TextColor3 = active and Theme.Accent or Theme.TextSecondary
+	end
+end
+
+local function createTab(name, iconGlyph, order)
+	local btn = Instance.new("TextButton")
+	btn.LayoutOrder = order
+	btn.Size = UDim2.new(1, 0, 0, 32)
+	btn.BackgroundColor3 = Theme.CardBg
+	btn.BackgroundTransparency = 1
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.ZIndex = 12
+	btn.Parent = sidebar
+	addCorner(btn, 6)
+
+	local indicator = Instance.new("Frame")
+	indicator.Size = UDim2.new(0, 3, 0, 16)
+	indicator.Position = UDim2.new(0, 2, 0.5, -8)
+	indicator.BackgroundColor3 = Theme.Accent
+	indicator.BorderSizePixel = 0
+	indicator.Visible = false
+	indicator.ZIndex = 13
+	indicator.Parent = btn
+	addCorner(indicator, 2)
+
+	local iconLbl = Instance.new("TextLabel")
+	iconLbl.Size = UDim2.new(0, 20, 1, 0)
+	iconLbl.Position = UDim2.new(0, 8, 0, 0)
+	iconLbl.BackgroundTransparency = 1
+	iconLbl.Font = Enum.Font.GothamBold
+	iconLbl.TextSize = 12
+	iconLbl.TextColor3 = Theme.TextSecondary
+	iconLbl.Text = iconGlyph
+	iconLbl.ZIndex = 13
+	iconLbl.Parent = btn
+
+	local textLbl = Instance.new("TextLabel")
+	textLbl.Size = UDim2.new(1, -32, 1, 0)
+	textLbl.Position = UDim2.new(0, 30, 0, 0)
+	textLbl.BackgroundTransparency = 1
+	textLbl.TextXAlignment = Enum.TextXAlignment.Left
+	textLbl.Font = Enum.Font.GothamSemibold
+	textLbl.TextSize = 12
+	textLbl.TextColor3 = Theme.TextSecondary
+	textLbl.Text = name
+	textLbl.ZIndex = 13
+	textLbl.Parent = btn
+
+	local page = Instance.new("ScrollingFrame")
+	page.Name = name .. "Page"
+	page.Size = UDim2.new(1, 0, 1, 0)
+	page.BackgroundTransparency = 1
+	page.BorderSizePixel = 0
+	page.ScrollBarThickness = 3
+	page.ScrollBarImageColor3 = Theme.Border
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.Visible = false
+	page.ZIndex = 12
+	page.Parent = contentArea
+
+	local pPad = Instance.new("UIPadding")
+	pPad.PaddingTop = UDim.new(0, 10)
+	pPad.PaddingBottom = UDim.new(0, 10)
+	pPad.PaddingLeft = UDim.new(0, 10)
+	pPad.PaddingRight = UDim.new(0, 10)
+	pPad.Parent = page
+
+	local pList = Instance.new("UIListLayout")
+	pList.Padding = UDim.new(0, 8)
+	pList.SortOrder = Enum.SortOrder.LayoutOrder
+	pList.Parent = page
+
+	Tabs[name] = page
+	TabButtons[name] = {
+		button = btn,
+		indicator = indicator,
+		icon = iconLbl,
+		label = textLbl,
+	}
+
+	btn.MouseButton1Click:Connect(function()
+		selectTab(name)
+	end)
+
+	return page
+end
+
+local function createCard(parent, order, title, desc, rightWidth)
+	local card = Instance.new("Frame")
+	card.LayoutOrder = order
+	card.Size = UDim2.new(1, 0, 0, 0)
+	card.AutomaticSize = Enum.AutomaticSize.Y
+	card.BackgroundColor3 = Theme.CardBg
+	card.BackgroundTransparency = 0.15
+	card.ZIndex = 13
+	card.Parent = parent
+	addCorner(card, 8)
+	addStroke(card, Theme.Border, 1, 0.25)
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 9)
+	pad.PaddingBottom = UDim.new(0, 9)
+	pad.PaddingLeft = UDim.new(0, 11)
+	pad.PaddingRight = UDim.new(0, 11)
+	pad.Parent = card
+
+	local rw = rightWidth or 0
+	local leftHolder = Instance.new("Frame")
+	leftHolder.Size = UDim2.new(1, rw > 0 and -(rw + 10) or 0, 0, 0)
+	leftHolder.AutomaticSize = Enum.AutomaticSize.Y
+	leftHolder.BackgroundTransparency = 1
+	leftHolder.ZIndex = 14
+	leftHolder.Parent = card
+
+	local lList = Instance.new("UIListLayout")
+	lList.Padding = UDim.new(0, 3)
+	lList.SortOrder = Enum.SortOrder.LayoutOrder
+	lList.Parent = leftHolder
+
+	local tLbl = Instance.new("TextLabel")
+	tLbl.LayoutOrder = 1
+	tLbl.Size = UDim2.new(1, 0, 0, 16)
+	tLbl.BackgroundTransparency = 1
+	tLbl.TextXAlignment = Enum.TextXAlignment.Left
+	tLbl.Font = Enum.Font.GothamBold
+	tLbl.TextSize = 12
+	tLbl.TextColor3 = Theme.TextPrimary
+	tLbl.Text = title
+	tLbl.ZIndex = 15
+	tLbl.Parent = leftHolder
+
+	if desc and desc ~= "" then
+		local dLbl = Instance.new("TextLabel")
+		dLbl.LayoutOrder = 2
+		dLbl.Size = UDim2.new(1, 0, 0, 0)
+		dLbl.AutomaticSize = Enum.AutomaticSize.Y
+		dLbl.BackgroundTransparency = 1
+		dLbl.TextXAlignment = Enum.TextXAlignment.Left
+		dLbl.TextWrapped = true
+		dLbl.Font = Enum.Font.Gotham
+		dLbl.TextSize = 10
+		dLbl.TextColor3 = Theme.TextSecondary
+		dLbl.Text = desc
+		dLbl.ZIndex = 15
+		dLbl.Parent = leftHolder
+	end
+
+	return card
+end
+
+local function createToggleCard(parent, order, title, desc, initialState, onToggle)
+	local card = createCard(parent, order, title, desc, 44)
+	local isOn = initialState == true
+
+	local switchBtn = Instance.new("TextButton")
+	switchBtn.Size = UDim2.new(0, 38, 0, 20)
+	switchBtn.Position = UDim2.new(1, -38, 0.5, -10)
+	switchBtn.BackgroundColor3 = isOn and Theme.Accent or Theme.ToggleOff
+	switchBtn.Text = ""
+	switchBtn.AutoButtonColor = false
+	switchBtn.ZIndex = 15
+	switchBtn.Parent = card
+	addCorner(switchBtn, 10)
+	addStroke(switchBtn, Theme.Border, 1, 0.3)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 14, 0, 14)
+	knob.Position = isOn and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+	knob.BackgroundColor3 = Theme.TextPrimary
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 16
+	knob.Parent = switchBtn
+	addCorner(knob, 7)
+
+	local function setVisual(state)
+		isOn = state == true
+		TweenService:Create(switchBtn, TweenInfo.new(0.16), {
+			BackgroundColor3 = isOn and Theme.Accent or Theme.ToggleOff
+		}):Play()
+		TweenService:Create(knob, TweenInfo.new(0.16), {
+			Position = isOn and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+		}):Play()
+	end
+
+	switchBtn.MouseButton1Click:Connect(function()
+		setVisual(not isOn)
+		if onToggle then
+			onToggle(isOn, setVisual)
+		end
+	end)
+
+	return {
+		setState = setVisual,
+		getState = function() return isOn end,
+	}
+end
+
+local function createDropdownCard(parent, order, title, desc, options, initialVal, onSelect)
+	local card = createCard(parent, order, title, desc, 104)
+	local current = initialVal
+
+	local dropBtn = Instance.new("TextButton")
+	dropBtn.Size = UDim2.new(0, 98, 0, 28)
+	dropBtn.Position = UDim2.new(1, -98, 0.5, -14)
+	dropBtn.BackgroundColor3 = Theme.InputBg
+	dropBtn.Text = ""
+	dropBtn.AutoButtonColor = false
+	dropBtn.ZIndex = 15
+	dropBtn.Parent = card
+	addCorner(dropBtn, 6)
+	addStroke(dropBtn, Theme.Border, 1, 0.1)
+
+	local valLbl = Instance.new("TextLabel")
+	valLbl.Size = UDim2.new(1, -24, 1, 0)
+	valLbl.Position = UDim2.new(0, 10, 0, 0)
+	valLbl.BackgroundTransparency = 1
+	valLbl.TextXAlignment = Enum.TextXAlignment.Left
+	valLbl.Font = Enum.Font.GothamSemibold
+	valLbl.TextSize = 11
+	valLbl.TextColor3 = Theme.TextPrimary
+	valLbl.Text = tostring(current)
+	valLbl.ZIndex = 16
+	valLbl.Parent = dropBtn
+
+	local arrowLbl = Instance.new("TextLabel")
+	arrowLbl.Size = UDim2.new(0, 18, 1, 0)
+	arrowLbl.Position = UDim2.new(1, -20, 0, 0)
+	arrowLbl.BackgroundTransparency = 1
+	arrowLbl.Font = Enum.Font.GothamBold
+	arrowLbl.TextSize = 11
+	arrowLbl.TextColor3 = Theme.TextSecondary
+	arrowLbl.Text = "⌄"
+	arrowLbl.ZIndex = 16
+	arrowLbl.Parent = dropBtn
+
+	dropBtn.MouseButton1Click:Connect(function()
+		openDropdown(dropBtn, options, current, function(chosen)
+			current = chosen
+			valLbl.Text = tostring(chosen)
+			if onSelect then onSelect(chosen) end
+		end)
+	end)
+
+	return {
+		setValue = function(v)
+			current = v
+			valLbl.Text = tostring(v)
+		end
+	}
+end
+
+-- =====================================================================
+-- TẠO 6 TAB THEO ĐÚNG THỨ TỰ TRONG VIDEO
+-- =====================================================================
+local farmPage = createTab("Farm", "✦", 1)
+local stylePage = createTab("Style", "✧", 2)
+local abilityPage = createTab("Ability", "⚡", 3)
+local dailyPage = createTab("Daily", "◷", 4)
+local seasonPage = createTab("Season", "★", 5)
+local settingsPage = createTab("Settings", "⚙", 6)
+
+-- Placeholder gọn cho các tab phụ giống menu gốc
+createCard(farmPage, 1, "Farm", "Chưa có tính năng trong mục này.", 0)
+createCard(abilityPage, 1, "Ability", "Chưa có tính năng trong mục này.", 0)
+createCard(dailyPage, 1, "Daily", "Chưa có tính năng trong mục này.", 0)
+createCard(seasonPage, 1, "Season", "Chưa có tính năng trong mục này.", 0)
+
+-- =====================================================================
+-- TAB: STYLE (SẮP XẾP ĐÚNG THỨ TỰ TRONG VIDEO)
+-- 1. Target Style
+-- 2. Spin Type
+-- 3. Auto Roll Style
+-- 4. Tạm dừng ngay
+-- 5. Roll 1 lần (nút bấm phụ)
+-- =====================================================================
+
+-- 1. Target Style
+local targetCard = createCard(
+	stylePage,
+	1,
+	"Target Style",
+	"Gõ tên, nhiều tên cách nhau dấu phẩy. Bấm Enter hoặc ra ngoài để lưu.",
+	112
+)
+
+local targetBox = Instance.new("TextBox")
+targetBox.Size = UDim2.new(0, 106, 0, 28)
+targetBox.Position = UDim2.new(1, -106, 0.5, -14)
+targetBox.BackgroundColor3 = Theme.InputBg
+targetBox.TextColor3 = Theme.TextPrimary
+targetBox.PlaceholderColor3 = Theme.TextSecondary
+targetBox.PlaceholderText = "VD: Koruto"
+targetBox.Text = getTargetsText()
+targetBox.Font = Enum.Font.GothamSemibold
+targetBox.TextSize = 11
+targetBox.ClearTextOnFocus = false
+targetBox.ZIndex = 15
+targetBox.Parent = targetCard
+addCorner(targetBox, 6)
+addStroke(targetBox, Theme.Border, 1, 0.1)
+
+-- 2. Spin Type
+local spinTypeDrop = createDropdownCard(
+	stylePage,
+	2,
+	"Spin Type",
+	"",
+	{
+		{ label = "Lucky", value = "Lucky" },
+		{ label = "Normal", value = "Normal" },
+	},
+	Config.SpinType,
+	function(val)
+		Config.SpinType = val
+		saveConfigToDisk()
+		notify("Style", "Đã chọn Spin Type: " .. tostring(val), 2.5)
+	end
+)
+
+-- 3. Auto Roll Style & 4. Tạm dừng ngay
+local State = {
+	Running = false,
+	Paused = false,
+	Busy = false,
+	LastStyle = nil,
+	LastRarity = nil,
+}
+
+local autoRollToggle
+local pauseToggle
+
+-- 5. Nút Roll thủ công 1 lần ở cuối tab Style
+local singleRollCard = createCard(
+	stylePage,
+	5,
+	"Roll thủ công (1 lần)",
+	"Quay lẻ 1 lượt theo chế độ Spin Type đang chọn.",
+	86
+)
+
+local singleRollBtn = Instance.new("TextButton")
+singleRollBtn.Size = UDim2.new(0, 80, 0, 28)
+singleRollBtn.Position = UDim2.new(1, -80, 0.5, -14)
+singleRollBtn.BackgroundColor3 = Theme.Accent
+singleRollBtn.TextColor3 = Theme.TextPrimary
+singleRollBtn.Font = Enum.Font.GothamBold
+singleRollBtn.TextSize = 11
+singleRollBtn.Text = "Roll"
+singleRollBtn.ZIndex = 15
+singleRollBtn.Parent = singleRollCard
+addCorner(singleRollBtn, 6)
+
+-- =====================================================================
+-- TAB: SETTINGS (SẮP XẾP ĐÚNG THỨ TỰ TRONG VIDEO)
+-- 1. Thông tin Script
+-- 2. Số lượt tối đa (1-25)
+-- 3. Nghỉ giữa các lần (giây)
+-- 4. Tự data back + rejoin khi hết lượt
+-- 5. Data Back thủ công
+-- =====================================================================
+createCard(
+	settingsPage,
+	1,
+	"SlimesLevel - Auto Roll",
+	"Tự động roll Style & Data Back khi chưa trúng mục tiêu.",
+	0
+)
+
+local maxRollOptions = {}
+for n = 1, 25 do
+	table.insert(maxRollOptions, { label = tostring(n), value = n })
+end
+
+createDropdownCard(
+	settingsPage,
+	2,
+	"Số lượt tối đa (1-25)",
+	"Số lần roll/reroll mỗi vòng. Hết số này mà chưa trúng thì data back + rejoin.",
+	maxRollOptions,
+	Config.MaxRolls,
+	function(val)
+		Config.MaxRolls = tonumber(val) or 5
+		saveConfigToDisk()
+		notify("Settings", "Số lượt tối đa: " .. tostring(Config.MaxRolls), 2.5)
+	end
+)
+
+createDropdownCard(
+	settingsPage,
+	3,
+	"Nghỉ giữa các lần (giây)",
+	"0 = Tốc độ tối đa (nhanh nhất). Tăng lên 0.2 nếu mạng lag.",
+	{
+		{ label = "0", value = 0 },
+		{ label = "0.05", value = 0.05 },
+		{ label = "0.1", value = 0.1 },
+		{ label = "0.2", value = 0.2 },
+		{ label = "0.3", value = 0.3 },
+		{ label = "0.5", value = 0.5 },
+		{ label = "1", value = 1 },
+	},
+	Config.DelaySeconds,
+	function(val)
+		Config.DelaySeconds = tonumber(val) or 0.05
+		saveConfigToDisk()
+		notify("Settings", "Nghỉ giữa các lần: " .. tostring(Config.DelaySeconds) .. "s", 2.5)
+	end
+)
+
+createToggleCard(
+	settingsPage,
+	4,
+	"Tự data back + rejoin khi hết lượt",
+	"Tự động khôi phục dữ liệu và chuyển server nếu roll hết lượt mà chưa trúng.",
+	Config.AutoDataBack,
+	function(state)
+		Config.AutoDataBack = state
+		saveConfigToDisk()
+		notify("Settings", state and "Đã bật Tự Data Back + Rejoin" or "Đã tắt Tự Data Back", 2.5)
+	end
+)
+
+local manualDbCard = createCard(
+	settingsPage,
+	5,
+	"Data Back thủ công",
+	"Khôi phục dữ liệu và chuyển server ngay lập tức.",
+	92
+)
+
+local manualDbBtn = Instance.new("TextButton")
+manualDbBtn.Size = UDim2.new(0, 86, 0, 28)
+manualDbBtn.Position = UDim2.new(1, -86, 0.5, -14)
+manualDbBtn.BackgroundColor3 = Theme.InputBg
+manualDbBtn.TextColor3 = Theme.TextPrimary
+manualDbBtn.Font = Enum.Font.GothamBold
+manualDbBtn.TextSize = 11
+manualDbBtn.Text = "Data Back"
+manualDbBtn.ZIndex = 15
+manualDbBtn.Parent = manualDbCard
+addCorner(manualDbBtn, 6)
+addStroke(manualDbBtn, Theme.Border, 1, 0.1)
+
+-- =====================================================================
+-- LOGIC XỬ LÝ ROLL & DATA BACK (GIỮ NGUYÊN 100% TÍNH NĂNG GỐC)
+-- =====================================================================
+if RefreshStylesEvent then
+	RefreshStylesEvent.OnClientEvent:Connect(function(data)
+		if type(data) == "table" then
+			State.LastStyle = data.Style or data.StyleName or data.Name or State.LastStyle
+			State.LastRarity = data.Rarity or State.LastRarity
+		elseif type(data) == "string" then
+			State.LastStyle = data
+		end
+	end)
+end
+
+if UltraRolledEvent then
+	UltraRolledEvent.OnClientEvent:Connect(function(styleName, rarity)
+		if type(styleName) == "string" then State.LastStyle = styleName end
+		State.LastRarity = (type(rarity) == "string") and rarity or "Ultra"
+	end)
+end
+
+local function updateHeaderStatus(txt)
+	subTitleLabel.Text = "SlimesLevel • " .. tostring(txt)
+end
+
+local function triggerDataBack()
+	if not UpdateKeybindRemote then
+		updateHeaderStatus("Lỗi: Không tìm thấy UpdateKeybind!")
+		notify("Style", "Lỗi: Không tìm thấy UpdateKeybind!", 4)
+		return
+	end
+
+	updateHeaderStatus("Đang Data Back & chuyển server...")
+	notify("Style", "Đang Data Back & rejoin...", 4)
+	saveConfigToDisk()
+
+	local corruptKeybind = "Spike" .. string.char(255, 254)
+	task.spawn(function()
+		pcall(function()
+			UpdateKeybindRemote.InvokeServer(UpdateKeybindRemote, "MouseButton1", true, corruptKeybind)
+		end)
+	end)
+
+	TeleportService:Teleport(game.PlaceId, localPlayer)
+end
+
+local function invokeRollOnce(isLucky)
+	if not RollRemote then
+		return false, "Thiếu StyleService.RF.Roll", "?", "?"
+	end
+
+	State.LastStyle = nil
+	State.LastRarity = nil
+
+	if SetFlagRemote then
+		pcall(function()
+			SetFlagRemote:InvokeServer("Style1")
+		end)
+	end
+
+	local ok, raw = pcall(function()
+		return RollRemote:InvokeServer(isLucky)
+	end)
+	if not ok then
+		return false, tostring(raw), "?", "?"
+	end
+
+	task.wait()
+
+	if type(raw) == "table" then
+		if raw.Success == false then
+			return false, tostring(raw.Message or raw.Reason or "Hết lượt quay"), "?", "?"
+		end
+		local sName = raw.StyleName or raw.Style or raw.Name or raw.Result or State.LastStyle or "Rolled"
+		local rName = raw.Rarity or raw.Tier or State.LastRarity or "?"
+		return true, tostring(sName), tostring(rName), tostring(sName)
+	elseif type(raw) == "string" and raw ~= "" then
+		return true, raw, tostring(State.LastRarity or "?"), raw
+	elseif raw == false then
+		return false, "Hết spin hoặc server từ chối", "?", "?"
+	else
+		local sName = tostring(State.LastStyle or "Rolled")
+		return true, sName, tostring(State.LastRarity or "?"), sName
+	end
+end
+
+local function runAutoRoll()
+	setTargetsFromText(targetBox.Text)
+	saveConfigToDisk()
+
+	if getTargetsText() == "" then
+		updateHeaderStatus("Chưa nhập Target Style!")
+		notify("Style", "Hãy nhập tên Style mục tiêu trước!", 3)
+		if autoRollToggle then autoRollToggle.setState(false) end
+		return
+	end
+
+	if ChangeSettingRemote then
+		pcall(function()
+			ChangeSettingRemote:InvokeServer("FastMode", true)
+		end)
+	end
+
+	State.Busy = true
+	State.Paused = false
+	State.Running = true
+	if pauseToggle then pauseToggle.setState(false) end
+	updateHeaderStatus("Đang Auto Roll...")
+
+	local hitTarget = false
+	local stoppedByUser = false
+	local rolledAtLeastOnce = false
+	local wantLucky = (Config.SpinType == "Lucky")
+
+	for i = 1, Config.MaxRolls do
+		if not State.Running or State.Paused then
+			stoppedByUser = true
+			break
+		end
+
+		local ok, info, rarity, styleName = invokeRollOnce(wantLucky)
+		if not ok then
+			updateHeaderStatus("Dừng: " .. tostring(info))
+			notify("Style", "Dừng: " .. tostring(info), 3.5)
+			break
+		end
+
+		rolledAtLeastOnce = true
+		local msg = string.format("Lần %d/%d: %s", i, Config.MaxRolls, styleName)
+		updateHeaderStatus(msg)
+		notify("Style", msg, 2.5)
+
+		if isTarget(styleName) then
+			hitTarget = true
+			local winMsg = string.format("TRÚNG MỤC TIÊU: [%s] %s", rarity, styleName)
+			updateHeaderStatus(winMsg)
+			notify("Style", winMsg, 6)
+			break
+		end
+
+		if i < Config.MaxRolls and State.Running and not State.Paused then
+			if Config.DelaySeconds > 0 then
+				task.wait(Config.DelaySeconds)
+			else
+				task.wait()
+			end
+		end
+	end
+
+	State.Running = false
+	State.Busy = false
+	if autoRollToggle then autoRollToggle.setState(false) end
+
+	if rolledAtLeastOnce and (not hitTarget) and (not stoppedByUser) and (not State.Paused) and Config.AutoDataBack then
+		notify("Style", string.format("Đã roll %d lần chưa trúng. Đang rejoin...", Config.MaxRolls), 3)
+		triggerDataBack()
+	end
+end
+
+-- Khởi tạo 2 nút gạt thứ tự 3 & 4 trong Tab Style
+autoRollToggle = createToggleCard(
+	stylePage,
+	3,
+	"Auto Roll Style",
+	"Loop liên tục mở bảng & roll tới khi ra mục tiêu. Hết lượt thì data back + rejoin.",
+	false,
+	function(state, setVisual)
+		if state then
+			if State.Busy or State.Running then return end
+			task.spawn(runAutoRoll)
+		else
+			State.Running = false
+			updateHeaderStatus("Đã tắt Auto Roll")
+		end
+	end
+)
+
+pauseToggle = createToggleCard(
+	stylePage,
+	4,
+	"Tạm dừng ngay",
+	"Bật để ngắt vòng lặp tại chỗ (không rejoin).",
+	false,
+	function(state, setVisual)
+		if state then
+			State.Paused = true
+			State.Running = false
+			if autoRollToggle then autoRollToggle.setState(false) end
+			updateHeaderStatus("Đã tạm dừng ngay!")
+			notify("Style", "Đã tạm dừng ngay (không rejoin).", 2.5)
+			task.delay(0.4, function()
+				setVisual(false)
+			end)
+		end
+	end
+)
+
+-- Sự kiện các nút
+targetBox.FocusLost:Connect(function()
+	local n = setTargetsFromText(targetBox.Text)
+	saveConfigToDisk()
+	updateHeaderStatus("Đã lưu " .. tostring(n) .. " Style mục tiêu")
+	notify("Style", "Đã lưu " .. tostring(n) .. " Style mục tiêu", 2.2)
+end)
+
+singleRollBtn.MouseButton1Click:Connect(function()
+	if State.Busy or State.Running then return end
+	State.Busy = true
+	local ok, info, rarity = invokeRollOnce(Config.SpinType == "Lucky")
+	local msg = ok and string.format("[%s] %s", rarity, info) or tostring(info)
+	updateHeaderStatus(msg)
+	notify("Style", msg, 3)
+	State.Busy = false
+end)
+
+manualDbBtn.MouseButton1Click:Connect(function()
+	State.Paused = true
+	State.Running = false
+	if autoRollToggle then autoRollToggle.setState(false) end
+	triggerDataBack()
+end)
+
+-- Đóng/mở & kéo thả cửa sổ
+local function toggleWindow()
+	closeDropdown()
+	mainFrame.Visible = not mainFrame.Visible
+end
+
+minBtn.MouseButton1Click:Connect(toggleWindow)
+closeBtn.MouseButton1Click:Connect(toggleWindow)
+
+makeDraggable(topBar, mainFrame)
+makeDraggable(topPill, topPill, toggleWindow)
+
+-- Mở sẵn Tab Style như trong video
+selectTab("Style")
