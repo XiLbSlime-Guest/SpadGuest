@@ -145,23 +145,40 @@ local SetFlagRemote = GameService and GameService:FindFirstChild("RF") and GameS
 local RefreshStylesEvent = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("RefreshStyles")
 local UltraRolledEvent = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("UltraRolled")
 
-if (not RollRemote or not UpdateKeybindRemote) and ReplicatedStorage:FindFirstChild("Packages") then
-	for _, desc in ipairs(ReplicatedStorage.Packages:GetDescendants()) do
-		if desc:IsA("RemoteFunction") and desc.Name == "Roll" and string.find(desc:GetFullName(), "StyleService", 1, true) then
-			RollRemote = desc
-		elseif desc:IsA("RemoteFunction") and desc.Name == "UpdateKeybind" and string.find(desc:GetFullName(), "SettingsService", 1, true) then
-			UpdateKeybindRemote = desc
-		elseif desc:IsA("RemoteFunction") and desc.Name == "SetFlag" and string.find(desc:GetFullName(), "GameService", 1, true) then
-			SetFlagRemote = desc
-		elseif desc:IsA("RemoteFunction") and desc.Name == "ChangeSetting" and string.find(desc:GetFullName(), "SettingsService", 1, true) then
-			ChangeSettingRemote = desc
-		elseif desc:IsA("RemoteEvent") and desc.Name == "RefreshStyles" and string.find(desc:GetFullName(), "StyleService", 1, true) then
-			RefreshStylesEvent = desc
-		elseif desc:IsA("RemoteEvent") and desc.Name == "UltraRolled" and string.find(desc:GetFullName(), "StyleService", 1, true) then
-			UltraRolledEvent = desc
+local function refreshRemoteRefs()
+	Services = getKnitServices()
+	StyleService = Services and Services:FindFirstChild("StyleService")
+	SettingsService = Services and Services:FindFirstChild("SettingsService")
+	GameService = Services and Services:FindFirstChild("GameService")
+
+	RollRemote = StyleService and StyleService:FindFirstChild("RF") and StyleService.RF:FindFirstChild("Roll")
+	ChangeSettingRemote = SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("ChangeSetting")
+	UpdateKeybindRemote = SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("UpdateKeybind")
+	SetFlagRemote = GameService and GameService:FindFirstChild("RF") and GameService.RF:FindFirstChild("SetFlag")
+
+	RefreshStylesEvent = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("RefreshStyles")
+	UltraRolledEvent = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("UltraRolled")
+
+	if (not RollRemote or not UpdateKeybindRemote) and ReplicatedStorage:FindFirstChild("Packages") then
+		for _, desc in ipairs(ReplicatedStorage.Packages:GetDescendants()) do
+			if desc:IsA("RemoteFunction") and desc.Name == "Roll" and string.find(desc:GetFullName(), "StyleService", 1, true) then
+				RollRemote = desc
+			elseif desc:IsA("RemoteFunction") and desc.Name == "UpdateKeybind" and string.find(desc:GetFullName(), "SettingsService", 1, true) then
+				UpdateKeybindRemote = desc
+			elseif desc:IsA("RemoteFunction") and desc.Name == "SetFlag" and string.find(desc:GetFullName(), "GameService", 1, true) then
+				SetFlagRemote = desc
+			elseif desc:IsA("RemoteFunction") and desc.Name == "ChangeSetting" and string.find(desc:GetFullName(), "SettingsService", 1, true) then
+				ChangeSettingRemote = desc
+			elseif desc:IsA("RemoteEvent") and desc.Name == "RefreshStyles" and string.find(desc:GetFullName(), "StyleService", 1, true) then
+				RefreshStylesEvent = desc
+			elseif desc:IsA("RemoteEvent") and desc.Name == "UltraRolled" and string.find(desc:GetFullName(), "StyleService", 1, true) then
+				UltraRolledEvent = desc
+			end
 		end
 	end
 end
+
+refreshRemoteRefs()
 
 local Config = {
 	SpinType = "Lucky",
@@ -352,7 +369,7 @@ local autoResumeAfterRejoin = loadConfigAndCache()
 -- =========================================================
 -- GIAO DIỆN MENU (SLIMES ROLL)
 -- =========================================================
-local WIN_W, WIN_H = 336, 360
+local WIN_W, WIN_H = 336, 378
 local TOP_H = 32
 
 local gui = Instance.new("ScreenGui")
@@ -501,7 +518,7 @@ statusLabel.TextSize = 10
 statusLabel.Text = "Trạng thái: Sẵn sàng"
 statusLabel.Parent = statusBox
 
--- 2. Target Style
+-- 2. Target Style ( Nhập style cần roll ) + chữ style mờ dưới khung
 local targetHeader = Instance.new("TextLabel")
 targetHeader.Size = UDim2.new(1, 0, 0, 16)
 targetHeader.Position = UDim2.new(0, 0, 0, 29)
@@ -510,7 +527,7 @@ targetHeader.TextXAlignment = Enum.TextXAlignment.Left
 targetHeader.TextColor3 = Color3.fromRGB(238, 240, 245)
 targetHeader.Font = Enum.Font.GothamBold
 targetHeader.TextSize = 10
-targetHeader.Text = "Target Style (Sanju, Kisuki)"
+targetHeader.Text = "Target Style ( Nhập style cần roll )"
 targetHeader.Parent = bodyFrame
 
 local targetBox = Instance.new("TextBox")
@@ -528,10 +545,22 @@ targetBox.ClearTextOnFocus = false
 targetBox.Parent = bodyFrame
 round(targetBox, 6)
 
+local targetHintLabel = Instance.new("TextLabel")
+targetHintLabel.Size = UDim2.new(1, 0, 0, 14)
+targetHintLabel.Position = UDim2.new(0, 2, 0, 72)
+targetHintLabel.BackgroundTransparency = 1
+targetHintLabel.TextXAlignment = Enum.TextXAlignment.Left
+targetHintLabel.TextColor3 = Color3.fromRGB(220, 223, 230)
+targetHintLabel.TextTransparency = 0.55
+targetHintLabel.Font = Enum.Font.GothamMedium
+targetHintLabel.TextSize = 9
+targetHintLabel.Text = "Style gợi ý: " .. table.concat(KNOWN_STYLES_FROM_IMAGE, ", ")
+targetHintLabel.Parent = bodyFrame
+
 -- 3. Loadstring URL cho Auto Execute
 local urlHeader = Instance.new("TextLabel")
 urlHeader.Size = UDim2.new(1, 0, 0, 16)
-urlHeader.Position = UDim2.new(0, 0, 0, 75)
+urlHeader.Position = UDim2.new(0, 0, 0, 89)
 urlHeader.BackgroundTransparency = 1
 urlHeader.TextXAlignment = Enum.TextXAlignment.Left
 urlHeader.TextColor3 = Color3.fromRGB(238, 240, 245)
@@ -542,7 +571,7 @@ urlHeader.Parent = bodyFrame
 
 local urlBox = Instance.new("TextBox")
 urlBox.Size = UDim2.new(1, 0, 0, 25)
-urlBox.Position = UDim2.new(0, 0, 0, 92)
+urlBox.Position = UDim2.new(0, 0, 0, 106)
 urlBox.BackgroundColor3 = Color3.fromRGB(36, 37, 42)
 urlBox.BorderSizePixel = 0
 urlBox.TextColor3 = Color3.fromRGB(242, 244, 248)
@@ -558,7 +587,7 @@ round(urlBox, 6)
 -- 4. Spin Type
 local spinTypeLabel = Instance.new("TextLabel")
 spinTypeLabel.Size = UDim2.new(0, 82, 0, 25)
-spinTypeLabel.Position = UDim2.new(0, 0, 0, 123)
+spinTypeLabel.Position = UDim2.new(0, 0, 0, 138)
 spinTypeLabel.BackgroundTransparency = 1
 spinTypeLabel.TextXAlignment = Enum.TextXAlignment.Left
 spinTypeLabel.TextColor3 = Color3.fromRGB(238, 240, 245)
@@ -569,7 +598,7 @@ spinTypeLabel.Parent = bodyFrame
 
 local spinSwitchBg = Instance.new("Frame")
 spinSwitchBg.Size = UDim2.new(1, -86, 0, 25)
-spinSwitchBg.Position = UDim2.new(0, 86, 0, 123)
+spinSwitchBg.Position = UDim2.new(0, 86, 0, 138)
 spinSwitchBg.BackgroundColor3 = Color3.fromRGB(34, 35, 40)
 spinSwitchBg.BorderSizePixel = 0
 spinSwitchBg.Parent = bodyFrame
@@ -604,7 +633,7 @@ round(normalTabBtn, 5)
 -- 5. Spin count & Delay
 local countHeader = Instance.new("TextLabel")
 countHeader.Size = UDim2.new(1, 0, 0, 16)
-countHeader.Position = UDim2.new(0, 0, 0, 154)
+countHeader.Position = UDim2.new(0, 0, 0, 170)
 countHeader.BackgroundTransparency = 1
 countHeader.TextXAlignment = Enum.TextXAlignment.Left
 countHeader.TextColor3 = Color3.fromRGB(238, 240, 245)
@@ -615,7 +644,7 @@ countHeader.Parent = bodyFrame
 
 local decCountBtn = Instance.new("TextButton")
 decCountBtn.Size = UDim2.new(0, 22, 0, 25)
-decCountBtn.Position = UDim2.new(0, 0, 0, 171)
+decCountBtn.Position = UDim2.new(0, 0, 0, 187)
 decCountBtn.BackgroundColor3 = Color3.fromRGB(46, 48, 55)
 decCountBtn.BorderSizePixel = 0
 decCountBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -627,7 +656,7 @@ round(decCountBtn, 6)
 
 local spinCountBox = Instance.new("TextBox")
 spinCountBox.Size = UDim2.new(0.49, -48, 0, 25)
-spinCountBox.Position = UDim2.new(0, 24, 0, 171)
+spinCountBox.Position = UDim2.new(0, 24, 0, 187)
 spinCountBox.BackgroundColor3 = Color3.fromRGB(36, 37, 42)
 spinCountBox.BorderSizePixel = 0
 spinCountBox.TextColor3 = Color3.fromRGB(242, 244, 248)
@@ -642,7 +671,7 @@ round(spinCountBox, 6)
 
 local incCountBtn = Instance.new("TextButton")
 incCountBtn.Size = UDim2.new(0, 22, 0, 25)
-incCountBtn.Position = UDim2.new(0.49, -22, 0, 171)
+incCountBtn.Position = UDim2.new(0.49, -22, 0, 187)
 incCountBtn.BackgroundColor3 = Color3.fromRGB(46, 48, 55)
 incCountBtn.BorderSizePixel = 0
 incCountBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -654,7 +683,7 @@ round(incCountBtn, 6)
 
 local delayBox = Instance.new("TextBox")
 delayBox.Size = UDim2.new(0.49, 0, 0, 25)
-delayBox.Position = UDim2.new(0.51, 0, 0, 171)
+delayBox.Position = UDim2.new(0.51, 0, 0, 187)
 delayBox.BackgroundColor3 = Color3.fromRGB(36, 37, 42)
 delayBox.BorderSizePixel = 0
 delayBox.TextColor3 = Color3.fromRGB(242, 244, 248)
@@ -670,7 +699,7 @@ round(delayBox, 6)
 -- 6. Hàng nút Auto Roll
 local autoRollBtn = Instance.new("TextButton")
 autoRollBtn.Size = UDim2.new(1, 0, 0, 27)
-autoRollBtn.Position = UDim2.new(0, 0, 0, 202)
+autoRollBtn.Position = UDim2.new(0, 0, 0, 219)
 autoRollBtn.BackgroundColor3 = Color3.fromRGB(18, 138, 72)
 autoRollBtn.BorderSizePixel = 0
 autoRollBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -683,7 +712,7 @@ round(autoRollBtn, 6)
 -- 7. Hàng nút Auto Data Back | Auto Execute | Data Back
 local autoDataBackBtn = Instance.new("TextButton")
 autoDataBackBtn.Size = UDim2.new(0.36, 0, 0, 27)
-autoDataBackBtn.Position = UDim2.new(0, 0, 0, 235)
+autoDataBackBtn.Position = UDim2.new(0, 0, 0, 252)
 autoDataBackBtn.BackgroundColor3 = Color3.fromRGB(24, 118, 232)
 autoDataBackBtn.BorderSizePixel = 0
 autoDataBackBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -695,7 +724,7 @@ round(autoDataBackBtn, 6)
 
 local autoExecBtn = Instance.new("TextButton")
 autoExecBtn.Size = UDim2.new(0.36, 0, 0, 27)
-autoExecBtn.Position = UDim2.new(0.375, 0, 0, 235)
+autoExecBtn.Position = UDim2.new(0.375, 0, 0, 252)
 autoExecBtn.BackgroundColor3 = Color3.fromRGB(24, 118, 232)
 autoExecBtn.BorderSizePixel = 0
 autoExecBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -707,7 +736,7 @@ round(autoExecBtn, 6)
 
 local dataBackNowBtn = Instance.new("TextButton")
 dataBackNowBtn.Size = UDim2.new(0.25, 0, 0, 27)
-dataBackNowBtn.Position = UDim2.new(0.75, 0, 0, 235)
+dataBackNowBtn.Position = UDim2.new(0.75, 0, 0, 252)
 dataBackNowBtn.BackgroundColor3 = Color3.fromRGB(24, 118, 232)
 dataBackNowBtn.BorderSizePixel = 0
 dataBackNowBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -720,7 +749,7 @@ round(dataBackNowBtn, 6)
 -- 8. Nút đỏ dưới cùng: Tạm dừng ngay
 local stopImmBtn = Instance.new("TextButton")
 stopImmBtn.Size = UDim2.new(1, 0, 0, 27)
-stopImmBtn.Position = UDim2.new(0, 0, 0, 268)
+stopImmBtn.Position = UDim2.new(0, 0, 0, 285)
 stopImmBtn.BackgroundColor3 = Color3.fromRGB(196, 44, 48)
 stopImmBtn.BorderSizePixel = 0
 stopImmBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -819,6 +848,7 @@ end
 
 local function triggerDataBack(resumeAfterTp)
 	if State.DataBacking then return end
+	refreshRemoteRefs()
 	if not UpdateKeybindRemote then
 		setStatus("Thiếu UpdateKeybindRemote")
 		return
@@ -839,7 +869,7 @@ local function triggerDataBack(resumeAfterTp)
 		UpdateKeybindRemote:InvokeServer("MouseButton1", true, corruptKeybind)
 	end)
 
-	task.wait(0.15)
+	task.wait(1.2)
 	local okTp, errTp = pcall(function()
 		TeleportService:Teleport(game.PlaceId, localPlayer)
 	end)
@@ -917,6 +947,7 @@ local function parseRollResponse(results, attemptLabel, argDesc)
 end
 
 local function invokeRollStrict(wantLucky, attemptLabel)
+	refreshRemoteRefs()
 	if not RollRemote then
 		return false, "Thiếu RollRemote", "?", "?", false
 	end
@@ -935,6 +966,7 @@ local function invokeRollStrict(wantLucky, attemptLabel)
 end
 
 local function prepareGameBeforeRoll()
+	refreshRemoteRefs()
 	if SetFlagRemote then
 		pcall(function() SetFlagRemote:InvokeServer("Style1") end)
 	end
@@ -1163,7 +1195,7 @@ end)
 
 localPlayer.OnTeleport:Connect(function()
 	if Config.AutoExecuteAfterRejoin then
-		armTeleportAutoExecute(true)
+		armTeleportAutoExecute(false)
 	end
 end)
 
@@ -1188,7 +1220,7 @@ maxBtn.MouseButton1Click:Connect(function()
 	if not maximized then
 		prevSize = window.Size
 		prevPos = window.Position
-		window.Size = UDim2.new(0, 390, 0, 380)
+		window.Size = UDim2.new(0, 390, 0, 400)
 		maximized = true
 	else
 		window.Size = prevSize
@@ -1208,20 +1240,27 @@ if autoResumeAfterRejoin and getTargetsText() ~= "" then
 	saveConfigAndCache(false)
 	task.spawn(function()
 		setStatus("Auto Execute: Đợi tải game...")
+		if not game:IsLoaded() then
+			game.Loaded:Wait()
+		end
+
 		local waitCount = 0
-		while (not RollRemote) and waitCount < 60 do
+		while (not RollRemote) and waitCount < 80 do
 			waitCount += 1
-			Services = getKnitServices()
-			StyleService = Services and Services:FindFirstChild("StyleService")
-			RollRemote = StyleService and StyleService:FindFirstChild("RF") and StyleService.RF:FindFirstChild("Roll")
+			refreshRemoteRefs()
 			task.wait(0.25)
 		end
-		task.wait(1)
-		if RollRemote and (not State.Running) and (not State.Busy) then
+
+		task.wait(1.2)
+
+		if not RollRemote then
+			setStatus("Auto Execute: Thiếu RollRemote (đã dừng)")
+			return
+		end
+
+		if (not State.Running) and (not State.Busy) and (not State.DataBacking) then
 			setStatus("Auto Execute: Đang roll tiếp...")
 			runAutoRoll()
-		elseif not RollRemote then
-			setStatus("Auto Execute: Không tìm thấy RollRemote")
 		end
 	end)
 else
