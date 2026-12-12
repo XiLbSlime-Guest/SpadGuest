@@ -17,7 +17,7 @@ local CACHE_FILE = "RollHub_Cache.json"
 local SOURCE_FILE = "RollHub_Source.lua"
 local SCRIPT_SOURCE_CACHE = nil
 
-local KNOWN_STYLES_FROM_IMAGE = {
+local KNOWN_STYLES_HINT = {
 	"Sanju",
 	"Kisuki",
 }
@@ -56,7 +56,7 @@ local function captureScriptSource()
 	end)
 
 	if (not SCRIPT_SOURCE_CACHE or #SCRIPT_SOURCE_CACHE <= 100) and isfile and readfile then
-		for _, candidateName in ipairs({ SOURCE_FILE, "RollHub.txt", "HubRoll.txt", "HubRoll.lua", "RollSlimes.txt", "Roll_Slimes.txt", "SlimesRoll.lua" }) do
+		for _, candidateName in ipairs({ SOURCE_FILE, "RollHub.txt", "RollHub.lua", "HubRoll.txt", "RollSlimes.txt", "Roll_Slimes_10.txt" }) do
 			pcall(function()
 				if isfile(candidateName) then
 					local content = readfile(candidateName)
@@ -221,10 +221,10 @@ local function armTeleportAutoExecute(forceRequeue)
 	local src = captureScriptSource()
 	local payloadCode = nil
 
-	if isfile and readfile and isfile(SOURCE_FILE) then
-		payloadCode = string.format('if isfile and readfile and isfile(%q) then loadstring(readfile(%q))() end', SOURCE_FILE, SOURCE_FILE)
-	elseif src and #src > 100 then
+	if src and #src > 100 then
 		payloadCode = src
+	elseif isfile and readfile and isfile(SOURCE_FILE) then
+		payloadCode = string.format('if isfile and readfile and isfile(%q) then loadstring(readfile(%q))() end', SOURCE_FILE, SOURCE_FILE)
 	end
 
 	if payloadCode and payloadCode ~= "" then
@@ -245,12 +245,21 @@ local function saveConfigAndCache(resumeOnRejoin)
 		pcall(function()
 			writefile(CONFIG_FILE, HttpService:JSONEncode(payload))
 		end)
-		pcall(function()
-			writefile(CACHE_FILE, HttpService:JSONEncode({
-				SavedAt = os.time(),
-				ResumeAutoRoll = (resumeOnRejoin == true) and (Config.AutoExecuteAfterRejoin == true),
-			}))
-		end)
+		if Config.AutoExecuteAfterRejoin then
+			pcall(function()
+				writefile(CACHE_FILE, HttpService:JSONEncode({
+					SavedAt = os.time(),
+					ResumeAutoRoll = (resumeOnRejoin == true),
+					Config = payload,
+				}))
+			end)
+		elseif isfile and delfile then
+			pcall(function()
+				if isfile(CACHE_FILE) then
+					delfile(CACHE_FILE)
+				end
+			end)
+		end
 	end
 
 	if Config.AutoExecuteAfterRejoin then
@@ -305,9 +314,9 @@ end
 local autoResumeAfterRejoin = loadConfigAndCache()
 
 -- =========================================================
--- GIAO DIỆN MENU (ROLLHUB)
+-- GIAO DIỆN MENU NHỎ GỌN (ROLLHUB)
 -- =========================================================
-local WIN_W, WIN_H = 336, 344
+local WIN_W, WIN_H = 336, 330
 local TOP_H = 32
 
 local gui = Instance.new("ScreenGui")
@@ -474,7 +483,7 @@ targetBox.Position = UDim2.new(0, 0, 0, 46)
 targetBox.BackgroundColor3 = Color3.fromRGB(36, 37, 42)
 targetBox.BorderSizePixel = 0
 targetBox.TextColor3 = Color3.fromRGB(242, 244, 248)
-targetBox.PlaceholderText = table.concat(KNOWN_STYLES_FROM_IMAGE, ", ")
+targetBox.PlaceholderText = "Sanju, Kisuki"
 targetBox.PlaceholderColor3 = Color3.fromRGB(150, 154, 166)
 targetBox.Font = Enum.Font.GothamMedium
 targetBox.TextSize = 10
@@ -483,22 +492,22 @@ targetBox.ClearTextOnFocus = false
 targetBox.Parent = bodyFrame
 round(targetBox, 6)
 
-local targetHintLabel = Instance.new("TextLabel")
-targetHintLabel.Size = UDim2.new(1, 0, 0, 14)
-targetHintLabel.Position = UDim2.new(0, 2, 0, 72)
-targetHintLabel.BackgroundTransparency = 1
-targetHintLabel.TextXAlignment = Enum.TextXAlignment.Left
-targetHintLabel.TextColor3 = Color3.fromRGB(220, 223, 230)
-targetHintLabel.TextTransparency = 0.55
-targetHintLabel.Font = Enum.Font.GothamMedium
-targetHintLabel.TextSize = 9
-targetHintLabel.Text = "Style gợi ý: " .. table.concat(KNOWN_STYLES_FROM_IMAGE, ", ")
-targetHintLabel.Parent = bodyFrame
+local styleHintLabel = Instance.new("TextLabel")
+styleHintLabel.Size = UDim2.new(1, 0, 0, 14)
+styleHintLabel.Position = UDim2.new(0, 2, 0, 72)
+styleHintLabel.BackgroundTransparency = 1
+styleHintLabel.TextXAlignment = Enum.TextXAlignment.Left
+styleHintLabel.TextColor3 = Color3.fromRGB(140, 144, 156)
+styleHintLabel.TextTransparency = 0.35
+styleHintLabel.Font = Enum.Font.GothamMedium
+styleHintLabel.TextSize = 9
+styleHintLabel.Text = table.concat(KNOWN_STYLES_HINT, "  •  ")
+styleHintLabel.Parent = bodyFrame
 
 -- 3. Spin Type
 local spinTypeLabel = Instance.new("TextLabel")
 spinTypeLabel.Size = UDim2.new(0, 82, 0, 25)
-spinTypeLabel.Position = UDim2.new(0, 0, 0, 91)
+spinTypeLabel.Position = UDim2.new(0, 0, 0, 90)
 spinTypeLabel.BackgroundTransparency = 1
 spinTypeLabel.TextXAlignment = Enum.TextXAlignment.Left
 spinTypeLabel.TextColor3 = Color3.fromRGB(238, 240, 245)
@@ -509,7 +518,7 @@ spinTypeLabel.Parent = bodyFrame
 
 local spinSwitchBg = Instance.new("Frame")
 spinSwitchBg.Size = UDim2.new(1, -86, 0, 25)
-spinSwitchBg.Position = UDim2.new(0, 86, 0, 91)
+spinSwitchBg.Position = UDim2.new(0, 86, 0, 90)
 spinSwitchBg.BackgroundColor3 = Color3.fromRGB(34, 35, 40)
 spinSwitchBg.BorderSizePixel = 0
 spinSwitchBg.Parent = bodyFrame
@@ -544,7 +553,7 @@ round(normalTabBtn, 5)
 -- 4. Spin count & Delay
 local countHeader = Instance.new("TextLabel")
 countHeader.Size = UDim2.new(1, 0, 0, 16)
-countHeader.Position = UDim2.new(0, 0, 0, 122)
+countHeader.Position = UDim2.new(0, 0, 0, 121)
 countHeader.BackgroundTransparency = 1
 countHeader.TextXAlignment = Enum.TextXAlignment.Left
 countHeader.TextColor3 = Color3.fromRGB(238, 240, 245)
@@ -555,7 +564,7 @@ countHeader.Parent = bodyFrame
 
 local decCountBtn = Instance.new("TextButton")
 decCountBtn.Size = UDim2.new(0, 22, 0, 25)
-decCountBtn.Position = UDim2.new(0, 0, 0, 139)
+decCountBtn.Position = UDim2.new(0, 0, 0, 138)
 decCountBtn.BackgroundColor3 = Color3.fromRGB(46, 48, 55)
 decCountBtn.BorderSizePixel = 0
 decCountBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -567,7 +576,7 @@ round(decCountBtn, 6)
 
 local spinCountBox = Instance.new("TextBox")
 spinCountBox.Size = UDim2.new(0.49, -48, 0, 25)
-spinCountBox.Position = UDim2.new(0, 24, 0, 139)
+spinCountBox.Position = UDim2.new(0, 24, 0, 138)
 spinCountBox.BackgroundColor3 = Color3.fromRGB(36, 37, 42)
 spinCountBox.BorderSizePixel = 0
 spinCountBox.TextColor3 = Color3.fromRGB(242, 244, 248)
@@ -582,7 +591,7 @@ round(spinCountBox, 6)
 
 local incCountBtn = Instance.new("TextButton")
 incCountBtn.Size = UDim2.new(0, 22, 0, 25)
-incCountBtn.Position = UDim2.new(0.49, -22, 0, 139)
+incCountBtn.Position = UDim2.new(0.49, -22, 0, 138)
 incCountBtn.BackgroundColor3 = Color3.fromRGB(46, 48, 55)
 incCountBtn.BorderSizePixel = 0
 incCountBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -594,7 +603,7 @@ round(incCountBtn, 6)
 
 local delayBox = Instance.new("TextBox")
 delayBox.Size = UDim2.new(0.49, 0, 0, 25)
-delayBox.Position = UDim2.new(0.51, 0, 0, 139)
+delayBox.Position = UDim2.new(0.51, 0, 0, 138)
 delayBox.BackgroundColor3 = Color3.fromRGB(36, 37, 42)
 delayBox.BorderSizePixel = 0
 delayBox.TextColor3 = Color3.fromRGB(242, 244, 248)
@@ -607,10 +616,10 @@ delayBox.ClearTextOnFocus = false
 delayBox.Parent = bodyFrame
 round(delayBox, 6)
 
--- 5. Hàng nút Auto Roll
+-- 5. Auto Roll
 local autoRollBtn = Instance.new("TextButton")
 autoRollBtn.Size = UDim2.new(1, 0, 0, 27)
-autoRollBtn.Position = UDim2.new(0, 0, 0, 171)
+autoRollBtn.Position = UDim2.new(0, 0, 0, 169)
 autoRollBtn.BackgroundColor3 = Color3.fromRGB(18, 138, 72)
 autoRollBtn.BorderSizePixel = 0
 autoRollBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -620,10 +629,10 @@ autoRollBtn.Text = "Auto Roll: OFF"
 autoRollBtn.Parent = bodyFrame
 round(autoRollBtn, 6)
 
--- 6. Hàng nút Auto Data Back | Auto Execute | Data Back
+-- 6. Auto Data Back | Auto Execute | Data Back
 local autoDataBackBtn = Instance.new("TextButton")
 autoDataBackBtn.Size = UDim2.new(0.36, 0, 0, 27)
-autoDataBackBtn.Position = UDim2.new(0, 0, 0, 204)
+autoDataBackBtn.Position = UDim2.new(0, 0, 0, 202)
 autoDataBackBtn.BackgroundColor3 = Color3.fromRGB(24, 118, 232)
 autoDataBackBtn.BorderSizePixel = 0
 autoDataBackBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -635,7 +644,7 @@ round(autoDataBackBtn, 6)
 
 local autoExecBtn = Instance.new("TextButton")
 autoExecBtn.Size = UDim2.new(0.36, 0, 0, 27)
-autoExecBtn.Position = UDim2.new(0.375, 0, 0, 204)
+autoExecBtn.Position = UDim2.new(0.375, 0, 0, 202)
 autoExecBtn.BackgroundColor3 = Color3.fromRGB(24, 118, 232)
 autoExecBtn.BorderSizePixel = 0
 autoExecBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -647,7 +656,7 @@ round(autoExecBtn, 6)
 
 local dataBackNowBtn = Instance.new("TextButton")
 dataBackNowBtn.Size = UDim2.new(0.25, 0, 0, 27)
-dataBackNowBtn.Position = UDim2.new(0.75, 0, 0, 204)
+dataBackNowBtn.Position = UDim2.new(0.75, 0, 0, 202)
 dataBackNowBtn.BackgroundColor3 = Color3.fromRGB(24, 118, 232)
 dataBackNowBtn.BorderSizePixel = 0
 dataBackNowBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -657,10 +666,10 @@ dataBackNowBtn.Text = "Data Back"
 dataBackNowBtn.Parent = bodyFrame
 round(dataBackNowBtn, 6)
 
--- 7. Nút đỏ dưới cùng: Tạm dừng ngay
+-- 7. Tạm dừng ngay
 local stopImmBtn = Instance.new("TextButton")
 stopImmBtn.Size = UDim2.new(1, 0, 0, 27)
-stopImmBtn.Position = UDim2.new(0, 0, 0, 237)
+stopImmBtn.Position = UDim2.new(0, 0, 0, 235)
 stopImmBtn.BackgroundColor3 = Color3.fromRGB(196, 44, 48)
 stopImmBtn.BorderSizePixel = 0
 stopImmBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -748,11 +757,10 @@ local function refreshUI()
 	topToggleBtn.Text = window.Visible and "RollHub ^" or "RollHub v"
 end
 
-local function triggerDataBack(resumeAfterTp)
+local function triggerDataBack(resumeAfterTp, reasonNote)
 	if State.DataBacking then return end
-	refreshRemoteRefs()
 	if not UpdateKeybindRemote then
-		setStatus("Lỗi: Thiếu UpdateKeybindRemote")
+		setStatus("Thiếu UpdateKeybindRemote (không Data Back)")
 		return
 	end
 
@@ -760,7 +768,7 @@ local function triggerDataBack(resumeAfterTp)
 	State.Running = false
 	State.Busy = false
 	refreshUI()
-	setStatus("Đang Data Back + Rejoin...")
+	setStatus("Data Back (" .. tostring(reasonNote or "Hoàn tất") .. ") -> Rejoin...")
 
 	local shouldResume = (resumeAfterTp == true) and Config.AutoExecuteAfterRejoin
 	saveConfigAndCache(shouldResume)
@@ -771,7 +779,7 @@ local function triggerDataBack(resumeAfterTp)
 		UpdateKeybindRemote:InvokeServer("MouseButton1", true, corruptKeybind)
 	end)
 
-	task.wait(1.2)
+	task.wait(0.25)
 	local okTp, errTp = pcall(function()
 		TeleportService:Teleport(game.PlaceId, localPlayer)
 	end)
@@ -794,7 +802,7 @@ local function isOutOfSpinsMessage(reasonText)
 		or string.find(lower, "insufficient", 1, true)
 end
 
-local function parseRollResponse(results, attemptLabel, argDesc)
+local function parseRollResponse(results)
 	local okCall = results[1]
 	if not okCall then
 		local errText = tostring(results[2] or "InvokeServer lỗi")
@@ -848,8 +856,7 @@ local function parseRollResponse(results, attemptLabel, argDesc)
 	end
 end
 
-local function invokeRollStrict(wantLucky, attemptLabel)
-	refreshRemoteRefs()
+local function invokeRollStrict(wantLucky)
 	if not RollRemote then
 		return false, "Thiếu RollRemote", "?", "?", false
 	end
@@ -857,18 +864,14 @@ local function invokeRollStrict(wantLucky, attemptLabel)
 	State.LastStyle = nil
 	State.LastRarity = nil
 
-	local useLuckyBool = (wantLucky == true)
-	local argDesc = useLuckyBool and "Lucky(true)" or "Normal(false)"
-
 	local results = table.pack(pcall(function()
-		return RollRemote:InvokeServer(useLuckyBool)
+		return RollRemote:InvokeServer(wantLucky == true)
 	end))
 
-	return parseRollResponse(results, attemptLabel, argDesc)
+	return parseRollResponse(results)
 end
 
 local function prepareGameBeforeRoll()
-	refreshRemoteRefs()
 	if SetFlagRemote then
 		pcall(function() SetFlagRemote:InvokeServer("Style1") end)
 	end
@@ -881,13 +884,20 @@ local function runAutoRoll()
 	if State.Busy or State.DataBacking then return end
 
 	syncInputsAndSave()
-	local maxLimit = normalizeSpinCount(spinCountBox.Text)
-	Config.MaxRolls = maxLimit
+	local maxLimit = Config.MaxRolls
 
 	if getTargetsText() == "" then
 		State.Running = false
 		saveConfigAndCache(false)
 		setStatus("Chưa nhập Target Style")
+		refreshUI()
+		return
+	end
+
+	if not RollRemote then
+		State.Running = false
+		saveConfigAndCache(false)
+		setStatus("Không tìm thấy RollRemote")
 		refreshUI()
 		return
 	end
@@ -922,7 +932,7 @@ local function runAutoRoll()
 		local stepTag = string.format("%s #%d/%d", modeLabel, attempt, maxLimit)
 		setStatus(stepTag .. "...")
 
-		local ok, msgOrStyle, _, styleName, outOfSpins = invokeRollStrict(wantLucky, stepTag)
+		local ok, msgOrStyle, _, styleName, outOfSpins = invokeRollStrict(wantLucky)
 
 		if (not ok) and (not outOfSpins) and State.Running and not State.Paused then
 			local retries = 0
@@ -930,7 +940,7 @@ local function runAutoRoll()
 				retries += 1
 				setStatus(string.format("%s thử lại %d/2", stepTag, retries))
 				task.wait(0.25)
-				ok, msgOrStyle, _, styleName, outOfSpins = invokeRollStrict(wantLucky, stepTag .. " r" .. retries)
+				ok, msgOrStyle, _, styleName, outOfSpins = invokeRollStrict(wantLucky)
 			end
 		end
 
@@ -971,19 +981,20 @@ local function runAutoRoll()
 
 	if stoppedByUser then
 		saveConfigAndCache(false)
-		setStatus(string.format("Đã tắt/dừng ở #%d/%d", attempt, maxLimit))
+		setStatus(string.format("Đã dừng tại %d/%d", attempt, maxLimit))
 		return
 	end
 
 	if canRollbackRejoin then
-		triggerDataBack(true)
+		local note = outOfSpinsFlag and ("Hết lượt ở " .. tostring(attempt) .. "/" .. tostring(maxLimit)) or (tostring(attempt) .. "/" .. tostring(maxLimit))
+		triggerDataBack(true, note)
 		return
 	end
 
 	saveConfigAndCache(false)
 
 	if fatalErrorText then
-		setStatus(string.format("Dừng (#%d/%d): %s", attempt, maxLimit, fatalErrorText))
+		setStatus(string.format("Dừng (%d/%d): %s", attempt, maxLimit, fatalErrorText))
 		return
 	end
 
@@ -1067,7 +1078,7 @@ autoExecBtn.MouseButton1Click:Connect(function()
 	if Config.AutoExecuteAfterRejoin then
 		local okQueue = armTeleportAutoExecute(true)
 		saveConfigAndCache(false)
-		setStatus(okQueue and "Auto Execute: ON (File)" or "Auto Execute: ON (Chờ file)")
+		setStatus(okQueue and "Auto Execute: ON (Đã nạp)" or "Auto Execute: ON (Chờ TP)")
 	else
 		saveConfigAndCache(false)
 		setStatus("Auto Execute: OFF")
@@ -1076,7 +1087,7 @@ autoExecBtn.MouseButton1Click:Connect(function()
 end)
 
 dataBackNowBtn.MouseButton1Click:Connect(function()
-	triggerDataBack(false)
+	triggerDataBack(false, "Thủ công")
 end)
 
 stopImmBtn.MouseButton1Click:Connect(function()
@@ -1089,7 +1100,7 @@ end)
 
 localPlayer.OnTeleport:Connect(function()
 	if Config.AutoExecuteAfterRejoin then
-		armTeleportAutoExecute(false)
+		armTeleportAutoExecute(true)
 	end
 end)
 
@@ -1114,7 +1125,7 @@ maxBtn.MouseButton1Click:Connect(function()
 	if not maximized then
 		prevSize = window.Size
 		prevPos = window.Position
-		window.Size = UDim2.new(0, 390, 0, 365)
+		window.Size = UDim2.new(0, 390, 0, 355)
 		maximized = true
 	else
 		window.Size = prevSize
@@ -1141,7 +1152,9 @@ if autoResumeAfterRejoin and getTargetsText() ~= "" then
 		local waitCount = 0
 		while (not RollRemote) and waitCount < 80 do
 			waitCount += 1
-			refreshRemoteRefs()
+			Services = getKnitServices()
+			StyleService = Services and Services:FindFirstChild("StyleService")
+			RollRemote = StyleService and StyleService:FindFirstChild("RF") and StyleService.RF:FindFirstChild("Roll")
 			task.wait(0.25)
 		end
 
