@@ -1,0 +1,672 @@
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+if not player then return end
+
+pcall(function()
+	local pGui = player:FindFirstChild("PlayerGui")
+	if pGui then
+		for _, old in ipairs(pGui:GetChildren()) do
+			if old.Name == "SlimesRecOnlyUI" then
+				old:Destroy()
+			end
+		end
+	end
+	for _, oldObj in ipairs(workspace:GetChildren()) do
+		if oldObj.Name == "SlimesRecPredictLine"
+			or oldObj.Name == "SlimesRecLandMarker"
+			or oldObj.Name == "SlimesRecBallRing"
+			or oldObj.Name == "SlimesRecVisualFolder" then
+			oldObj:Destroy()
+		end
+	end
+end)
+
+local RecConfig = {
+	Enabled = false,
+	UseAutoSet = true,
+	UseAutoDive = true,
+	ShowPredictLine = true,
+	HeightBoost = 1.5,
+	SetMinDy = 0.5,
+	SetMaxDy = 15.0,
+	DiveMaxDy = -2.0,
+}
+
+local function findRemoteByNames(names)
+	for _, name in ipairs(names) do
+		local ok, rf = pcall(function()
+			local packages = RS:FindFirstChild("Packages")
+			local index = packages and packages:FindFirstChild("_Index")
+			if not index then return nil end
+			for _, folder in ipairs(index:GetChildren()) do
+				if folder.Name:find("knit") then
+					local knit = folder:FindFirstChild("knit")
+					local svcs = knit and knit:FindFirstChild("Services")
+					if svcs then
+						for _, svc in ipairs(svcs:GetChildren()) do
+							for _, sub in ipairs({"RF", "RE"}) do
+								local dir = svc:FindFirstChild(sub)
+								local hit = dir and dir:FindFirstChild(name)
+								if hit then return hit end
+							end
+						end
+					end
+				end
+			end
+			return nil
+		end)
+		if ok and rf then return rf end
+
+		for _, obj in ipairs(RS:GetDescendants()) do
+			if (obj:IsA("RemoteFunction") or obj:IsA("RemoteEvent")) and obj.Name == name then
+				return obj
+			end
+		end
+	end
+	return nil
+end
+
+local CreateHitbox = findRemoteByNames({"CreateHitbox"})
+local Interact = findRemoteByNames({"Interact"})
+local DiveRemote = findRemoteByNames({"Dive", "KisukiDive", "Slide"})
+
+local function fireRemote(rem, ...)
+	if not rem or not rem.Parent then return end
+	local args = {...}
+	task.spawn(function()
+		pcall(function()
+			if rem:IsA("RemoteFunction") then
+				rem:InvokeServer(table.unpack(args))
+			elseif rem:IsA("RemoteEvent") then
+				rem:FireServer(table.unpack(args))
+			end
+		end)
+	end)
+end
+
+local function getCharacterParts()
+	local c = player.Character
+	if not c then return nil, nil end
+	local hrp = c:FindFirstChild("HumanoidRootPart")
+	local hum = c:FindFirstChildOfClass("Humanoid")
+	return hrp, hum
+end
+
+local function getTimestamp()
+	local ok, t = pcall(function() return workspace:GetServerTimeNow() end)
+	return (ok and typeof(t) == "number") and t or tick()
+end
+
+local cachedBall, cachedBallId, lastBallScan = nil, 0, 0
+
+local function extractPartFromCandidate(obj)
+	if not obj or not obj.Parent then return nil end
+	if obj.Name:sub(1, 9) == "SlimesRec" then return nil end
+	if player.Character and obj:IsDescendantOf(player.Character) then return nil end
+	if obj:FindFirstAncestorOfClass("Tool") or obj:FindFirstAncestorOfClass("Accessory") then return nil end
+	if obj:IsA("BasePart") then
+		return obj
+	elseif obj:IsA("Model") then
+		return obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+	end
+	return nil
+end
+
+local function isLikelyBallCandidate(obj)
+	local part = extractPartFromCandidate(obj)
+	if not part then return nil, 0 end
+
+	local n = obj.Name:lower()
+	if n:find("net", 1, true) or n:find("court", 1, true) or n:find("floor", 1, true) or n:find("wall", 1, true) or n:find("boundary", 1, true) or n:find("ground", 1, true) then
+		return nil, 0
+	end
+
+	local id = obj:GetAttribute("ServerId") or obj:GetAttribute("BallId") or obj:GetAttribute("Id")
+		or part:GetAttribute("ServerId") or part:GetAttribute("BallId") or part:GetAttribute("Id")
+
+	if obj.Name:sub(1, 12) == "CLIENT_BALL_" or part.Name:sub(1, 12) == "CLIENT_BALL_" then
+		return part, tonumber(id) or tonumber(obj.Name:match("(%d+)$")) or 1
+	end
+	if id ~= nil then
+		return part, tonumber(id) or 1
+	end
+	if (n:find("ball", 1, true) or part.Name:lower():find("ball", 1, true)) and not n:find("dumbbell", 1, true) then
+		return part, tonumber(obj.Name:match("(%d+)$")) or 1
+	end
+
+	local sz = part.Size
+	local maxDim = math.max(sz.X, sz.Y, sz.Z)
+	if part:IsA("Part") and part.Shape == Enum.PartType.Ball and maxDim >= 1 and maxDim <= 10 then
+		return part, 1
+	end
+	return nil, 0
+end
+
+local function findActiveBall()
+	if cachedBall and cachedBall.Parent and cachedBallId ~= 0 then
+		return cachedBall, cachedBallId
+	end
+	cachedBall, cachedBallId = nil, 0
+
+	local now = tick()
+	if (now - lastBallScan) < 0.05 then return nil, 0 end
+	lastBallScan = now
+
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		local part, id = isLikelyBallCandidate(obj)
+		if part and id ~= 0 then
+			cachedBall = part
+			cachedBallId = id
+			return part, id
+		end
+	end
+	return nil, 0
+end
+
+local function isOpponentAttackOrServe(ball, hrp)
+	local toPlayer = hrp.Position - ball.Position
+	local flatToPlayer = Vector3.new(toPlayer.X, 0, toPlayer.Z)
+	local vel = ball.AssemblyLinearVelocity
+	local flatVel = Vector3.new(vel.X, 0, vel.Z)
+
+	if flatToPlayer.Magnitude < 1.5 or flatVel.Magnitude < 8 then
+		return false, false
+	end
+
+	local dot = flatVel.Unit:Dot(flatToPlayer.Unit)
+	local headingToPlayer = dot > 0.25
+	local isFastSpike = headingToPlayer and (vel.Magnitude >= 36 or vel.Y < -14)
+	local isServeArc = headingToPlayer and (vel.Magnitude >= 16 and ball.Position.Y > hrp.Position.Y + 4)
+	return isFastSpike, isServeArc
+end
+
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function predictBallLanding(ball, hrp)
+	local pos = ball.Position
+	local vel = ball.AssemblyLinearVelocity
+	local g = workspace.Gravity > 0 and workspace.Gravity or 196.2
+	local speed = vel.Magnitude
+	local isSpike, isServe = isOpponentAttackOrServe(ball, hrp)
+
+	local floorY = hrp.Position.Y - 2.2
+	local char = player.Character
+	rayParams.FilterDescendantsInstances = char and {char, ball} or {ball}
+	local downRay = workspace:Raycast(pos + Vector3.new(0, 1, 0), Vector3.new(0, -140, 0), rayParams)
+	if downRay then
+		floorY = downRay.Position.Y + 1.2
+	end
+
+	if speed < 1.5 then
+		return Vector3.new(pos.X, floorY + RecConfig.HeightBoost, pos.Z), pos, isSpike, isServe
+	end
+
+	local targetY = floorY + RecConfig.HeightBoost
+	local dy = pos.Y - targetY
+	local tHit
+
+	if vel.Y < 0 and dy > 0 then
+		local disc = vel.Y * vel.Y + 2 * g * dy
+		if disc >= 0 then
+			tHit = (-vel.Y + math.sqrt(disc)) / g
+		end
+	elseif vel.Y >= 0 then
+		local tPeak = vel.Y / g
+		local peakY = pos.Y + vel.Y * tPeak - 0.5 * g * tPeak * tPeak
+		local fallDist = math.max(0.2, peakY - targetY)
+		tHit = tPeak + math.sqrt(2 * fallDist / g)
+	end
+
+	if not tHit or tHit ~= tHit or tHit <= 0 then
+		tHit = math.clamp((hrp.Position - pos).Magnitude / math.max(speed, 22), 0.05, 0.95)
+	end
+	tHit = math.clamp(tHit, 0.03, 1.5)
+
+	local landingSpot = Vector3.new(
+		pos.X + vel.X * tHit,
+		targetY,
+		pos.Z + vel.Z * tHit
+	)
+
+	local leadFactor = (isSpike or isServe) and 0.65 or 0.45
+	local midT = math.min(tHit, math.clamp(((hrp.Position - pos).Magnitude / math.max(speed, 24)) + leadFactor * 0.25, 0.05, 0.65))
+	local midSpot = Vector3.new(
+		pos.X + vel.X * midT,
+		math.max(targetY, pos.Y + vel.Y * midT - 0.5 * g * midT * midT + RecConfig.HeightBoost),
+		pos.Z + vel.Z * midT
+	)
+
+	return landingSpot, midSpot, isSpike, isServe
+end
+
+local visFolder = Instance.new("Folder")
+visFolder.Name = "SlimesRecVisualFolder"
+visFolder.Parent = workspace
+
+local predLine = Instance.new("Part")
+predLine.Name = "SlimesRecPredictLine"
+predLine.Anchored = true
+predLine.CanCollide = false
+predLine.CanTouch = false
+predLine.CanQuery = false
+predLine.Material = Enum.Material.Neon
+predLine.Color = Color3.fromRGB(168, 85, 247)
+predLine.Size = Vector3.new(0.45, 0.45, 1)
+predLine.Transparency = 1
+predLine.Parent = visFolder
+
+local lineBox = Instance.new("BoxHandleAdornment")
+lineBox.Name = "LineAdorn"
+lineBox.Color3 = Color3.fromRGB(192, 132, 252)
+lineBox.Transparency = 0.2
+lineBox.AlwaysOnTop = true
+lineBox.ZIndex = 10
+lineBox.Adornee = predLine
+lineBox.Visible = false
+lineBox.Parent = predLine
+
+local landMarker = Instance.new("Part")
+landMarker.Name = "SlimesRecLandMarker"
+landMarker.Anchored = true
+landMarker.CanCollide = false
+landMarker.CanTouch = false
+landMarker.CanQuery = false
+landMarker.Shape = Enum.PartType.Cylinder
+landMarker.Material = Enum.Material.Neon
+landMarker.Color = Color3.fromRGB(168, 85, 247)
+landMarker.Size = Vector3.new(0.35, 6.5, 6.5)
+landMarker.Transparency = 1
+landMarker.Parent = visFolder
+
+local landCyl = Instance.new("CylinderHandleAdornment")
+landCyl.Name = "LandAdorn"
+landCyl.Color3 = Color3.fromRGB(192, 132, 252)
+landCyl.Transparency = 0.35
+landCyl.AlwaysOnTop = true
+landCyl.ZIndex = 9
+landCyl.Radius = 3.2
+landCyl.Height = 0.25
+landCyl.CFrame = CFrame.Angles(math.rad(90), 0, 0)
+landCyl.Adornee = landMarker
+landCyl.Visible = false
+landCyl.Parent = landMarker
+
+local ballRing = Instance.new("Part")
+ballRing.Name = "SlimesRecBallRing"
+ballRing.Anchored = true
+ballRing.CanCollide = false
+ballRing.CanTouch = false
+ballRing.CanQuery = false
+ballRing.Shape = Enum.PartType.Cylinder
+ballRing.Material = Enum.Material.Neon
+ballRing.Color = Color3.fromRGB(216, 180, 254)
+ballRing.Size = Vector3.new(0.25, 5, 5)
+ballRing.Transparency = 1
+ballRing.Parent = visFolder
+
+local function hidePredictionVisuals()
+	predLine.Transparency = 1
+	landMarker.Transparency = 1
+	ballRing.Transparency = 1
+	lineBox.Visible = false
+	landCyl.Visible = false
+end
+
+local function updatePredictionVisuals(ballPos, landPos, hrpPos, visible, isSpike)
+	if not visible then
+		hidePredictionVisuals()
+		return
+	end
+
+	local accentColor = isSpike and Color3.fromRGB(232, 121, 249) or Color3.fromRGB(168, 85, 247)
+	predLine.Color = accentColor
+	lineBox.Color3 = accentColor
+
+	if ballPos and landPos then
+		local diff = landPos - ballPos
+		local len = math.clamp(diff.Magnitude, 1, 120)
+		local unit = (diff.Magnitude > 0.05) and diff.Unit or Vector3.new(0, -1, 0)
+		local mid = ballPos + unit * (len * 0.5)
+		predLine.Size = Vector3.new(0.45, 0.45, len)
+		predLine.CFrame = CFrame.lookAt(mid, mid + unit)
+		predLine.Transparency = 0.15
+
+		lineBox.Size = Vector3.new(0.26, 0.26, len)
+		lineBox.Visible = true
+
+		local groundSpot = Vector3.new(landPos.X, landPos.Y - RecConfig.HeightBoost + 0.2, landPos.Z)
+		landMarker.CFrame = CFrame.new(groundSpot) * CFrame.Angles(0, 0, math.rad(90))
+		landMarker.Transparency = 0.25
+		landCyl.Visible = true
+
+		ballRing.CFrame = CFrame.new(ballPos) * CFrame.Angles(0, 0, math.rad(90))
+		ballRing.Transparency = 0.3
+	elseif hrpPos then
+		predLine.Transparency = 1
+		lineBox.Visible = false
+		ballRing.Transparency = 1
+		landMarker.CFrame = CFrame.new(hrpPos.X, hrpPos.Y - 2.2, hrpPos.Z) * CFrame.Angles(0, 0, math.rad(90))
+		landMarker.Transparency = 0.35
+		landCyl.Visible = true
+	else
+		hidePredictionVisuals()
+	end
+end
+
+local lastRecHit = 0
+local function runRecSubAction(subMove, ball, bid, hrp, spotPos)
+	local now = os.clock()
+	if (now - lastRecHit) < 0.035 then return end
+	lastRecHit = now
+
+	local forwardSign = (hrp.Position.Z > 0) and -1 or 1
+	local aimDir = (subMove == "Set")
+		and Vector3.new(0, 20, forwardSign * 9).Unit
+		or Vector3.new(0, 17, forwardSign * 13).Unit
+
+	local lookTarget = ball.Position - hrp.Position
+	local lookFlat = (lookTarget.Magnitude > 0.05) and Vector3.new(lookTarget.X, 0, lookTarget.Z).Unit or hrp.CFrame.LookVector
+	if lookFlat.Magnitude < 0.05 then lookFlat = Vector3.new(0, 0, forwardSign) end
+
+	pcall(function()
+		hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + lookFlat)
+	end)
+
+	local ts = getTimestamp()
+	for _ = 1, 3 do
+		local key = subMove .. tostring(math.random(1000000, 9999999))
+		fireRemote(CreateHitbox, {
+			BallId = bid,
+			Charge = 0,
+			Key = key,
+			ClientTimestamp = ts,
+			Move = subMove,
+		})
+		fireRemote(Interact, {
+			Charge = 0,
+			Move = subMove,
+			SpecialCharge = 0,
+			TiltDirection = Vector3.new(0, -1, 0),
+			BallId = bid,
+			MoveDirection = aimDir,
+			Key = key,
+			From = "Touch",
+			LookVector = aimDir,
+			Timestamp = ts,
+			ClientCanRunSpecial = false,
+			CustomClient = {},
+		})
+	end
+end
+
+local pGui = player:WaitForChild("PlayerGui")
+local sg = Instance.new("ScreenGui")
+sg.Name = "SlimesRecOnlyUI"
+sg.ResetOnSpawn = false
+sg.IgnoreGuiInset = true
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.Parent = pGui
+
+local uiScale = Instance.new("UIScale", sg)
+local function updateUIScale()
+	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 450)
+	uiScale.Scale = math.clamp(math.min(vp.X, vp.Y) / 380, 0.62, 1.05)
+end
+updateUIScale()
+
+if workspace.CurrentCamera then
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateUIScale)
+end
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Name = "RecToggle"
+toggleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+toggleBtn.Size = UDim2.new(0, 46, 0, 46)
+toggleBtn.Position = UDim2.new(1, -60, 0, 84)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 10, 30)
+toggleBtn.BorderSizePixel = 0
+toggleBtn.Text = "REC"
+toggleBtn.Font = Enum.Font.GothamBlack
+toggleBtn.TextSize = 11
+toggleBtn.TextColor3 = Color3.fromRGB(233, 213, 255)
+toggleBtn.AutoButtonColor = false
+toggleBtn.Active = true
+toggleBtn.ZIndex = 30
+toggleBtn.Parent = sg
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 10)
+local tStroke = Instance.new("UIStroke")
+tStroke.Color = Color3.fromRGB(168, 85, 247)
+tStroke.Thickness = 2
+tStroke.Parent = toggleBtn
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.AnchorPoint = Vector2.new(0.5, 0.5)
+main.Size = UDim2.new(0, 290, 0, 118)
+main.Position = UDim2.new(0.5, 0, 0.5, 0)
+main.BackgroundColor3 = Color3.fromRGB(16, 10, 30)
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Active = true
+main.ZIndex = 10
+main.Parent = sg
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 14)
+local mStroke = Instance.new("UIStroke")
+mStroke.Color = Color3.fromRGB(139, 92, 246)
+mStroke.Thickness = 1.6
+mStroke.Parent = main
+
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, -16, 0, 34)
+header.Position = UDim2.new(0, 8, 0, 8)
+header.BackgroundColor3 = Color3.fromRGB(46, 16, 101)
+header.BorderSizePixel = 0
+header.Active = true
+header.ZIndex = 11
+header.Parent = main
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 8)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -16, 1, 0)
+title.Position = UDim2.new(0, 8, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "SlimesRec (Set / Dive)"
+title.Font = Enum.Font.GothamBlack
+title.TextSize = 13
+title.TextColor3 = Color3.fromRGB(224, 231, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.ZIndex = 12
+title.Parent = header
+
+local row = Instance.new("Frame")
+row.Size = UDim2.new(1, -16, 0, 52)
+row.Position = UDim2.new(0, 8, 0, 52)
+row.BackgroundColor3 = Color3.fromRGB(28, 19, 48)
+row.BorderSizePixel = 0
+row.ZIndex = 12
+row.Parent = main
+Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
+
+local lbl = Instance.new("TextLabel")
+lbl.Size = UDim2.new(1, -80, 1, 0)
+lbl.Position = UDim2.new(0, 12, 0, 0)
+lbl.BackgroundTransparency = 1
+lbl.Text = "Auto Rec (Auto Set / Auto Dive)"
+lbl.Font = Enum.Font.GothamBold
+lbl.TextSize = 12
+lbl.TextColor3 = Color3.fromRGB(245, 240, 255)
+lbl.TextXAlignment = Enum.TextXAlignment.Left
+lbl.ZIndex = 13
+lbl.Parent = row
+
+local track = Instance.new("Frame")
+track.Size = UDim2.new(0, 58, 0, 24)
+track.Position = UDim2.new(1, -66, 0.5, -12)
+track.BackgroundColor3 = Color3.fromRGB(54, 41, 82)
+track.BorderSizePixel = 0
+track.ZIndex = 14
+track.Parent = row
+Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(0, 30, 1, 0)
+statusLbl.Position = UDim2.new(0, 24, 0, 0)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "OFF"
+statusLbl.Font = Enum.Font.GothamBlack
+statusLbl.TextSize = 10
+statusLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+statusLbl.ZIndex = 15
+statusLbl.Parent = track
+
+local knob = Instance.new("Frame")
+knob.Size = UDim2.new(0, 18, 0, 18)
+knob.Position = UDim2.new(0, 3, 0.5, -9)
+knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+knob.BorderSizePixel = 0
+knob.ZIndex = 16
+knob.Parent = track
+Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+local function setRecEnabled(isOn)
+	RecConfig.Enabled = (isOn == true)
+	statusLbl.Text = RecConfig.Enabled and "ON" or "OFF"
+	statusLbl.Position = RecConfig.Enabled and UDim2.new(0, 5, 0, 0) or UDim2.new(0, 24, 0, 0)
+	TweenService:Create(knob, TweenInfo.new(0.12), {
+		Position = RecConfig.Enabled and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+	}):Play()
+	TweenService:Create(track, TweenInfo.new(0.12), {
+		BackgroundColor3 = RecConfig.Enabled and Color3.fromRGB(147, 51, 234) or Color3.fromRGB(54, 41, 82)
+	}):Play()
+	if not RecConfig.Enabled then
+		hidePredictionVisuals()
+	end
+end
+
+local clickBtn = Instance.new("TextButton")
+clickBtn.Size = UDim2.new(1, 0, 1, 0)
+clickBtn.BackgroundTransparency = 1
+clickBtn.Text = ""
+clickBtn.ZIndex = 17
+clickBtn.Parent = row
+clickBtn.MouseButton1Click:Connect(function()
+	setRecEnabled(not RecConfig.Enabled)
+end)
+
+do
+	local holding, dragging, toggled = false, false, false
+	local startScreen, startPos = Vector2.zero, toggleBtn.Position
+
+	toggleBtn.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			holding, dragging, toggled = true, false, false
+			startScreen = Vector2.new(inp.Position.X, inp.Position.Y)
+			startPos = toggleBtn.Position
+		end
+	end)
+
+	toggleBtn.InputEnded:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			if holding and not dragging and not toggled then
+				toggled = true
+				main.Visible = not main.Visible
+			end
+			holding, dragging = false, false
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(inp)
+		if not holding then return end
+		if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+			local delta = Vector2.new(inp.Position.X, inp.Position.Y) - startScreen
+			if delta.Magnitude > 12 then dragging = true end
+			if dragging then
+				local s = (uiScale.Scale > 0) and uiScale.Scale or 1
+				toggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X / s, startPos.Y.Scale, startPos.Y.Offset + delta.Y / s)
+			end
+		end
+	end)
+end
+
+do
+	local dragging, dragStart, startPos = false, Vector2.zero, main.Position
+	header.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = Vector2.new(inp.Position.X, inp.Position.Y)
+			startPos = main.Position
+		end
+	end)
+	header.InputEnded:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(inp)
+		if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+			local delta = Vector2.new(inp.Position.X, inp.Position.Y) - dragStart
+			local s = (uiScale.Scale > 0) and uiScale.Scale or 1
+			main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X / s, startPos.Y.Scale, startPos.Y.Offset + delta.Y / s)
+		end
+	end)
+end
+
+local lastMoveToClock = 0
+RunService.Heartbeat:Connect(function()
+	if not RecConfig.Enabled then
+		hidePredictionVisuals()
+		return
+	end
+
+	local hrp, hum = getCharacterParts()
+	if not hrp then
+		hidePredictionVisuals()
+		return
+	end
+
+	local ball, bid = findActiveBall()
+	if not ball or bid == 0 then
+		updatePredictionVisuals(nil, nil, hrp.Position, RecConfig.ShowPredictLine, false)
+		return
+	end
+
+	local landingSpot, midSpot, isSpike, isServe = predictBallLanding(ball, hrp)
+	local chosenSpot = (ball.AssemblyLinearVelocity.Y < -3 or isSpike or isServe) and landingSpot or midSpot
+	updatePredictionVisuals(ball.Position, landingSpot, hrp.Position, RecConfig.ShowPredictLine, isSpike)
+
+	local flatTarget = Vector3.new(chosenSpot.X, hrp.Position.Y, chosenSpot.Z)
+	local toSpot = flatTarget - hrp.Position
+	local now = os.clock()
+
+	if toSpot.Magnitude > 1.5 and (now - lastMoveToClock) > 0.08 then
+		lastMoveToClock = now
+		pcall(function()
+			if hum then
+				hum.WalkSpeed = math.max(hum.WalkSpeed, (isSpike or isServe) and 34 or 28)
+				hum:MoveTo(flatTarget)
+			end
+		end)
+	end
+
+	local distToBall = (ball.Position - hrp.Position).Magnitude
+	local distToSpot = (flatTarget - hrp.Position).Magnitude
+	local dy = ball.Position.Y - hrp.Position.Y
+
+	if distToBall <= 40 or distToSpot <= 16 then
+		if RecConfig.UseAutoDive and (dy < RecConfig.DiveMaxDy or (isSpike and ball.AssemblyLinearVelocity.Y < -28 and distToBall <= 18)) then
+			fireRemote(DiveRemote, "Dive")
+			runRecSubAction("Receive", ball, bid, hrp, chosenSpot)
+		elseif RecConfig.UseAutoSet and dy >= RecConfig.SetMinDy and dy <= RecConfig.SetMaxDy and distToBall <= 28 then
+			runRecSubAction("Set", ball, bid, hrp, chosenSpot)
+		else
+			runRecSubAction("Receive", ball, bid, hrp, chosenSpot)
+		end
+	end
+end)
