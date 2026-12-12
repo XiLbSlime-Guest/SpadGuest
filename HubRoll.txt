@@ -12,9 +12,9 @@ for _, name in ipairs({ "RollSpyMobile", "SlimesLevelRollUI", "SlimesRollUI", "R
 	if old then old:Destroy() end
 end
 
-local CONFIG_FILE = "SlimesRoll_Config.json"
-local CACHE_FILE = "SlimesRoll_Cache.json"
-local SOURCE_FILE = "SlimesRoll_Source.lua"
+local CONFIG_FILE = "HubRoll_Config.json"
+local CACHE_FILE = "HubRoll_Cache.json"
+local SOURCE_FILE = "HubRoll_Source.lua"
 local SCRIPT_SOURCE_CACHE = nil
 local CAPTURED_HTTP_URL = ""
 
@@ -186,7 +186,7 @@ local function normalizeSpinCount(rawTextOrNum)
 	if num and num >= 1 then
 		return math.clamp(math.floor(num), 1, 999)
 	end
-	return 1
+	return 10
 end
 
 local function setTargetsFromText(raw)
