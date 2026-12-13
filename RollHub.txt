@@ -137,7 +137,6 @@ end
 local function buildConfigPayload()
 	return {
 		SpinType = Config.SpinType,
-		MaxRolls = Config.MaxRolls,
 		DelaySeconds = Config.DelaySeconds,
 		AutoRollbackRejoin = Config.AutoRollbackRejoin,
 		TargetText = getTargetsText(),
@@ -160,9 +159,6 @@ local function loadConfig()
 			if type(decoded) == "table" then
 				if decoded.SpinType == "Lucky" or decoded.SpinType == "Normal" then
 					Config.SpinType = decoded.SpinType
-				end
-				if decoded.MaxRolls ~= nil then
-					Config.MaxRolls = normalizeSpinCount(decoded.MaxRolls)
 				end
 				if tonumber(decoded.DelaySeconds) and tonumber(decoded.DelaySeconds) >= 0 then
 					Config.DelaySeconds = tonumber(decoded.DelaySeconds)
