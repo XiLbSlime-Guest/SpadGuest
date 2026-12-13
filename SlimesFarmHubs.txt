@@ -16,11 +16,11 @@ local isDesktopPC = (not isTouch) and (isKeyboard or isMouse)
 local isMobileOnly = isTouch and (not isKeyboard)
 local isCloudEnv = isTouch and isMouse
 
--- Nhịp mượt, hạn chế dồn task gây giật theo thời gian
-local STEP_MIN_INTERVAL = isCloudEnv and 0.022 or 0.016
-local TP_REFIRE_COOLDOWN = isCloudEnv and 0.075 or 0.055
+-- Nhịp mượt, đưa tốc độ/độ trễ block về 0 và hạn chế dồn thread gây giật
+local STEP_MIN_INTERVAL = isCloudEnv and 0.020 or 0.014
+local TP_REFIRE_COOLDOWN = isCloudEnv and 0.065 or 0.045
 local BLOCK_BURST_COUNT = isCloudEnv and 2 or 3
-local MIN_BURST_INTERVAL = isCloudEnv and 0.045 or 0.032
+local MIN_BURST_INTERVAL = 0
 local MAX_PENDING_BLOCK_CALLS = isCloudEnv and 4 or 6
 local LAG_SCAN_BATCH = isDesktopPC and 1200 or (isCloudEnv and 300 or 500)
 local FLOOR_CHECK_INTERVAL = isDesktopPC and 0.08 or (isCloudEnv and 0.12 or 0.10)
@@ -1013,29 +1013,84 @@ local function readLiveBallId(rootObj, partObj)
 	if (not id or id == 0) and rootObj then
 		id = tonumber(string.match(rootObj.Name, "^CLIENT_BALL_(%d+)"))
 	end
+	if (not id or id == 0) and partObj then
+		id = tonumber(string.match(partObj.Name, "^CLIENT_BALL_(%d+)"))
+	end
 	return tonumber(id) or 0
 end
 
-local function extractBallFromInstance(v)
-	local name = v.Name
-	if #name > 12 and string.sub(name, 1, 12) == "CLIENT_BALL_" then
-		local part = v:IsA("BasePart") and v or v:FindFirstChildWhichIsA("BasePart", true)
-		if part then
-			local id = readLiveBallId(v, part)
-			if id ~= 0 then
-				if v.Parent and v.Parent ~= workspace then
-					ballContainerHint = v.Parent
-				end
-				return part, v, id
+local function findBestBallPart(rootObj)
+	if not rootObj or not rootObj.Parent then return nil end
+	if rootObj:IsA("BasePart") then
+		return rootObj
+	end
+	local preferred = rootObj:FindFirstChild("Ball")
+		or rootObj:FindFirstChild("Main")
+		or rootObj:FindFirstChild("Core")
+		or rootObj:FindFirstChild("PrimaryPart")
+	if preferred and preferred:IsA("BasePart") then
+		return preferred
+	end
+	if rootObj:IsA("Model") and rootObj.PrimaryPart then
+		return rootObj.PrimaryPart
+	end
+	local bestPart = nil
+	local bestVolume = -1
+	for _, desc in ipairs(rootObj:GetDescendants()) do
+		if desc:IsA("BasePart") and desc.Transparency < 1 then
+			local vol = desc.Size.X * desc.Size.Y * desc.Size.Z
+			if vol > bestVolume then
+				bestVolume = vol
+				bestPart = desc
 			end
+		end
+	end
+	return bestPart or rootObj:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function extractBallFromInstance(v)
+	if not v or not v.Parent then return nil, nil, 0 end
+	local targetRoot = nil
+	local cur = v
+	while cur and cur ~= workspace do
+		local n = cur.Name
+		if #n > 12 and string.sub(n, 1, 12) == "CLIENT_BALL_" then
+			targetRoot = cur
+			break
+		end
+		cur = cur.Parent
+	end
+	if not targetRoot then return nil, nil, 0 end
+
+	local part = findBestBallPart(targetRoot)
+	if part then
+		local id = readLiveBallId(targetRoot, part)
+		if id ~= 0 then
+			if targetRoot.Parent and targetRoot.Parent ~= workspace then
+				ballContainerHint = targetRoot.Parent
+			end
+			return part, targetRoot, id
 		end
 	end
 	return nil, nil, 0
 end
 
+local function isBallAlive(part, root)
+	if not part or not part.Parent or not part:IsDescendantOf(workspace) then
+		return false
+	end
+	if root and (not root.Parent or not root:IsDescendantOf(workspace)) then
+		return false
+	end
+	if part.Transparency >= 1 and part.AssemblyLinearVelocity.Magnitude < 0.05 then
+		return false
+	end
+	return true
+end
+
 local function registerBallCandidate(v)
 	local part, root, id = extractBallFromInstance(v)
-	if part and id ~= 0 then
+	if part and id ~= 0 and isBallAlive(part, root) then
 		if id ~= cachedBallId or part ~= cachedBallPart then
 			hadContactThisPoint = false
 			lastTpClock = 0
@@ -1062,6 +1117,7 @@ trackConn(workspace.ChildRemoved:Connect(function(v)
 		cachedBallPart = nil
 		cachedBallRoot = nil
 		cachedBallId = 0
+		lastActiveBallId = 0
 		hadContactThisPoint = false
 		lastTpClock = 0
 		lastBlockFireClock = 0
@@ -1072,7 +1128,7 @@ end))
 local lastDescendantLagClock = 0
 trackConn(workspace.DescendantAdded:Connect(function(v)
 	if unloaded then return end
-	if v.Name:sub(1, 12) == "CLIENT_BALL_" then
+	if v.Name:sub(1, 12) == "CLIENT_BALL_" or (v.Parent and v.Parent.Name:sub(1, 12) == "CLIENT_BALL_") then
 		registerBallCandidate(v)
 	end
 	if fixLagOn() then
@@ -1086,17 +1142,20 @@ end))
 
 local function scanShallowForBall(container)
 	if not container or not container.Parent then return nil, nil, 0 end
+	local bestPart, bestRoot, bestId = nil, nil, 0
 	for _, child in ipairs(container:GetChildren()) do
 		local part, root, id = extractBallFromInstance(child)
-		if part and id ~= 0 then
-			return part, root, id
+		if part and id ~= 0 and isBallAlive(part, root) then
+			if id >= bestId then
+				bestPart, bestRoot, bestId = part, root, id
+			end
 		end
 	end
-	return nil, nil, 0
+	return bestPart, bestRoot, bestId
 end
 
 local function getBall()
-	if cachedBallPart and cachedBallPart:IsDescendantOf(workspace) then
+	if cachedBallPart and isBallAlive(cachedBallPart, cachedBallRoot) then
 		local liveId = readLiveBallId(cachedBallRoot, cachedBallPart)
 		if liveId ~= 0 then
 			cachedBallId = liveId
@@ -1109,7 +1168,7 @@ local function getBall()
 	cachedBallId = 0
 
 	local now = tick()
-	if (now - lastBallSearch) < 0.14 then
+	if (now - lastBallSearch) < 0.06 then
 		return nil, 0
 	end
 	lastBallSearch = now
@@ -1129,7 +1188,7 @@ local function getBall()
 	end
 
 	for _, child in ipairs(workspace:GetChildren()) do
-		if child:IsA("Folder") then
+		if child:IsA("Folder") or child:IsA("Model") then
 			local fPart, fRoot, fId = scanShallowForBall(child)
 			if fPart then
 				cachedBallPart, cachedBallRoot, cachedBallId = fPart, fRoot, fId
@@ -1176,23 +1235,38 @@ local function teleportBackToOwnCourt(hrp)
 	end
 end
 
-local function predictBallCenter(ball)
-	local pos = ball.Position
-	local vel = ball.AssemblyLinearVelocity
-	local speed = vel.Magnitude
-	local lead = math.clamp(speed * 0.00014, 0, 0.010)
-	return pos + (vel * lead), speed
+local function getBallExactCenter(ball)
+	if ball and ball:IsA("BasePart") then
+		return ball.CFrame.Position
+	end
+	if cachedBallRoot and cachedBallRoot:IsA("Model") then
+		return cachedBallRoot:GetPivot().Position
+	end
+	return ball.Position
+end
+
+local function getTorsoCenterOffset(char, hrp)
+	if not char or not hrp then return Vector3.zero end
+	local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+	if torso and torso:IsA("BasePart") then
+		return torso.Position - hrp.Position
+	end
+	local ok, boxCF = pcall(function() return char:GetBoundingBox() end)
+	if ok and boxCF then
+		return boxCF.Position - hrp.Position
+	end
+	return Vector3.zero
 end
 
 local function isBallMovingAwayOnOpponentSide(ball)
 	if not homeAnchorCF or not ball then return false end
-	local bPos = ball.Position
+	local bPos = getBallExactCenter(ball)
 	local hPos = homeAnchorCF.Position
 	local dx = bPos.X - hPos.X
 	local dz = bPos.Z - hPos.Z
-	if (dx * dx + dz * dz) > 2500 then
+	if (dx * dx + dz * dz) > 4900 then
 		local vel = ball.AssemblyLinearVelocity
-		if (vel.X * vel.X + vel.Z * vel.Z) > 25 and (dx * vel.X + dz * vel.Z) > 0 then
+		if (vel.X * vel.X + vel.Z * vel.Z) > 36 and (dx * vel.X + dz * vel.Z) > 0 then
 			return true
 		end
 	end
@@ -1200,6 +1274,7 @@ local function isBallMovingAwayOnOpponentSide(ball)
 end
 
 local TILT_DOWN = Vector3.new(0, -1, 0)
+local ZERO_VEC = Vector3.zero
 local emptyCustom = {}
 
 local function invokeRemoteSafe(remote, payload)
@@ -1218,10 +1293,10 @@ local function fireBlockBurst(bid, look, ts)
 	end
 	if not CreateHitbox or not Interact then return end
 
-	local nowClock = os.clock()
-	if (nowClock - lastBlockFireClock) < MIN_BURST_INTERVAL then return end
+	-- Tốc độ / khoảng cách nhịp block = 0
+	if MIN_BURST_INTERVAL > 0 and (os.clock() - lastBlockFireClock) < MIN_BURST_INTERVAL then return end
 	if pendingBlockCalls >= MAX_PENDING_BLOCK_CALLS then return end
-	lastBlockFireClock = nowClock
+	lastBlockFireClock = os.clock()
 
 	hadContactThisPoint = true
 	local baseRand = math.random(100000, 899999)
@@ -1232,17 +1307,19 @@ local function fireBlockBurst(bid, look, ts)
 		local hitboxPayload = {
 			BallId = bid,
 			Charge = 0,
+			Speed = 0,
 			Key = key,
 			ClientTimestamp = ts,
 			Move = "Block"
 		}
 		local interactPayload = {
 			Charge = 0,
+			Speed = 0,
 			Move = "Block",
 			SpecialCharge = 0,
 			TiltDirection = TILT_DOWN,
 			BallId = bid,
-			MoveDirection = look,
+			MoveDirection = ZERO_VEC,
 			Key = key,
 			From = "Touch",
 			LookVector = look,
@@ -1275,7 +1352,8 @@ local function runAutoFarmStep()
 	local hrp = getHRP()
 	if not hrp then return end
 
-	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	captureHomeAnchorIfSafe(hrp, hum)
 
 	local ball, bid = getBall()
@@ -1289,6 +1367,7 @@ local function runAutoFarmStep()
 
 	if not ball or bid == 0 then
 		hadContactThisPoint = false
+		lastActiveBallId = 0
 		teleportBackToOwnCourt(hrp)
 		return
 	end
@@ -1298,8 +1377,9 @@ local function runAutoFarmStep()
 		return
 	end
 
-	local reachRadius = ball.Size.Magnitude * 0.5 + 36
-	local distToBall = (ball.Position - hrp.Position).Magnitude
+	local ballCenterPos = getBallExactCenter(ball)
+	local reachRadius = ball.Size.Magnitude * 0.5 + 85
+	local distToBall = (ballCenterPos - hrp.Position).Magnitude
 
 	if distToBall > reachRadius then
 		if hadContactThisPoint then
@@ -1313,15 +1393,17 @@ local function runAutoFarmStep()
 	end
 	lastTpClock = stepClock
 
-	local targetBallPos = predictBallCenter(ball)
-	local toBall = targetBallPos - hrp.Position
+	local torsoOffset = getTorsoCenterOffset(char, hrp)
+	local currentTorsoPos = hrp.Position + torsoOffset
+	local toBall = ballCenterPos - currentTorsoPos
 	local lookDir = (toBall.Magnitude > 0.05) and toBall.Unit or hrp.CFrame.LookVector
+	local targetHrpPos = ballCenterPos - torsoOffset
 
 	applyHumanoidAndCameraStabilizer(true)
 	hrp.CanCollide = false
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
-	hrp.CFrame = CFrame.lookAt(targetBallPos, targetBallPos + lookDir)
+	hrp.CFrame = CFrame.lookAt(targetHrpPos, targetHrpPos + lookDir)
 
 	local liveBid = readLiveBallId(cachedBallRoot, ball)
 	if liveBid ~= 0 then bid = liveBid end
