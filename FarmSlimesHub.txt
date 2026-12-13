@@ -16,9 +16,9 @@ local isDesktopPC = (not isTouch) and (isKeyboard or isMouse)
 local isMobileOnly = isTouch and (not isKeyboard)
 local isCloudEnv = isTouch and isMouse
 
--- Nhịp mượt, đưa tốc độ/độ trễ block về 0 và hạn chế dồn thread gây giật
-local STEP_MIN_INTERVAL = isCloudEnv and 0.020 or 0.014
-local TP_REFIRE_COOLDOWN = isCloudEnv and 0.055 or 0.035
+-- Nhịp mượt, chỉ TP 1 nhịp chạm bóng rồi về vị trí đứng như video
+local STEP_MIN_INTERVAL = 0.015
+local TP_REFIRE_COOLDOWN = 0.35 -- Chống spam TP liên tục gây giật màn hình
 local BLOCK_BURST_COUNT = isCloudEnv and 2 or 3
 local MIN_BURST_INTERVAL = 0
 local MAX_PENDING_BLOCK_CALLS = isCloudEnv and 4 or 6
@@ -701,11 +701,16 @@ local function applyHumanoidAndCameraStabilizer(enabled)
 
 	if hum then
 		pcall(function()
-			hum.PlatformStand = nextVal
+			hum.PlatformStand = false
 			hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, not nextVal)
 			hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, not nextVal)
 			hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, not nextVal)
 			hum:SetStateEnabled(Enum.HumanoidStateType.Swimming, not nextVal)
+			if nextVal then
+				hum:ChangeState(Enum.HumanoidStateType.Freefall)
+			else
+				hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
 		end)
 	end
 
@@ -1228,7 +1233,7 @@ end
 local function teleportBackToOwnCourt(hrp)
 	if not hrp or not hrp.Parent or not homeAnchorCF then return end
 	applyHumanoidAndCameraStabilizer(false)
-	if (hrp.Position - homeAnchorCF.Position).Magnitude > 1.5 then
+	if (hrp.Position - homeAnchorCF.Position).Magnitude > 1.2 then
 		hrp.Anchored = false
 		hrp.CanCollide = true
 		hrp.AssemblyLinearVelocity = Vector3.zero
@@ -1256,10 +1261,22 @@ local function getTorsoCenterOffset(char, hrp)
 	return Vector3.zero
 end
 
-local function forceTeleportCharacterToBallCenter(char, hrp, ballCenterPos, lookDir)
+local function forceTeleportCharacterToBallCenter(char, hrp, ballCenterPos, flatLookDir)
 	local torsoOffset = getTorsoCenterOffset(char, hrp)
-	local targetHrpPos = ballCenterPos - torsoOffset
-	local targetCF = CFrame.lookAt(targetHrpPos, targetHrpPos + lookDir)
+	local safeY = math.max(ballCenterPos.Y, (homeAnchorCF and homeAnchorCF.Position.Y or 0) + 1.5)
+	local adjustedBallPos = Vector3.new(ballCenterPos.X, safeY, ballCenterPos.Z)
+	local targetHrpPos = adjustedBallPos - torsoOffset
+
+	local horizDir = Vector3.new(flatLookDir.X, 0, flatLookDir.Z)
+	if horizDir.Magnitude < 0.01 then
+		horizDir = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+		if horizDir.Magnitude < 0.01 then
+			horizDir = Vector3.new(0, 0, -1)
+		end
+	end
+	horizDir = horizDir.Unit
+
+	local targetCF = CFrame.lookAt(targetHrpPos, targetHrpPos + horizDir)
 
 	hrp.Anchored = false
 	hrp.CanCollide = false
@@ -1338,6 +1355,8 @@ local function fireBlockBurst(bid, look, ts)
 end
 
 local lastStepClock = 0
+local contactReturnClock = 0
+
 local function runAutoFarmStep()
 	if unloaded or not autoFarmOn() then
 		lastActiveBallId, hadContactThisPoint = 0, false
@@ -1360,6 +1379,7 @@ local function runAutoFarmStep()
 	if bid ~= 0 and bid ~= lastActiveBallId then
 		hadContactThisPoint = false
 		lastTpClock = 0
+		contactReturnClock = 0
 		lastBlockFireClock = 0
 		pendingBlockCalls = 0
 		lastActiveBallId = bid
@@ -1372,12 +1392,30 @@ local function runAutoFarmStep()
 		return
 	end
 
+	local ballCenterPos = getBallExactCenter(ball)
+
+	local minAllowedHeight = (homeAnchorCF and homeAnchorCF.Position.Y or 0) + 1.2
+	if ballCenterPos.Y < minAllowedHeight then
+		teleportBackToOwnCourt(hrp)
+		return
+	end
+
+	if hadContactThisPoint then
+		if (stepClock - contactReturnClock) >= 0.12 then
+			teleportBackToOwnCourt(hrp)
+			if (stepClock - contactReturnClock) >= TP_REFIRE_COOLDOWN then
+				hadContactThisPoint = false
+			end
+		end
+		return
+	end
+
 	if (stepClock - lastTpClock) < TP_REFIRE_COOLDOWN then
 		return
 	end
 	lastTpClock = stepClock
+	contactReturnClock = stepClock
 
-	local ballCenterPos = getBallExactCenter(ball)
 	local toBall = ballCenterPos - hrp.Position
 	local lookDir = (toBall.Magnitude > 0.05) and toBall.Unit or hrp.CFrame.LookVector
 
