@@ -16,7 +16,7 @@ local isDesktopPC = (not isTouch) and (isKeyboard or isMouse)
 local isMobileOnly = isTouch and (not isKeyboard)
 local isCloudEnv = isTouch and isMouse
 
--- Cấu hình TP vào hẳn tâm bóng & Block dồn liên tục cho 2 tab
+-- Cấu hình TP vào hẳn tâm bóng & Block dồn liên tục không đẩy bóng cho 2 tab
 local STEP_MIN_INTERVAL = 0
 local TP_REFIRE_COOLDOWN = 0
 local BLOCK_BURST_COUNT = 16
@@ -694,7 +694,6 @@ local pendingJumpCalls = 0
 local lastBlockFireClock = 0
 local stabilizerActive = false
 
--- Tắt toàn bộ va chạm của nhân vật & bóng cục bộ để vào hẳn tâm bóng mà không đẩy bóng đi
 local savedCharCollision = setmetatable({}, { __mode = "k" })
 local function setCharacterNoPush(char, noPush)
 	if not char then return end
@@ -1290,7 +1289,6 @@ local function teleportBackToOwnCourt(hrp)
 	end)
 end
 
--- Tâm bóng thực tế (lấy trực tiếp CFrame/Position của bóng)
 local function getBallCenterPos(ball)
 	if ball and ball:IsA("BasePart") then
 		return ball.CFrame.Position
@@ -1301,7 +1299,13 @@ local function getBallCenterPos(ball)
 	return ball.Position
 end
 
+-- Hướng đối xứng theo Team để triệt tiêu lực đẩy khi 2 tab block cùng lúc
+local function getSymmetricalAimDir()
+	return (selectedTeam == 1) and Vector3.new(0, 0, -1) or Vector3.new(0, 0, 1)
+end
+
 local TILT_DOWN = Vector3.new(0, -1, 0)
+local ZERO_VEC = Vector3.zero
 local emptyCustom = {}
 
 local function invokeRemoteSafe(remote, payload)
@@ -1313,7 +1317,7 @@ local function invokeRemoteSafe(remote, payload)
 	end
 end
 
--- Bắn Block dồn liên tục (16 cặp/nhịp, tối đa 160 luồng chờ)
+-- Bắn Block dồn liên tục với MoveDirection = ZERO_VEC để không đẩy bóng lệch sang 1 phía
 local function fireBlockBurst(bid, look, ts)
 	if unloaded or bid == 0 then return end
 	if not CreateHitbox or not CreateHitbox.Parent or not Interact or not Interact.Parent then
@@ -1343,7 +1347,7 @@ local function fireBlockBurst(bid, look, ts)
 			SpecialCharge = 0,
 			TiltDirection = TILT_DOWN,
 			BallId = bid,
-			MoveDirection = look,
+			MoveDirection = ZERO_VEC, -- Triệt tiêu lực đẩy ngang
 			Key = key,
 			From = "Touch",
 			LookVector = look,
@@ -1361,7 +1365,7 @@ local function fireBlockBurst(bid, look, ts)
 	end
 end
 
--- TP vào hẳn tâm bóng (giữ tắt va chạm toàn thân để không đẩy bóng) + dồn Block liên tục
+-- TP vào hẳn tâm bóng + giữ góc nhìn cố định đối xứng giữa 2 team
 local function runAutoFarmStep()
 	if unloaded or not autoFarmOn() then
 		lastActiveBallId, hadContactThisPoint = 0, false
@@ -1397,13 +1401,7 @@ local function runAutoFarmStep()
 	local offset = centerPos - hrp.Position
 	local nextPos = (offset.Magnitude > TP_MAX_STEP_DIST) and (hrp.Position + (offset.Unit * TP_MAX_STEP_DIST)) or centerPos
 
-	local lookFlat = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
-	local toBallFlat = Vector3.new(centerPos.X - hrp.Position.X, 0, centerPos.Z - hrp.Position.Z)
-	local lookDir = (lookFlat.Magnitude > 0.05) and lookFlat.Unit or Vector3.new(0, 0, -1)
-	if toBallFlat.Magnitude > 0.05 and (os.clock() - lastManualLookClock) > 0.18 then
-		local lerped = lookDir:Lerp(toBallFlat.Unit, 0.45)
-		if lerped.Magnitude > 0.05 then lookDir = lerped.Unit end
-	end
+	local symDir = getSymmetricalAimDir()
 
 	pcall(function()
 		hrp.CanCollide = false
@@ -1411,15 +1409,14 @@ local function runAutoFarmStep()
 		hrp.Massless = true
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + lookDir)
+		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + symDir)
 	end)
 
 	local toBall = centerPos - hrp.Position
 	if toBall.Magnitude <= ((ball.Size.Magnitude * 0.5) + BLOCK_TRIGGER_EXTRA_RANGE) then
-		local aimDir = (toBall.Magnitude > 0.01) and toBall.Unit or hrp.CFrame.LookVector
 		local liveBid = readLiveBallId(cachedBallRoot, ball)
 		if liveBid ~= 0 then bid = liveBid end
-		fireBlockBurst(bid, aimDir, getTimestamp())
+		fireBlockBurst(bid, symDir, getTimestamp())
 	end
 end
 
@@ -1427,7 +1424,7 @@ trackConn(RunService.Heartbeat:Connect(runAutoFarmStep))
 trackConn(RunService.Stepped:Connect(runAutoFarmStep))
 trackConn(RunService.RenderStepped:Connect(runAutoFarmStep))
 
--- Luồng phụ dồn Block liên tục giúp 2 tab luôn giữ áp lực block dày đặc ngay cả khi tab nền bị giảm FPS
+-- Luồng phụ dồn Block liên tục giúp 2 tab luôn giữ áp lực block dày đặc
 for _ = 1, EXTRA_BLOCK_WORKERS do
 	task.spawn(function()
 		while not unloaded do
@@ -1438,10 +1435,10 @@ for _ = 1, EXTRA_BLOCK_WORKERS do
 					local centerPos = getBallCenterPos(ball)
 					local toBall = centerPos - hrp.Position
 					if toBall.Magnitude <= ((ball.Size.Magnitude * 0.5) + BLOCK_TRIGGER_EXTRA_RANGE) then
-						local aimDir = (toBall.Magnitude > 0.01) and toBall.Unit or hrp.CFrame.LookVector
+						local symDir = getSymmetricalAimDir()
 						local liveBid = readLiveBallId(cachedBallRoot, ball)
 						if liveBid ~= 0 then bid = liveBid end
-						fireBlockBurst(bid, aimDir, getTimestamp())
+						fireBlockBurst(bid, symDir, getTimestamp())
 					end
 				end
 			end
