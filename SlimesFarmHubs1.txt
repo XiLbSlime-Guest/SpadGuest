@@ -16,7 +16,7 @@ local isDesktopPC = (not isTouch) and (isKeyboard or isMouse)
 local isMobileOnly = isTouch and (not isKeyboard)
 local isCloudEnv = isTouch and isMouse
 
--- Cấu hình TP giữ khoảng cách (không chạm đẩy bóng) & Block dồn liên tục cho 2 tab
+-- Cấu hình TP vào hẳn tâm bóng & Block dồn liên tục cho 2 tab
 local STEP_MIN_INTERVAL = 0
 local TP_REFIRE_COOLDOWN = 0
 local BLOCK_BURST_COUNT = 16
@@ -24,7 +24,6 @@ local MIN_BURST_INTERVAL = 0
 local MAX_PENDING_BLOCK_CALLS = 160
 local BLOCK_TRIGGER_EXTRA_RANGE = 52
 local TP_MAX_STEP_DIST = 110
-local TP_STANDOFF_DIST = 7.5
 local EXTRA_BLOCK_WORKERS = 2
 local LAG_SCAN_BATCH = isDesktopPC and 1200 or (isCloudEnv and 300 or 500)
 local FLOOR_CHECK_INTERVAL = isDesktopPC and 0.08 or (isCloudEnv and 0.12 or 0.10)
@@ -695,7 +694,7 @@ local pendingJumpCalls = 0
 local lastBlockFireClock = 0
 local stabilizerActive = false
 
--- Tắt toàn bộ va chạm của nhân vật & bóng cục bộ để TP gần bóng không bao giờ đẩy bóng đi
+-- Tắt toàn bộ va chạm của nhân vật & bóng cục bộ để vào hẳn tâm bóng mà không đẩy bóng đi
 local savedCharCollision = setmetatable({}, { __mode = "k" })
 local function setCharacterNoPush(char, noPush)
 	if not char then return end
@@ -1291,22 +1290,15 @@ local function teleportBackToOwnCourt(hrp)
 	end)
 end
 
--- Giữ vị trí lơ lửng cách tâm bóng TP_STANDOFF_DIST studs (không lao đâm vào bóng gây đẩy bóng)
-local function getStandoffBallPos(ball, hrp)
-	local bPos = ball.Position
-	local hPos = hrp.Position
-	local flatAway = Vector3.new(hPos.X - bPos.X, 0, hPos.Z - bPos.Z)
-	if flatAway.Magnitude < 0.1 then
-		flatAway = (selectedTeam == 1) and Vector3.new(0, 0, 1) or Vector3.new(0, 0, -1)
-	else
-		flatAway = flatAway.Unit
+-- Tâm bóng thực tế (lấy trực tiếp CFrame/Position của bóng)
+local function getBallCenterPos(ball)
+	if ball and ball:IsA("BasePart") then
+		return ball.CFrame.Position
 	end
-	local standoff = math.max(TP_STANDOFF_DIST, (ball.Size.Magnitude * 0.5) + 4.5)
-	return Vector3.new(
-		bPos.X + (flatAway.X * standoff),
-		bPos.Y + 1.5,
-		bPos.Z + (flatAway.Z * standoff)
-	)
+	if cachedBallRoot and cachedBallRoot:IsA("Model") then
+		return cachedBallRoot:GetPivot().Position
+	end
+	return ball.Position
 end
 
 local TILT_DOWN = Vector3.new(0, -1, 0)
@@ -1369,7 +1361,7 @@ local function fireBlockBurst(bid, look, ts)
 	end
 end
 
--- TP giữ khoảng cách không va chạm + gọi Block ngay trên cả Heartbeat, Stepped và RenderStepped
+-- TP vào hẳn tâm bóng (giữ tắt va chạm toàn thân để không đẩy bóng) + dồn Block liên tục
 local function runAutoFarmStep()
 	if unloaded or not autoFarmOn() then
 		lastActiveBallId, hadContactThisPoint = 0, false
@@ -1401,14 +1393,14 @@ local function runAutoFarmStep()
 	makeBallNonCollidable(ball)
 	applyHumanoidAndCameraStabilizer(true)
 
-	local targetPos = getStandoffBallPos(ball, hrp)
-	local offset = targetPos - hrp.Position
-	local nextPos = (offset.Magnitude > TP_MAX_STEP_DIST) and (hrp.Position + (offset.Unit * TP_MAX_STEP_DIST)) or targetPos
+	local centerPos = getBallCenterPos(ball)
+	local offset = centerPos - hrp.Position
+	local nextPos = (offset.Magnitude > TP_MAX_STEP_DIST) and (hrp.Position + (offset.Unit * TP_MAX_STEP_DIST)) or centerPos
 
 	local lookFlat = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
-	local toBallFlat = Vector3.new(ball.Position.X - nextPos.X, 0, ball.Position.Z - nextPos.Z)
+	local toBallFlat = Vector3.new(centerPos.X - hrp.Position.X, 0, centerPos.Z - hrp.Position.Z)
 	local lookDir = (lookFlat.Magnitude > 0.05) and lookFlat.Unit or Vector3.new(0, 0, -1)
-	if toBallFlat.Magnitude > 0 and (os.clock() - lastManualLookClock) > 0.18 then
+	if toBallFlat.Magnitude > 0.05 and (os.clock() - lastManualLookClock) > 0.18 then
 		local lerped = lookDir:Lerp(toBallFlat.Unit, 0.45)
 		if lerped.Magnitude > 0.05 then lookDir = lerped.Unit end
 	end
@@ -1422,7 +1414,7 @@ local function runAutoFarmStep()
 		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + lookDir)
 	end)
 
-	local toBall = ball.Position - hrp.Position
+	local toBall = centerPos - hrp.Position
 	if toBall.Magnitude <= ((ball.Size.Magnitude * 0.5) + BLOCK_TRIGGER_EXTRA_RANGE) then
 		local aimDir = (toBall.Magnitude > 0.01) and toBall.Unit or hrp.CFrame.LookVector
 		local liveBid = readLiveBallId(cachedBallRoot, ball)
@@ -1443,7 +1435,8 @@ for _ = 1, EXTRA_BLOCK_WORKERS do
 				local hrp = getHRP()
 				local ball, bid = getBall()
 				if hrp and ball and bid ~= 0 then
-					local toBall = ball.Position - hrp.Position
+					local centerPos = getBallCenterPos(ball)
+					local toBall = centerPos - hrp.Position
 					if toBall.Magnitude <= ((ball.Size.Magnitude * 0.5) + BLOCK_TRIGGER_EXTRA_RANGE) then
 						local aimDir = (toBall.Magnitude > 0.01) and toBall.Unit or hrp.CFrame.LookVector
 						local liveBid = readLiveBallId(cachedBallRoot, ball)
