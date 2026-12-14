@@ -16,14 +16,16 @@ local isDesktopPC = (not isTouch) and (isKeyboard or isMouse)
 local isMobileOnly = isTouch and (not isKeyboard)
 local isCloudEnv = isTouch and isMouse
 
--- Chỉ số nhịp & Block lấy từ bản SlimesXiLb
+-- Cấu hình TP giữ khoảng cách (không chạm đẩy bóng) & Block dồn liên tục cho 2 tab
 local STEP_MIN_INTERVAL = 0
-local TP_REFIRE_COOLDOWN = 0.1
-local BLOCK_BURST_COUNT = 12
+local TP_REFIRE_COOLDOWN = 0
+local BLOCK_BURST_COUNT = 16
 local MIN_BURST_INTERVAL = 0
-local MAX_PENDING_BLOCK_CALLS = 64
-local BLOCK_TRIGGER_EXTRA_RANGE = 42
-local TP_MAX_STEP_DIST = 72
+local MAX_PENDING_BLOCK_CALLS = 160
+local BLOCK_TRIGGER_EXTRA_RANGE = 52
+local TP_MAX_STEP_DIST = 110
+local TP_STANDOFF_DIST = 7.5
+local EXTRA_BLOCK_WORKERS = 2
 local LAG_SCAN_BATCH = isDesktopPC and 1200 or (isCloudEnv and 300 or 500)
 local FLOOR_CHECK_INTERVAL = isDesktopPC and 0.08 or (isCloudEnv and 0.12 or 0.10)
 local JUMP_LOOP_DELAY = isCloudEnv and 0.11 or 0.09
@@ -693,6 +695,52 @@ local pendingJumpCalls = 0
 local lastBlockFireClock = 0
 local stabilizerActive = false
 
+-- Tắt toàn bộ va chạm của nhân vật & bóng cục bộ để TP gần bóng không bao giờ đẩy bóng đi
+local savedCharCollision = setmetatable({}, { __mode = "k" })
+local function setCharacterNoPush(char, noPush)
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			if noPush then
+				if savedCharCollision[part] == nil then
+					savedCharCollision[part] = {
+						CanCollide = part.CanCollide,
+						CanTouch = part.CanTouch,
+						Massless = part.Massless
+					}
+				end
+				part.CanCollide = false
+				part.CanTouch = false
+				part.Massless = true
+			elseif savedCharCollision[part] then
+				local prev = savedCharCollision[part]
+				part.CanCollide = prev.CanCollide
+				part.CanTouch = prev.CanTouch
+				part.Massless = prev.Massless
+				savedCharCollision[part] = nil
+			end
+		end
+	end
+end
+
+local function makeBallNonCollidable(ball)
+	if not ball then return end
+	pcall(function()
+		if ball:IsA("BasePart") then
+			ball.CanCollide = false
+			ball.CanTouch = false
+		end
+		if cachedBallRoot then
+			for _, desc in ipairs(cachedBallRoot:GetDescendants()) do
+				if desc:IsA("BasePart") then
+					desc.CanCollide = false
+					desc.CanTouch = false
+				end
+			end
+		end
+	end)
+end
+
 local function applyHumanoidAndCameraStabilizer(enabled)
 	local nextVal = (enabled == true)
 	if stabilizerActive == nextVal then return end
@@ -745,6 +793,7 @@ local function handleFarmToggleChanged(isOn)
 		ensureBlockRemotes(true)
 	else
 		applyHumanoidAndCameraStabilizer(false)
+		setCharacterNoPush(player.Character, false)
 		if Jump and Jump.Parent then
 			pcall(function()
 				if Jump:IsA("RemoteFunction") then Jump:InvokeServer(false) else Jump:FireServer(false) end
@@ -894,6 +943,7 @@ makeActionBtn("UNLOAD SCRIPT", 151, Color3.fromRGB(255, 128, 198), function()
 	setAutoFarmState(false)
 	setFixLagState(false)
 	applyHumanoidAndCameraStabilizer(false)
+	setCharacterNoPush(player.Character, false)
 	restoreFromFixLag()
 	resetMatchState(true)
 	cachedHRP = nil
@@ -1105,6 +1155,7 @@ local function registerBallCandidate(v)
 		cachedBallRoot = root
 		cachedBallId = id
 		lastBallSearch = tick()
+		makeBallNonCollidable(part)
 		return true
 	end
 	return false
@@ -1170,7 +1221,7 @@ local function getBall()
 	cachedBallId = 0
 
 	local now = tick()
-	if (now - lastBallSearch) < 0.05 then
+	if (now - lastBallSearch) < 0.015 then
 		return nil, 0
 	end
 	lastBallSearch = now
@@ -1228,6 +1279,7 @@ end
 local function teleportBackToOwnCourt(hrp)
 	if not hrp or not hrp.Parent or not homeAnchorCF then return end
 	applyHumanoidAndCameraStabilizer(false)
+	setCharacterNoPush(player.Character, false)
 	pcall(function()
 		hrp.Anchored = false
 		hrp.CanCollide = true
@@ -1239,39 +1291,25 @@ local function teleportBackToOwnCourt(hrp)
 	end)
 end
 
--- Hàm dự đoán vị trí bóng & kiểm tra bóng bay xa lấy từ SlimesXiLb
-local function predictBallPos(ball, hrp)
-	local pos = ball.Position
-	local vel = ball.AssemblyLinearVelocity
-	local dx = pos.X - hrp.Position.X
-	local dy = pos.Y - hrp.Position.Y
-	local dz = pos.Z - hrp.Position.Z
-	local dist = math.sqrt((dx * dx) + (dy * dy) + (dz * dz))
-	local dt = math.clamp(0.015 + (dist * 0.001), 0.015, 0.04)
+-- Giữ vị trí lơ lửng cách tâm bóng TP_STANDOFF_DIST studs (không lao đâm vào bóng gây đẩy bóng)
+local function getStandoffBallPos(ball, hrp)
+	local bPos = ball.Position
+	local hPos = hrp.Position
+	local flatAway = Vector3.new(hPos.X - bPos.X, 0, hPos.Z - bPos.Z)
+	if flatAway.Magnitude < 0.1 then
+		flatAway = (selectedTeam == 1) and Vector3.new(0, 0, 1) or Vector3.new(0, 0, -1)
+	else
+		flatAway = flatAway.Unit
+	end
+	local standoff = math.max(TP_STANDOFF_DIST, (ball.Size.Magnitude * 0.5) + 4.5)
 	return Vector3.new(
-		pos.X + (vel.X * dt),
-		math.clamp(pos.Y + (vel.Y * dt), pos.Y - 1, pos.Y + 0.4),
-		pos.Z + (vel.Z * dt)
+		bPos.X + (flatAway.X * standoff),
+		bPos.Y + 1.5,
+		bPos.Z + (flatAway.Z * standoff)
 	)
 end
 
-local function shouldSkipBall(ball)
-	if not homeAnchorCF or not ball then return false end
-	local bPos = ball.Position
-	local oPos = homeAnchorCF.Position
-	local dx = bPos.X - oPos.X
-	local dz = bPos.Z - oPos.Z
-	if ((dx * dx) + (dz * dz)) > 2304 then
-		local vel = ball.AssemblyLinearVelocity
-		if (((vel.X * vel.X) + (vel.Z * vel.Z)) > 16) and (((dx * vel.X) + (dz * vel.Z)) > 0) then
-			return true
-		end
-	end
-	return false
-end
-
 local TILT_DOWN = Vector3.new(0, -1, 0)
-local ZERO_VEC = Vector3.zero
 local emptyCustom = {}
 
 local function invokeRemoteSafe(remote, payload)
@@ -1283,7 +1321,7 @@ local function invokeRemoteSafe(remote, payload)
 	end
 end
 
--- Chỉ số & cách bắn Block Burst lấy từ SlimesXiLb (12 lần/nhịp, LookVector làm MoveDirection, random 1000000..9999999)
+-- Bắn Block dồn liên tục (16 cặp/nhịp, tối đa 160 luồng chờ)
 local function fireBlockBurst(bid, look, ts)
 	if unloaded or bid == 0 then return end
 	if not CreateHitbox or not CreateHitbox.Parent or not Interact or not Interact.Parent then
@@ -1331,7 +1369,7 @@ local function fireBlockBurst(bid, look, ts)
 	end
 end
 
--- Phần TP & điều khiển Block của bản SlimesXiLb (chạy cả Heartbeat và Stepped)
+-- TP giữ khoảng cách không va chạm + gọi Block ngay trên cả Heartbeat, Stepped và RenderStepped
 local function runAutoFarmStep()
 	if unloaded or not autoFarmOn() then
 		lastActiveBallId, hadContactThisPoint = 0, false
@@ -1346,38 +1384,24 @@ local function runAutoFarmStep()
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	captureHomeAnchorIfSafe(hrp, hum)
 
-	local now = tick()
 	local ball, bid = getBall()
 	if bid ~= 0 and bid ~= lastActiveBallId then
-		if lastActiveBallId ~= 0 and hadContactThisPoint then
-			teleportBackToOwnCourt(hrp)
-			cooldownUntilTick = now + TP_REFIRE_COOLDOWN
-		end
 		lastActiveBallId, hadContactThisPoint = bid, false
 	end
 
 	if not ball or bid == 0 then
 		if hadContactThisPoint then
-			teleportBackToOwnCourt(hrp)
 			hadContactThisPoint = false
-			cooldownUntilTick = now + TP_REFIRE_COOLDOWN
-		else
-			teleportBackToOwnCourt(hrp)
 		end
-		return
-	end
-
-	if now < cooldownUntilTick then
 		teleportBackToOwnCourt(hrp)
 		return
 	end
 
-	if shouldSkipBall(ball) and not hadContactThisPoint then
-		teleportBackToOwnCourt(hrp)
-		return
-	end
+	setCharacterNoPush(char, true)
+	makeBallNonCollidable(ball)
+	applyHumanoidAndCameraStabilizer(true)
 
-	local targetPos = predictBallPos(ball, hrp)
+	local targetPos = getStandoffBallPos(ball, hrp)
 	local offset = targetPos - hrp.Position
 	local nextPos = (offset.Magnitude > TP_MAX_STEP_DIST) and (hrp.Position + (offset.Unit * TP_MAX_STEP_DIST)) or targetPos
 
@@ -1385,12 +1409,14 @@ local function runAutoFarmStep()
 	local toBallFlat = Vector3.new(ball.Position.X - nextPos.X, 0, ball.Position.Z - nextPos.Z)
 	local lookDir = (lookFlat.Magnitude > 0.05) and lookFlat.Unit or Vector3.new(0, 0, -1)
 	if toBallFlat.Magnitude > 0 and (os.clock() - lastManualLookClock) > 0.18 then
-		local lerped = lookDir:Lerp(toBallFlat.Unit, 0.35)
+		local lerped = lookDir:Lerp(toBallFlat.Unit, 0.45)
 		if lerped.Magnitude > 0.05 then lookDir = lerped.Unit end
 	end
 
 	pcall(function()
 		hrp.CanCollide = false
+		hrp.CanTouch = false
+		hrp.Massless = true
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
 		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + lookDir)
@@ -1407,6 +1433,29 @@ end
 
 trackConn(RunService.Heartbeat:Connect(runAutoFarmStep))
 trackConn(RunService.Stepped:Connect(runAutoFarmStep))
+trackConn(RunService.RenderStepped:Connect(runAutoFarmStep))
+
+-- Luồng phụ dồn Block liên tục giúp 2 tab luôn giữ áp lực block dày đặc ngay cả khi tab nền bị giảm FPS
+for _ = 1, EXTRA_BLOCK_WORKERS do
+	task.spawn(function()
+		while not unloaded do
+			if autoFarmOn() then
+				local hrp = getHRP()
+				local ball, bid = getBall()
+				if hrp and ball and bid ~= 0 then
+					local toBall = ball.Position - hrp.Position
+					if toBall.Magnitude <= ((ball.Size.Magnitude * 0.5) + BLOCK_TRIGGER_EXTRA_RANGE) then
+						local aimDir = (toBall.Magnitude > 0.01) and toBall.Unit or hrp.CFrame.LookVector
+						local liveBid = readLiveBallId(cachedBallRoot, ball)
+						if liveBid ~= 0 then bid = liveBid end
+						fireBlockBurst(bid, aimDir, getTimestamp())
+					end
+				end
+			end
+			task.wait()
+		end
+	end)
+end
 
 local sharedRaycastParams = RaycastParams.new()
 sharedRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
