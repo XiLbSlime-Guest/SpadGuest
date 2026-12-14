@@ -1,0 +1,1111 @@
+-- Bản tái cấu trúc từ slimesXiLb.txt (đã gỡ vòng lặp trạng thái & rút gọn hằng số)
+
+local function decodeStr(enc, key)
+	local out = {}
+	local kLen = #key
+	local bxor = (bit32 and bit32.bxor) or bit.bxor
+	for i = 1, #enc do
+		local cByte = string.byte(enc, i, i + 1)
+		local kIdx = 1 + (i % kLen)
+		local kByte = string.byte(key, kIdx, kIdx + 1)
+		out[i] = string.char(bxor(cByte, kByte) % 256)
+	end
+	return table.concat(out)
+end
+
+local Players = game:GetService(decodeStr("\225\207\218\60\227\169\212", "\126\177\163\187\69\134\219\167"))
+local ReplicatedStorage = game:GetService(decodeStr("\17\200\58\201\245\32\204\62\192\248\16\217\37\215\253\36\200", "\156\67\173\74\165"))
+local RunService = game:GetService(decodeStr("\6\162\71\37\185\52\80\61\180\76", "\38\84\215\41\118\220\70"))
+local TweenService = game:GetService(decodeStr("\100\1\39\23\240\99\19\48\4\247\83\19", "\158\48\118\66\114"))
+local UserInputService = game:GetService(decodeStr("\158\55\21\36\90\171\235\190\48\35\51\97\179\242\168\33", "\155\203\68\112\86\19\197"))
+local TeleportService = game:GetService(decodeStr("\114\216\58\249\80\119\247\236\117\216\36\234\73\123\224", "\152\38\189\86\156\32\24\133"))
+local Lighting = game:GetService(decodeStr("\208\94\160\78\232\94\169\65", "\38\156\55\199"))
+
+local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then return end
+
+-- Dọn UI/object trùng cũ nếu có
+pcall(function()
+	local container = LocalPlayer:FindFirstChild(decodeStr("\152\113\125\49\22\102\221\86\161", "\35\200\29\28\72\115\20\154"))
+	if container then
+		local targetName = decodeStr("\42\179\216\210\136\63\24\28\169\212\211\190\36\53\29\176\198\234\164", "\84\121\223\177\191\237\76")
+		for _, child in ipairs(container:GetChildren()) do
+			if child.Name == targetName then
+				child:Destroy()
+			end
+		end
+	end
+end)
+
+local function findRemote(remoteName)
+	local ok, res = pcall(function()
+		return ReplicatedStorage.Packages._Index[decodeStr("\168\90\204\169\46\94\57\194\176\105\194\174\51\68\16\144\245\1\135\240", "\161\219\54\169\192\90\48\80")].knit.Services.BallService.RF[remoteName]
+	end)
+	if ok and res then return res end
+
+	ok, res = pcall(function()
+		local pkg = ReplicatedStorage:FindFirstChild(decodeStr("\121\67\3\46\72\69\5\54", "\69\41\34\96"))
+		local idx = pkg and pkg:FindFirstChild(decodeStr("\131\234\217\14\7\51", "\75\220\163\183\106\98"))
+		if not idx then return nil end
+		for _, item in ipairs(idx:GetChildren()) do
+			if item.Name:find(decodeStr("\9\180\130\35", "\185\98\218\235\87")) then
+				local knit = item:FindFirstChild(decodeStr("\192\50\46\242", "\202\171\92\71\134\190"))
+				local rfFolder = knit
+					and knit:FindFirstChild(decodeStr("\26\196\62\158\32\194\41\155", "\232\73\161\76"))
+					and knit.Services:FindFirstChild(decodeStr("\153\216\78\81\45\190\203\84\84\29\190", "\126\219\185\34\61"))
+				local rf = rfFolder and rfFolder:FindFirstChild(decodeStr("\62\232", "\135\108\174\62\18\30\23\147"))
+				if rf then
+					local found = rf:FindFirstChild(remoteName)
+					if found then return found end
+				end
+			end
+		end
+		return nil
+	end)
+	if ok and res then return res end
+
+	for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+		if (desc:IsA(decodeStr("\132\236\39\196\12\171\21\210\184\234\62\194\23\160", "\167\214\137\74\171\120\206\83"))
+			or desc:IsA(decodeStr("\185\245\63\82\236\162\174\230\55\83\236", "\199\235\144\82\61\152")))
+			and desc.Name == remoteName then
+			return desc
+		end
+	end
+	return nil
+end
+
+local remote17 = findRemote(decodeStr("\36\4\188\42\19\19\145\34\19\20\182\51", "\75\103\118\217"))
+local remote18 = findRemote(decodeStr("\238\90\100\17\171\31\196\64", "\126\167\52\16\116\217"))
+local remote19 = findRemote(decodeStr("\226\59\45\144", "\156\168\78\64\224\212\121"))
+
+-- Biến trạng thái chính
+local destroyed = false
+local connections = {}
+local function trackConn(conn)
+	table.insert(connections, conn)
+	return conn
+end
+
+local autoToggleState = false
+local lagToggleState = false
+local selectedTeam = 1
+local currentBallPart = nil
+local currentBallId = 0
+local lastBallParent = nil
+local lastBallTick = 0
+local originCFrame = nil
+local activeBallId = 0
+local hitSentForBall = false
+local cooldownUntil = 0
+local lastInputTick = 0
+local serverToggleFlag = false
+
+-- UI Setup
+local playerGui = LocalPlayer:WaitForChild(decodeStr("\158\80\50\34\42\35\137\73\58", "\81\206\60\83\91\79"))
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = decodeStr("\139\46\119\19\33\232\195\189\52\123\18\23\243\238\188\45\105\43\13", "\143\216\66\30\126\68\155")
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+local uiScale = Instance.new("UIScale", screenGui)
+local function updateScale()
+	local vp = (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize) or Vector2.new(800, 450)
+	uiScale.Scale = math.clamp(math.min(vp.X, vp.Y) / 380, 0.62, 1.05)
+end
+updateScale()
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Name = decodeStr("\31\56\27\184\21\238\21\58\59\54\5\190", "\85\92\81\105\219\121\139\65")
+toggleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+toggleBtn.Size = UDim2.new(0, 44, 0, 44)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(12, 8, 22)
+toggleBtn.BorderSizePixel = 0
+toggleBtn.Text = ""
+toggleBtn.AutoButtonColor = false
+toggleBtn.Active = true
+toggleBtn.ZIndex = 50
+toggleBtn.Parent = screenGui
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 17)
+
+local toggleStroke = Instance.new("UIStroke", toggleBtn)
+toggleStroke.Color = Color3.fromRGB(192, 132, 252)
+toggleStroke.Transparency = 0.08
+toggleStroke.Thickness = 2.2
+
+local function clampTogglePos()
+	local cam = workspace.CurrentCamera
+	local vp = (cam and cam.ViewportSize) or Vector2.new(800, 450)
+	local sc = (uiScale.Scale > 0) and uiScale.Scale or 1
+	local w, h = vp.X / sc, vp.Y / sc
+	toggleBtn.Position = UDim2.new(0, math.clamp(w - 34, 34, math.max(34, w - 28)), 0, math.clamp(84, 48, math.max(84, h - 40)))
+end
+clampTogglePos()
+
+if workspace.CurrentCamera then
+	trackConn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		updateScale()
+		clampTogglePos()
+	end))
+end
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = decodeStr("\118\47\189\88", "\45\59\78\212\54")
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.Size = UDim2.new(0, 310, 0, 310)
+mainFrame.Position = UDim2.new(0, 400, 0, 225)
+mainFrame.BackgroundColor3 = Color3.fromRGB(16, 10, 30)
+mainFrame.BackgroundTransparency = 0
+mainFrame.BorderSizePixel = 0
+mainFrame.ClipsDescendants = true
+mainFrame.Active = true
+mainFrame.ZIndex = 10
+mainFrame.Parent = screenGui
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 14)
+
+local mainStroke = Instance.new("UIStroke", mainFrame)
+mainStroke.Color = Color3.fromRGB(162, 92, 246)
+mainStroke.Transparency = 0.18
+mainStroke.Thickness = 1.6
+
+local header = Instance.new("Frame")
+header.Name = decodeStr("\146\81\183\68\191\70", "\32\218\52\214")
+header.Size = UDim2.new(1, -16, 0, 48)
+header.Position = UDim2.new(0, 8, 0, 8)
+header.BackgroundColor3 = Color3.fromRGB(36, 12, 68)
+header.BackgroundTransparency = 0.04
+header.BorderSizePixel = 0
+header.Active = true
+header.ZIndex = 11
+header.Parent = mainFrame
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 10)
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -50, 1, 0)
+titleLabel.Position = UDim2.new(0, 50, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = decodeStr("\50\62\15\55\88\18\30\3\44\88\13", "\61\97\82\102\90")
+titleLabel.Font = Enum.Font.GothamBlack
+titleLabel.TextSize = 21
+titleLabel.TextColor3 = Color3.fromRGB(96, 165, 255)
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.ZIndex = 12
+titleLabel.Parent = header
+
+local bodyHolder = Instance.new("Frame")
+bodyHolder.Size = UDim2.new(1, -16, 1, -70)
+bodyHolder.Position = UDim2.new(0, 8, 0, 62)
+bodyHolder.BackgroundColor3 = Color3.fromRGB(20, 13, 36)
+bodyHolder.BackgroundTransparency = 0.08
+bodyHolder.BorderSizePixel = 0
+bodyHolder.ZIndex = 11
+bodyHolder.Parent = mainFrame
+Instance.new("UICorner", bodyHolder).CornerRadius = UDim.new(0, 10)
+
+local listFrame = Instance.new("Frame", bodyHolder)
+listFrame.Size = UDim2.new(1, -16, 1, -12)
+listFrame.Position = UDim2.new(0, 8, 0, 6)
+listFrame.BackgroundTransparency = 1
+listFrame.ZIndex = 12
+
+local function createToggleRow(titleText, iconText, yPos, onChanged)
+	local row = Instance.new("Frame", listFrame)
+	row.Size = UDim2.new(1, 0, 0, 38)
+	row.Position = UDim2.new(0, 0, 0, yPos)
+	row.BackgroundColor3 = Color3.fromRGB(28, 19, 48)
+	row.BackgroundTransparency = 0.08
+	row.BorderSizePixel = 0
+	row.ZIndex = 12
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 9)
+
+	local icon = Instance.new("TextLabel", row)
+	icon.Size = UDim2.new(0, 24, 0, 24)
+	icon.Position = UDim2.new(0, 10, 0.5, -12)
+	icon.BackgroundTransparency = 1
+	icon.Text = iconText
+	icon.Font = Enum.Font.GothamBold
+	icon.TextSize = 15
+	icon.TextColor3 = Color3.fromRGB(233, 213, 255)
+	icon.ZIndex = 13
+
+	local label = Instance.new("TextLabel", row)
+	label.Size = UDim2.new(1, -118, 0, 24)
+	label.Position = UDim2.new(0, 36, 0.5, -12)
+	label.BackgroundTransparency = 1
+	label.Text = titleText
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 15
+	label.TextColor3 = Color3.fromRGB(250, 245, 255)
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.ZIndex = 13
+
+	local pill = Instance.new("Frame", row)
+	pill.Size = UDim2.new(0, 68, 0, 26)
+	pill.Position = UDim2.new(1, -76, 0.5, -13)
+	pill.BackgroundColor3 = Color3.fromRGB(54, 41, 82)
+	pill.BorderSizePixel = 0
+	pill.ZIndex = 14
+	Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+
+	local statusText = Instance.new("TextLabel", pill)
+	statusText.Name = decodeStr("\22\197\91\78\166\54\229\95\66\167", "\211\69\177\58\58")
+	statusText.Size = UDim2.new(0, 36, 1, 0)
+	statusText.Position = UDim2.new(0, 27, 0, 0)
+	statusText.BackgroundTransparency = 1
+	statusText.Text = decodeStr("\152\195\95", "\171\215\133\25\149\137")
+	statusText.Font = Enum.Font.GothamBold
+	statusText.TextSize = 11
+	statusText.TextColor3 = Color3.fromRGB(255, 255, 255)
+	statusText.ZIndex = 15
+
+	local knob = Instance.new("Frame", pill)
+	knob.Size = UDim2.new(0, 20, 0, 20)
+	knob.Position = UDim2.new(0, 3, 0.5, -10)
+	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 16
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local state = false
+	local function setState(val)
+		local boolVal = (val == true)
+		if state == boolVal then return end
+		state = boolVal
+		statusText.Text = state and decodeStr("\238\108", "\101\161\34\82\182") or decodeStr("\199\43\127", "\78\136\109\57\158\187\130\226")
+		statusText.Position = state and UDim2.new(0, 5, 0, 0) or UDim2.new(0, 27, 0, 0)
+		TweenService:Create(knob, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = state and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10),
+		}):Play()
+		TweenService:Create(pill, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundColor3 = state and Color3.fromRGB(147, 51, 234) or Color3.fromRGB(54, 41, 82),
+		}):Play()
+		if onChanged then
+			task.spawn(function() pcall(onChanged, state) end)
+		end
+	end
+
+	local hitBtn = Instance.new("TextButton", row)
+	hitBtn.Size = UDim2.new(1, 0, 1, 0)
+	hitBtn.Text = ""
+	hitBtn.BackgroundTransparency = 1
+	hitBtn.ZIndex = 17
+	hitBtn.MouseButton1Click:Connect(function()
+		if not destroyed then
+			setState(not state)
+		end
+	end)
+
+	return function() return state end, setState
+end
+
+-- Giảm Lag logic (giữ nguyên logic lưu/khôi phục thuộc tính)
+local savedProps = {}
+local savedLighting, savedTerrain, savedQuality = nil, nil, nil
+local origEnabled = setmetatable({}, { __mode = "k" })
+local origPartProps = setmetatable({}, { __mode = "k" })
+local origSoundVol = setmetatable({}, { __mode = "k" })
+local processed = setmetatable({}, { __mode = "k" })
+
+local function snapshotEnv()
+	if savedLighting then return end
+	savedLighting = {
+		GlobalShadows = Lighting.GlobalShadows,
+		FogEnd = Lighting.FogEnd,
+		Brightness = Lighting.Brightness,
+		EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
+		EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
+	}
+	pcall(function()
+		local terrain = workspace.Terrain
+		if terrain then
+			savedTerrain = {
+				Decoration = terrain.Decoration,
+				WaterWaveSize = terrain.WaterWaveSize,
+				WaterWaveSpeed = terrain.WaterWaveSpeed,
+				WaterReflectance = terrain.WaterReflectance,
+			}
+		end
+	end)
+	pcall(function() savedQuality = settings().Rendering.QualityLevel end)
+end
+
+local function isOwnCharacter(inst)
+	local cur = inst
+	while cur and cur ~= workspace do
+		if cur.Name:sub(1, 12) == decodeStr("\157\216\42\96\173\138\203\33\100\175\146\203", "\227\222\148\99\37") then
+			return true
+		end
+		if cur == LocalPlayer.Character then
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
+local function hasHumanoidAncestor(inst)
+	local cur = inst
+	while cur and cur ~= workspace do
+		if cur:IsA(decodeStr("\30\93\86\243\245", "\153\83\50\50\150"))
+			and cur:FindFirstChildOfClass(decodeStr("\117\99\126\29\125\164\68\89", "\45\61\22\19\124\19\203")) then
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
+local function optimizeDescendant(inst)
+	if not inst or not inst.Parent or processed[inst] then return end
+	processed[inst] = true
+	if isOwnCharacter(inst) then return end
+
+	if inst:IsA(decodeStr("\241\19\31\225\11\115\181\196\55\0\252\22\100\188\211", "\217\161\114\109\149\98\16"))
+		or inst:IsA(decodeStr("\38\50\57\117\176", "\20\114\64\88\28\220"))
+		or inst:IsA(decodeStr("\19\4\211\185", "\221\81\97\178\212\152\176"))
+		or inst:IsA(decodeStr("\235\238\15\254", "\122\173\135\125\155"))
+		or inst:IsA(decodeStr("\183\204\15\178\58", "\168\228\161\96\217\95\81"))
+		or inst:IsA(decodeStr("\232\193\47\78\36\91\222\194", "\55\187\177\78\60\79"))
+		or inst:IsA(decodeStr("\8\214\79\231\73\220\137\34\192", "\224\77\174\63\139\38\175"))
+		or inst:IsA(decodeStr("\172\72\95\38\136\72\95\38\144", "\78\228\33\56"))
+		or inst:IsA(decodeStr("\254\113\187\13\145\226\119\181\11\145", "\229\174\30\210\99"))
+		or inst:IsA(decodeStr("\40\253\137\69\193\52\62\19\249", "\89\123\141\230\49\141\93"))
+		or inst:IsA(decodeStr("\192\100\228\10\17\73\246\93\255\11\24\94", "\42\147\17\150\108\112")) then
+		if origEnabled[inst] == nil then origEnabled[inst] = inst.Enabled end
+		inst.Enabled = false
+	elseif inst:IsA(decodeStr("\60\169\56\113\227", "\136\111\198\77\31\135")) then
+		if origSoundVol[inst] == nil then origSoundVol[inst] = inst.Volume end
+		inst.Volume = 0
+	elseif inst:IsA(decodeStr("\32\8\180\83\141\229\5\189", "\201\98\105\199\54\221\132\119")) then
+		if origPartProps[inst] == nil then
+			origPartProps[inst] = {
+				CastShadow = inst.CastShadow,
+				Reflectance = inst.Reflectance,
+				CanTouch = inst.CanTouch,
+				CanQuery = inst.CanQuery,
+			}
+		end
+		inst.CastShadow = false
+		inst.Reflectance = 0
+		if not hasHumanoidAncestor(inst) and not inst.CanCollide then
+			inst.CanTouch = false
+			inst.CanQuery = false
+		end
+	end
+end
+
+local lagActive = false
+local function enableLagFix()
+	if lagActive then return end
+	lagActive = true
+	snapshotEnv()
+	pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+	pcall(function()
+		Lighting.GlobalShadows = false
+		Lighting.FogEnd = 100000
+		Lighting.Brightness = 1
+		Lighting.EnvironmentDiffuseScale = 0
+		Lighting.EnvironmentSpecularScale = 0
+		for _, child in ipairs(Lighting:GetChildren()) do
+			if child:IsA(decodeStr("\8\9\30\249\29\0\11\232\59\18", "\141\88\102\109"))
+				or child:IsA(decodeStr("\146\71\199\127\9\45\93\196\161\86", "\161\211\51\170\16\122\93\53"))
+				or child:IsA(decodeStr("\216\162\189\61\255\189", "\72\155\206\210")) then
+				if origEnabled[child] == nil then origEnabled[child] = child.Enabled end
+				child.Enabled = false
+			end
+		end
+	end)
+	pcall(function()
+		local terrain = workspace.Terrain
+		if terrain then
+			terrain.Decoration = false
+			terrain.WaterWaveSize = 0
+			terrain.WaterWaveSpeed = 0
+			terrain.WaterReflectance = 0
+		end
+	end)
+	pcall(function()
+		local count = 0
+		for _, desc in ipairs(workspace:GetDescendants()) do
+			optimizeDescendant(desc)
+			count += 1
+			if count >= 1500 then
+				count = 0
+				task.wait()
+			end
+		end
+	end)
+end
+
+local function disableLagFix()
+	lagActive = false
+	pcall(function() if savedQuality then settings().Rendering.QualityLevel = savedQuality end end)
+	pcall(function()
+		if savedLighting then
+			Lighting.GlobalShadows = savedLighting.GlobalShadows
+			Lighting.FogEnd = savedLighting.FogEnd
+			Lighting.Brightness = savedLighting.Brightness
+			Lighting.EnvironmentDiffuseScale = savedLighting.EnvironmentDiffuseScale
+			Lighting.EnvironmentSpecularScale = savedLighting.EnvironmentSpecularScale
+		end
+		if savedTerrain and workspace.Terrain then
+			workspace.Terrain.Decoration = savedTerrain.Decoration
+			workspace.Terrain.WaterWaveSize = savedTerrain.WaterWaveSize
+			workspace.Terrain.WaterWaveSpeed = savedTerrain.WaterWaveSpeed
+			workspace.Terrain.WaterReflectance = savedTerrain.WaterReflectance
+		end
+		for inst, val in pairs(origEnabled) do
+			if inst and inst.Parent then inst.Enabled = val end
+		end
+		for snd, vol in pairs(origSoundVol) do
+			if snd and snd.Parent then snd.Volume = vol end
+		end
+		for prt, props in pairs(origPartProps) do
+			if prt and prt.Parent and prt:IsA(decodeStr("\100\123\71\11\3\71\104\64", "\83\38\26\52\110")) then
+				prt.CastShadow = props.CastShadow
+				prt.Reflectance = props.Reflectance
+				prt.CanTouch = props.CanTouch
+				prt.CanQuery = props.CanQuery
+			end
+		end
+		for prt, col in pairs(savedProps) do
+			if prt and prt.Parent and prt:IsA(decodeStr("\122\22\52\67\104\22\53\82", "\38\56\119\71")) then
+				prt.CanCollide = col
+			end
+		end
+	end)
+	table.clear(processed)
+end
+
+local isAutoEnabled, setAutoEnabled = createToggleRow(
+	decodeStr("\210\250\76\217\101\112\242\253\85", "\54\147\143\56\182\69"),
+	"⚔️",
+	0,
+	function(enabled)
+		if not enabled then
+			activeBallId, hitSentForBall = 0, false
+			originCFrame = nil
+			local char = LocalPlayer.Character
+			local hrp = char and char:FindFirstChild(decodeStr("\254\148\242\72\209\217\136\251\123\208\217\149\207\72\205\194", "\191\182\225\159\41"))
+			if hrp then hrp.CanCollide = true end
+		else
+			originCFrame = nil
+		end
+	end
+)
+
+local isLagEnabled, setLagEnabled = createToggleRow("Giảm Lag", "⚡", 44, function(enabled)
+	if enabled then enableLagFix() else disableLagFix() end
+end)
+
+-- Chọn Team row
+local teamRow = Instance.new("Frame", listFrame)
+teamRow.Name = decodeStr("\184\57\69\239\96\7\128\57\71\246\97\13\155", "\98\236\92\36\130\51")
+teamRow.Size = UDim2.new(1, 0, 0, 34)
+teamRow.Position = UDim2.new(0, 0, 0, 88)
+teamRow.BackgroundColor3 = Color3.fromRGB(28, 19, 48)
+teamRow.BackgroundTransparency = 0.08
+teamRow.BorderSizePixel = 0
+teamRow.ZIndex = 12
+Instance.new("UICorner", teamRow).CornerRadius = UDim.new(0, 9)
+
+local teamLabel = Instance.new("TextLabel", teamRow)
+teamLabel.Size = UDim2.new(0, 118, 1, 0)
+teamLabel.Position = UDim2.new(0, 12, 0, 0)
+teamLabel.BackgroundTransparency = 1
+teamLabel.Text = "🛡️ Chọn Team"
+teamLabel.Font = Enum.Font.GothamBold
+teamLabel.TextSize = 13
+teamLabel.TextColor3 = Color3.fromRGB(250, 245, 255)
+teamLabel.TextXAlignment = Enum.TextXAlignment.Left
+teamLabel.ZIndex = 13
+
+local teamBtn = Instance.new("TextButton", teamRow)
+teamBtn.Name = decodeStr("\100\164\244\46\105\33\84\164\215\54\80\58\95\175", "\78\48\193\149\67\36")
+teamBtn.Size = UDim2.new(0, 124, 0, 24)
+teamBtn.Position = UDim2.new(1, -132, 0.5, -12)
+teamBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+teamBtn.BorderSizePixel = 0
+teamBtn.Text = decodeStr("\4\59\161\53\1\97", "\33\80\126\224\120")
+teamBtn.Font = Enum.Font.GothamBlack
+teamBtn.TextSize = 12
+teamBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+teamBtn.ZIndex = 15
+Instance.new("UICorner", teamBtn).CornerRadius = UDim.new(0, 7)
+
+teamBtn.MouseButton1Click:Connect(function()
+	if destroyed then return end
+	selectedTeam = (selectedTeam == 1) and 2 or 1
+	originCFrame = nil
+	teamBtn.Text = (selectedTeam == 1)
+		and decodeStr("\179\209\37\11\226\214", "\194\231\148\100\70")
+		or decodeStr("\114\105\224\142\182\154", "\168\38\44\161\195\150")
+	teamBtn.BackgroundColor3 = (selectedTeam == 1)
+		and Color3.fromRGB(37, 99, 235)
+		or Color3.fromRGB(220, 38, 38)
+end)
+
+local function createActionButton(labelText, yPos, textColor, onClick)
+	local frame = Instance.new("Frame", listFrame)
+	frame.Size = UDim2.new(0, 156, 0, 30)
+	frame.Position = UDim2.new(0.5, -78, 0, yPos)
+	frame.BackgroundColor3 = Color3.fromRGB(36, 18, 66)
+	frame.BorderSizePixel = 0
+	frame.ZIndex = 14
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+
+	local btn = Instance.new("TextButton", frame)
+	btn.Size = UDim2.new(1, -8, 1, 0)
+	btn.Position = UDim2.new(0, 4, 0, 0)
+	btn.BackgroundTransparency = 1
+	btn.Text = labelText
+	btn.Font = Enum.Font.GothamBlack
+	btn.TextSize = 11
+	btn.TextColor3 = textColor
+	btn.ZIndex = 18
+	btn.MouseButton1Click:Connect(function()
+		onClick(btn)
+	end)
+end
+
+local menuVisible = true
+local lastToggleClick = 0
+local function clampMainPos()
+	local cam = workspace.CurrentCamera
+	local vp = (cam and cam.ViewportSize) or Vector2.new(800, 450)
+	local sc = (uiScale.Scale > 0) and uiScale.Scale or 1
+	local w, h = vp.X / sc, vp.Y / sc
+	local halfW, halfH = (mainFrame.Size.X.Offset * 0.5) + 8, (mainFrame.Size.Y.Offset * 0.5) + 8
+	mainFrame.Position = UDim2.new(
+		0, math.clamp(mainFrame.Position.X.Offset, halfW, math.max(halfW, w - halfW)),
+		0, math.clamp(mainFrame.Position.Y.Offset, halfH, math.max(halfH, h - halfH))
+	)
+end
+clampMainPos()
+
+local function toggleMenu()
+	if destroyed then return end
+	local now = os.clock()
+	if (now - lastToggleClick) < 0.05 then return end
+	lastToggleClick = now
+	menuVisible = not menuVisible
+	if menuVisible then
+		if screenGui.Parent ~= playerGui then screenGui.Parent = playerGui end
+		screenGui.Enabled = true
+		mainFrame.ZIndex = 45
+		clampMainPos()
+		mainFrame.Visible = true
+	else
+		mainFrame.Visible = false
+	end
+end
+
+-- Rejoin / Hop
+createActionButton(
+	decodeStr("\232\206\93\199\162\233\154\216\82\218\189\226\232", "\167\186\139\23\136\235"),
+	135,
+	Color3.fromRGB(216, 180, 254),
+	function(btn)
+		if destroyed then return end
+		btn.Text = decodeStr("\40\144\162\34\51\155\161\35\61\251\198\67", "\109\122\213\232")
+		pcall(function()
+			if #Players:GetPlayers() <= 1 then
+				TeleportService:Teleport(game.PlaceId, LocalPlayer)
+			else
+				TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+			end
+		end)
+		task.delay(1.5, function()
+			pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
+		end)
+	end
+)
+
+-- Unload / Destroy
+createActionButton(
+	decodeStr("\219\217\142\31\207\211\226\3\205\197\139\0\218", "\80\142\151\194"),
+	171,
+	Color3.fromRGB(255, 128, 198),
+	function()
+		if destroyed then return end
+		destroyed = true
+		setLagEnabled(false)
+		setAutoEnabled(false)
+		disableLagFix()
+		serverToggleFlag = false
+		currentBallPart = nil
+		currentBallId = 0
+		lastBallParent = nil
+		activeBallId = 0
+		hitSentForBall = false
+		originCFrame = nil
+		for _, conn in ipairs(connections) do
+			pcall(function() conn:Disconnect() end)
+		end
+		table.clear(connections)
+		if screenGui then pcall(function() screenGui:Destroy() end) end
+	end
+)
+
+-- Kéo thả UI & click nút mở menu
+local function makeDraggable(handle, target, isToggle)
+	local dragging, moved, handledClick = false, false, false
+	local startPos, startTargetPos = Vector2.zero, target.Position
+
+	trackConn(handle.InputBegan:Connect(function(inp)
+		if destroyed then return end
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			dragging, moved, handledClick = true, false, false
+			startPos = Vector2.new(inp.Position.X, inp.Position.Y)
+			startTargetPos = target.Position
+		end
+	end))
+
+	trackConn(handle.InputEnded:Connect(function(inp)
+		if destroyed then return end
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			if isToggle and dragging and not moved and not handledClick then
+				handledClick = true
+				toggleMenu()
+			elseif dragging and moved then
+				clampMainPos()
+			end
+			dragging, moved = false, false
+		end
+	end))
+
+	trackConn(UserInputService.InputChanged:Connect(function(inp)
+		if destroyed or not dragging then return end
+		if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+			local delta = Vector2.new(inp.Position.X, inp.Position.Y) - startPos
+			if isToggle and delta.Magnitude > 14 then
+				moved = true
+			end
+			if not isToggle or moved then
+				local sc = (uiScale.Scale > 0) and uiScale.Scale or 1
+				target.Position = UDim2.new(
+					startTargetPos.X.Scale, startTargetPos.X.Offset + (delta.X / sc),
+					startTargetPos.Y.Scale, startTargetPos.Y.Offset + (delta.Y / sc)
+				)
+			end
+		end
+	end))
+
+	if isToggle then
+		trackConn(toggleBtn.MouseButton1Click:Connect(function()
+			if not destroyed and not moved and not handledClick then
+				handledClick = true
+				toggleMenu()
+			end
+		end))
+	end
+end
+
+makeDraggable(mainFrame, mainFrame, false)
+makeDraggable(header, mainFrame, false)
+makeDraggable(toggleBtn, toggleBtn, true)
+
+trackConn(UserInputService.InputChanged:Connect(function(inp)
+	if not destroyed and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+		if inp.Delta.Magnitude > 0.4 then
+			lastInputTick = os.clock()
+		end
+	end
+end))
+
+-- Anti-AFK micro camera nudge
+local afkDir = 1
+local lastAfkTick = 0
+local function nudgeCamera(force)
+	if destroyed then return end
+	local now = tick()
+	if not force and (now - lastAfkTick) < 25 then return end
+	lastAfkTick = now
+	pcall(function()
+		local cam = workspace.CurrentCamera
+		if cam then
+			afkDir = -afkDir
+			cam.CFrame = cam.CFrame * CFrame.Angles(0, afkDir * 0.0001, 0)
+		end
+	end)
+end
+
+trackConn(LocalPlayer.Idled:Connect(function()
+	if not destroyed then nudgeCamera(true) end
+end))
+
+trackConn(LocalPlayer.CharacterAdded:Connect(function()
+	if not destroyed then
+		originCFrame = nil
+		task.wait(2)
+		nudgeCamera(true)
+	end
+end))
+
+-- Ball detection & prediction
+local ballPrefix = decodeStr("\32\234\94\105\45\242\72\110\34\234\91\115", "\44\99\166\23")
+local function parseBall(inst)
+	local name = inst.Name
+	if #name > 12 and string.sub(name, 1, 12) == ballPrefix then
+		local part = (inst:IsA(decodeStr("\94\246\58\51\3\165\110\227", "\196\28\151\73\86\83")) and inst)
+			or inst:FindFirstChildWhichIsA(decodeStr("\209\2\58\21\178\89\10\98", "\22\147\99\73\112\226\56\120"), true)
+		if part then
+			local ballId = inst:GetAttribute(decodeStr("\139\112\240\227\136\170\92\230", "\237\216\21\130\149"))
+				or part:GetAttribute(decodeStr("\177\75\77\73\181\219\119\134", "\62\226\46\63\63\208\169"))
+				or inst:GetAttribute(decodeStr("\204\29", "\62\133\121\53\227\127\109\79"))
+				or part:GetAttribute(decodeStr("\57\16", "\194\112\116\82\149\182\206"))
+				or tonumber(string.sub(name, 13))
+			if ballId and ballId ~= 0 then
+				if inst.Parent and inst.Parent ~= workspace then
+					lastBallParent = inst.Parent
+				end
+				return part, ballId
+			end
+		end
+	end
+	return nil, 0
+end
+
+local function trySetBall(inst)
+	local part, ballId = parseBall(inst)
+	if part and ballId ~= 0 then
+		currentBallPart = part
+		currentBallId = ballId
+		lastBallTick = tick()
+		return true
+	end
+	return false
+end
+
+trackConn(workspace.ChildAdded:Connect(function(child)
+	if not destroyed then trySetBall(child) end
+end))
+
+trackConn(workspace.DescendantAdded:Connect(function(desc)
+	if destroyed then return end
+	trySetBall(desc)
+	if isLagEnabled() then pcall(function() optimizeDescendant(desc) end) end
+end))
+
+local function scanFolderForBall(parent)
+	if not parent or not parent.Parent then return nil, 0 end
+	for _, child in ipairs(parent:GetChildren()) do
+		local part, ballId = parseBall(child)
+		if part and ballId ~= 0 then return part, ballId end
+	end
+	return nil, 0
+end
+
+local function getActiveBall()
+	if currentBallPart and currentBallPart.Parent ~= nil and currentBallId ~= 0 then
+		return currentBallPart, currentBallId
+	end
+	currentBallPart = nil
+	currentBallId = 0
+
+	local now = tick()
+	if (now - lastBallTick) < 0.05 then return nil, 0 end
+	lastBallTick = now
+
+	if lastBallParent and lastBallParent.Parent then
+		local p, id = scanFolderForBall(lastBallParent)
+		if p then currentBallPart, currentBallId = p, id; return p, id end
+	end
+
+	local p, id = scanFolderForBall(workspace)
+	if p then currentBallPart, currentBallId = p, id; return p, id end
+
+	for _, child in ipairs(workspace:GetChildren()) do
+		if child:IsA(decodeStr("\31\167\64\28\197\240", "\110\89\200\44\120\160\130")) then
+			local cp, cid = scanFolderForBall(child)
+			if cp then currentBallPart, currentBallId = cp, cid; return cp, cid end
+		end
+	end
+	return nil, 0
+end
+
+local function getRootPart()
+	local char = LocalPlayer.Character
+	return char and char:FindFirstChild(decodeStr("\131\214\70\71\77\69\50\73\153\204\68\82\115\75\41\89", "\45\203\163\43\38\35\42\91"))
+end
+
+local function getServerClock()
+	local ok, t = pcall(function() return workspace:GetServerTimeNow() end)
+	return (ok and typeof(t) == decodeStr("\220\144\209\33\130\187", "\52\178\229\188\67\231\201") and t) or tick()
+end
+
+local function returnToOrigin(hrp)
+	if not hrp or not hrp.Parent or not originCFrame then return end
+	pcall(function()
+		hrp.CanCollide = true
+		if (hrp.Position - originCFrame.Position).Magnitude > 0.6 then
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.CFrame = originCFrame
+		end
+	end)
+end
+
+local function predictBallPos(ball, hrp)
+	local pos = ball.Position
+	local vel = ball.AssemblyLinearVelocity
+	local dx = pos.X - hrp.Position.X
+	local dy = pos.Y - hrp.Position.Y
+	local dz = pos.Z - hrp.Position.Z
+	local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+	local dt = math.clamp(0.015 + (dist * 0.001), 0.015, 0.04)
+	return Vector3.new(
+		pos.X + (vel.X * dt),
+		math.clamp(pos.Y + (vel.Y * dt), pos.Y - 1, pos.Y + 0.4),
+		pos.Z + (vel.Z * dt)
+	)
+end
+
+local function shouldSkipBall(ball)
+	if not originCFrame or not ball then return false end
+	local bPos = ball.Position
+	local oPos = originCFrame.Position
+	local dx = bPos.X - oPos.X
+	local dz = bPos.Z - oPos.Z
+	if (dx * dx + dz * dz) > 2304 then
+		local vel = ball.AssemblyLinearVelocity
+		if ((vel.X * vel.X + vel.Z * vel.Z) > 16) and ((dx * vel.X + dz * vel.Z) > 0) then
+			return true
+		end
+	end
+	return false
+end
+
+local hitBurstCount = 12
+local downDir = Vector3.new(0, -1, 0)
+local emptyTable = {}
+
+local function fireBallRemotes(ballId, dirVec, serverTime)
+	if destroyed or ballId == 0 or not remote17 or not remote18 then return end
+	hitSentForBall = true
+	for _ = 1, hitBurstCount do
+		local nonce = decodeStr("\3\77\95\7\252", "\67\65\33\48\100\151\60") .. tostring(math.random(1000000, 9999999))
+		task.spawn(function()
+			pcall(remote17.InvokeServer, remote17, {
+				[decodeStr("\253\230\162\212\218\219", "\147\191\135\206\184")] = ballId,
+				[decodeStr("\167\32\167\211\223\86", "\210\228\72\198\161\184\51")] = 0,
+				[decodeStr("\29\76\234", "\174\86\41\147\112\19")] = nonce,
+				[decodeStr("\120\12\132\14\43\27\37\162\86\5\158\31\36\2\1", "\203\59\96\237\107\69\111\113")] = serverTime,
+				[decodeStr("\9\25\186\228", "\183\68\118\204\129\81\144")] = decodeStr("\44\161\127\231\0", "\226\110\205\16\132\107"),
+			})
+		end)
+		task.spawn(function()
+			pcall(remote18.InvokeServer, remote18, {
+				[decodeStr("\200\203\225\203\70\238", "\33\139\163\128\185")] = 0,
+				[decodeStr("\122\87\18\219", "\190\55\56\100")] = decodeStr("\116\163\51\29\24", "\147\54\207\92\126\115\131"),
+				[decodeStr("\62\33\48\126\4\127\1\18\61\124\31\121\8", "\30\109\81\85\29\109")] = 0,
+				[decodeStr("\203\120\88\162\18\215\238\250\114\64\191\57\208", "\156\159\17\52\214\86\190")] = downDir,
+				[decodeStr("\140\238\177\176\135\235", "\220\206\143\221")] = ballId,
+				[decodeStr("\171\114\59\18\252\197\192\131\126\57\30\215\194", "\178\230\29\77\119\184\172")] = dirVec,
+				[decodeStr("\222\187\19", "\152\149\222\106\123\23")] = nonce,
+				[decodeStr("\251\52\249\78", "\213\189\70\150\35")] = decodeStr("\123\90\97\11\71", "\104\47\53\20"),
+				[decodeStr("\143\67\142\23\138\10\160\88\142\14", "\111\195\44\225\124\220")] = dirVec,
+				[decodeStr("\236\79\13\118\184\191\217\75\16", "\203\184\38\96\19\203")] = serverTime,
+				[decodeStr("\26\127\112\68\192\45\80\120\79\252\44\125\74\81\203\58\122\120\77", "\174\89\19\25\33")] = false,
+				[decodeStr("\12\7\65\90\248\138\40\35\27\87\64\227", "\107\79\114\50\46\151\231")] = emptyTable,
+			})
+		end)
+	end
+end
+
+local function stepAutoFarm()
+	if destroyed or not isAutoEnabled() then
+		activeBallId, hitSentForBall = 0, false
+		return
+	end
+
+	local hrp = getRootPart()
+	if not hrp then return end
+
+	if not originCFrame and hrp.Position.Magnitude > 5 and hrp.Position.Magnitude < 250 and math.abs(hrp.Position.Y) < 120 then
+		originCFrame = hrp.CFrame
+	end
+
+	local now = tick()
+	local ball, ballId = getActiveBall()
+	if ballId ~= 0 and ballId ~= activeBallId then
+		if activeBallId ~= 0 and hitSentForBall then
+			returnToOrigin(hrp)
+			cooldownUntil = now + 0.1
+		end
+		activeBallId, hitSentForBall = ballId, false
+	end
+
+	if not ball or ballId == 0 then
+		if hitSentForBall then
+			returnToOrigin(hrp)
+			hitSentForBall = false
+			cooldownUntil = now + 0.1
+		else
+			returnToOrigin(hrp)
+		end
+		return
+	end
+
+	if now < cooldownUntil then
+		returnToOrigin(hrp)
+		return
+	end
+
+	if shouldSkipBall(ball) and not hitSentForBall then
+		returnToOrigin(hrp)
+		return
+	end
+
+	local targetPos = predictBallPos(ball, hrp)
+	local offset = targetPos - hrp.Position
+	local nextPos = (offset.Magnitude > 72) and (hrp.Position + (offset.Unit * 72)) or targetPos
+
+	local lookFlat = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+	local toBallFlat = Vector3.new(ball.Position.X - nextPos.X, 0, ball.Position.Z - nextPos.Z)
+	local lookDir = (lookFlat.Magnitude > 0.05) and lookFlat.Unit or Vector3.new(0, 0, -1)
+	if toBallFlat.Magnitude > 0 and (os.clock() - lastInputTick) > 0.18 then
+		local lerped = lookDir:Lerp(toBallFlat.Unit, 0.35)
+		if lerped.Magnitude > 0.05 then lookDir = lerped.Unit end
+	end
+
+	pcall(function()
+		hrp.CanCollide = false
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + lookDir)
+	end)
+
+	local toBall = ball.Position - hrp.Position
+	if toBall.Magnitude <= ((ball.Size.Magnitude * 0.5) + 42) then
+		local aimDir = (toBall.Magnitude > 0.01) and toBall.Unit or hrp.CFrame.LookVector
+		fireBallRemotes(ballId, aimDir, getServerClock())
+	end
+end
+
+trackConn(RunService.Heartbeat:Connect(stepAutoFarm))
+trackConn(RunService.Stepped:Connect(stepAutoFarm))
+
+-- Floor assist khi bật Giảm Lag
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function assistFloor()
+	pcall(function()
+		local char = LocalPlayer.Character
+		local hrp = getRootPart()
+		local hum = char and char:FindFirstChildOfClass(decodeStr("\17\179\184\40\132\54\190\196", "\160\89\198\213\73\234\89\215"))
+		if hrp then
+			rayParams.FilterDescendantsInstances = (char and { char }) or {}
+			local hit = workspace:Raycast(hrp.Position + Vector3.new(0, 2, 0), Vector3.new(0, -14, 0), rayParams)
+			if hit and hit.Instance and hit.Instance:IsA(decodeStr("\106\112\167\251\245\73\99\160", "\165\40\17\212\158")) then
+				if savedProps[hit.Instance] == nil then
+					savedProps[hit.Instance] = hit.Instance.CanCollide
+				end
+				hit.Instance.CanCollide = true
+			end
+			if hum and hum.FloorMaterial == Enum.Material.Air and hrp.AssemblyLinearVelocity.Y < -85 then
+				hrp.AssemblyLinearVelocity = Vector3.new(hrp.AssemblyLinearVelocity.X, -55, hrp.AssemblyLinearVelocity.Z)
+			end
+		end
+	end)
+end
+
+trackConn(RunService.Heartbeat:Connect(function()
+	if not destroyed and isLagEnabled() then assistFloor() end
+end))
+
+-- Vòng lặp duy trì nhân vật & chống AFK
+local lastMaintainTick = 0
+task.spawn(function()
+	while not destroyed do
+		local now = tick()
+		if (now - lastMaintainTick) >= 5 then
+			lastMaintainTick = now
+			pcall(function() workspace.FallenPartsDestroyHeight = -50000 end)
+			local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass(decodeStr("\205\204\5\50\40\234\208\12", "\70\133\185\104\83"))
+			if hum then
+				pcall(function()
+					hum.UseJumpPower = true
+					hum.JumpPower = 90
+					hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+					hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+				end)
+			end
+		end
+		nudgeCamera(false)
+		task.wait(2)
+	end
+end)
+
+-- Vòng lặp gọi remote phụ định kỳ (~544s)
+task.spawn(function()
+	while not destroyed do
+		if isAutoEnabled() and remote19 then
+			serverToggleFlag = not serverToggleFlag
+			task.spawn(pcall, remote19.InvokeServer, remote19, serverToggleFlag)
+		end
+		task.wait(544.005)
+	end
+end)
+
+-- Auto-join slot theo team
+local function findJoinRemote()
+	local ok, res = pcall(function()
+		return ReplicatedStorage.Packages._Index[decodeStr("\23\73\65\35\221\10\76\71\33\246\15\75\77\62\233\85\11\19\100\153", "\169\100\37\36\74")].knit.Services.GameService.RF.RequestJoin
+	end)
+	if ok and res then return res end
+	for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+		if (desc:IsA(decodeStr("\50\130\175\95\20\130\132\69\14\132\182\89\15\137", "\48\96\231\194"))
+			or desc:IsA(decodeStr("\250\95\3\34\13\221\138\149\205\84\26", "\227\168\58\110\77\121\184\207")))
+			and desc.Name == decodeStr("\73\57\174\85\180\200\101\143\116\53\177", "\197\27\92\223\32\209\187\17") then
+			return desc
+		end
+	end
+	return nil
+end
+
+local joinRemote = findJoinRemote()
+local function isAlreadyInMatch()
+	local ok, res = pcall(function()
+		local flag = (LocalPlayer:GetAttribute(decodeStr("\42\81\228\250\14\90", "\155\99\63\163")) == true)
+			or (LocalPlayer:GetAttribute(decodeStr("\178\221\160\148\176\138\133", "\228\226\177\193\237\217")) == true)
+		local slot = tonumber(LocalPlayer:GetAttribute(decodeStr("\4\191\48\239\32\185\44\232", "\134\84\208\67"))
+			or LocalPlayer:GetAttribute(decodeStr("\32\160\137\72", "\60\115\204\230")))
+		return flag and slot and (slot >= 1) and (slot <= 12)
+	end)
+	return (ok and res) or false
+end
+
+task.spawn(function()
+	while not destroyed do
+		if isAutoEnabled() and not isAlreadyInMatch() then
+			if not joinRemote or not joinRemote.Parent then
+				joinRemote = findJoinRemote()
+			end
+			if joinRemote then
+				local teamVal = selectedTeam
+				local minSlot, maxSlot = (teamVal == 1) and 1 or 7, (teamVal == 1) and 6 or 12
+				local slots = {}
+				for s = minSlot, maxSlot do table.insert(slots, s) end
+				for i = #slots, 2, -1 do
+					local j = math.random(1, i)
+					slots[i], slots[j] = slots[j], slots[i]
+				end
+				for _, slot in ipairs(slots) do
+					if destroyed or not isAutoEnabled() or isAlreadyInMatch() then break end
+					pcall(function()
+						if joinRemote:IsA(decodeStr("\213\63\230\127\243\63\205\101\233\57\255\121\232\52", "\16\135\90\139")) then
+							joinRemote:InvokeServer(teamVal, slot)
+						else
+							joinRemote:FireServer(teamVal, slot)
+						end
+					end)
+					task.wait(0.08)
+				end
+			end
+		end
+		task.wait(125.2)
+	end
+end)
