@@ -16,15 +16,14 @@ local isDesktopPC = (not isTouch) and (isKeyboard or isMouse)
 local isMobileOnly = isTouch and (not isKeyboard)
 local isCloudEnv = isTouch and isMouse
 
--- Cấu hình TP đứng thẳng phần thân ngay tâm giữa trái bóng & Block đẩy thẳng lên cao
+-- Cấu hình tối ưu: TP thẳng tâm bóng & Block nảy thẳng đứng lên cao
 local STEP_MIN_INTERVAL = 0
 local TP_REFIRE_COOLDOWN = 0
-local BLOCK_BURST_COUNT = 16
+local BLOCK_BURST_COUNT = 2
 local MIN_BURST_INTERVAL = 0
-local MAX_PENDING_BLOCK_CALLS = 160
+local MAX_PENDING_BLOCK_CALLS = 16
 local BLOCK_TRIGGER_EXTRA_RANGE = 52
-local TP_MAX_STEP_DIST = 110
-local EXTRA_BLOCK_WORKERS = 2
+local EXTRA_BLOCK_WORKERS = 1
 local LAG_SCAN_BATCH = isDesktopPC and 1200 or (isCloudEnv and 300 or 500)
 local FLOOR_CHECK_INTERVAL = isDesktopPC and 0.08 or (isCloudEnv and 0.12 or 0.10)
 local JUMP_LOOP_DELAY = isCloudEnv and 0.11 or 0.09
@@ -1120,9 +1119,6 @@ local function extractBallFromInstance(v)
 	local part = findBestBallPart(targetRoot)
 	if part then
 		local id = readLiveBallId(targetRoot, part)
-		if id == 0 then
-			id = 1
-		end
 		if targetRoot.Parent and targetRoot.Parent ~= workspace then
 			ballContainerHint = targetRoot.Parent
 		end
@@ -1209,9 +1205,12 @@ end
 local function getBall()
 	if cachedBallPart and isBallAlive(cachedBallPart, cachedBallRoot) then
 		local liveId = readLiveBallId(cachedBallRoot, cachedBallPart)
-		if liveId == 0 then liveId = cachedBallId ~= 0 and cachedBallId or 1 end
-		cachedBallId = liveId
-		return cachedBallPart, cachedBallId
+		if liveId ~= 0 then
+			cachedBallId = liveId
+		end
+		if cachedBallId ~= 0 then
+			return cachedBallPart, cachedBallId
+		end
 	end
 
 	cachedBallPart = nil
@@ -1226,14 +1225,14 @@ local function getBall()
 
 	if ballContainerHint and ballContainerHint.Parent then
 		local part, root, id = scanShallowForBall(ballContainerHint)
-		if part then
+		if part and id ~= 0 then
 			cachedBallPart, cachedBallRoot, cachedBallId = part, root, id
 			return part, id
 		end
 	end
 
 	local part, root, id = scanShallowForBall(workspace)
-	if part then
+	if part and id ~= 0 then
 		cachedBallPart, cachedBallRoot, cachedBallId = part, root, id
 		return part, id
 	end
@@ -1241,7 +1240,7 @@ local function getBall()
 	for _, child in ipairs(workspace:GetChildren()) do
 		if child:IsA("Folder") or child:IsA("Model") then
 			local fPart, fRoot, fId = scanShallowForBall(child)
-			if fPart then
+			if fPart and fId ~= 0 then
 				cachedBallPart, cachedBallRoot, cachedBallId = fPart, fRoot, fId
 				return fPart, fId
 			end
@@ -1299,10 +1298,7 @@ local function getBallCenterPos(ball)
 	return ball.Position
 end
 
--- Hướng thẳng đứng lên trên (Vector3.new(0, 1, 0)) để block đẩy bóng thẳng lên cao và rơi thẳng xuống
-local UPWARD_AIM_DIR = Vector3.new(0, 1, 0)
-local UPWARD_TILT = Vector3.new(0, 1, 0)
-local ZERO_VEC = Vector3.zero
+local UP_VEC = Vector3.new(0, 1, 0)
 local emptyCustom = {}
 
 local function invokeRemoteSafe(remote, payload)
@@ -1314,18 +1310,15 @@ local function invokeRemoteSafe(remote, payload)
 	end
 end
 
--- Bắn Block dồn liên tục đẩy thẳng lên cao
-local function fireBlockBurst(bid, look, ts)
-	if unloaded or bid == 0 then return end
+local function fireBlockBurst(bid, ts)
+	if unloaded or not bid or bid == 0 then return end
 	if not CreateHitbox or not CreateHitbox.Parent or not Interact or not Interact.Parent then
 		ensureBlockRemotes(false)
 	end
 	if not CreateHitbox or not Interact then return end
 
-	if MIN_BURST_INTERVAL > 0 and (os.clock() - lastBlockFireClock) < MIN_BURST_INTERVAL then return end
 	if pendingBlockCalls >= MAX_PENDING_BLOCK_CALLS then return end
 	lastBlockFireClock = os.clock()
-
 	hadContactThisPoint = true
 
 	for _ = 1, BLOCK_BURST_COUNT do
@@ -1342,12 +1335,12 @@ local function fireBlockBurst(bid, look, ts)
 			Charge = 0,
 			Move = "Block",
 			SpecialCharge = 0,
-			TiltDirection = UPWARD_TILT,
+			TiltDirection = UP_VEC,
 			BallId = bid,
-			MoveDirection = UPWARD_AIM_DIR,
+			MoveDirection = UP_VEC,
 			Key = key,
-			From = "Touch",
-			LookVector = UPWARD_AIM_DIR,
+			From = "Client",
+			LookVector = UP_VEC,
 			Timestamp = ts,
 			ClientCanRunSpecial = false,
 			CustomClient = emptyCustom
@@ -1362,7 +1355,6 @@ local function fireBlockBurst(bid, look, ts)
 	end
 end
 
--- TP đứng thẳng phần thân (trục Y thẳng đứng) cho vào đúng tâm giữa của trái bóng
 local function runAutoFarmStep()
 	if unloaded or not autoFarmOn() then
 		lastActiveBallId, hadContactThisPoint = 0, false
@@ -1394,13 +1386,7 @@ local function runAutoFarmStep()
 	makeBallNonCollidable(ball)
 	applyHumanoidAndCameraStabilizer(true)
 
-	-- Lấy đúng tọa độ tâm giữa của trái bóng (không lệch trục X, Y, Z)
 	local centerPos = getBallCenterPos(ball)
-	local offset = centerPos - hrp.Position
-	local nextPos = (offset.Magnitude > TP_MAX_STEP_DIST) and (hrp.Position + (offset.Unit * TP_MAX_STEP_DIST)) or centerPos
-
-	-- Giữ nhân vật đứng thẳng đứng (trục Y hướng lên trời, mặt nhìn ngang đối xứng theo Team)
-	local uprightLookDir = (selectedTeam == 1) and Vector3.new(0, 0, -1) or Vector3.new(0, 0, 1)
 
 	pcall(function()
 		hrp.CanCollide = false
@@ -1408,36 +1394,33 @@ local function runAutoFarmStep()
 		hrp.Massless = true
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + uprightLookDir, Vector3.new(0, 1, 0))
+		hrp.CFrame = CFrame.new(centerPos)
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		if ball:IsA("BasePart") and not ball.Anchored then
+			ball.AssemblyLinearVelocity = Vector3.zero
+			ball.AssemblyAngularVelocity = Vector3.zero
+		end
 	end)
 
-	local toBall = centerPos - hrp.Position
-	if toBall.Magnitude <= ((ball.Size.Magnitude * 0.5) + BLOCK_TRIGGER_EXTRA_RANGE) then
-		local liveBid = readLiveBallId(cachedBallRoot, ball)
-		if liveBid ~= 0 then bid = liveBid end
-		fireBlockBurst(bid, UPWARD_AIM_DIR, getTimestamp())
-	end
+	local liveBid = readLiveBallId(cachedBallRoot, ball)
+	if liveBid ~= 0 then bid = liveBid end
+	fireBlockBurst(bid, getTimestamp())
 end
 
-trackConn(RunService.Heartbeat:Connect(runAutoFarmStep))
 trackConn(RunService.Stepped:Connect(runAutoFarmStep))
+trackConn(RunService.Heartbeat:Connect(runAutoFarmStep))
 trackConn(RunService.RenderStepped:Connect(runAutoFarmStep))
 
--- Luồng phụ dồn Block liên tục giúp 2 tab luôn tung bóng lên cao và đỡ liên hoàn
 for _ = 1, EXTRA_BLOCK_WORKERS do
 	task.spawn(function()
 		while not unloaded do
 			if autoFarmOn() then
-				local hrp = getHRP()
 				local ball, bid = getBall()
-				if hrp and ball and bid ~= 0 then
-					local centerPos = getBallCenterPos(ball)
-					local toBall = centerPos - hrp.Position
-					if toBall.Magnitude <= ((ball.Size.Magnitude * 0.5) + BLOCK_TRIGGER_EXTRA_RANGE) then
-						local liveBid = readLiveBallId(cachedBallRoot, ball)
-						if liveBid ~= 0 then bid = liveBid end
-						fireBlockBurst(bid, UPWARD_AIM_DIR, getTimestamp())
-					end
+				if ball and bid ~= 0 then
+					local liveBid = readLiveBallId(cachedBallRoot, ball)
+					if liveBid ~= 0 then bid = liveBid end
+					fireBlockBurst(bid, getTimestamp())
 				end
 			end
 			task.wait()
