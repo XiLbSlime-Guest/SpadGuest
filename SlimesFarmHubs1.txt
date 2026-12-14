@@ -16,7 +16,7 @@ local isDesktopPC = (not isTouch) and (isKeyboard or isMouse)
 local isMobileOnly = isTouch and (not isKeyboard)
 local isCloudEnv = isTouch and isMouse
 
--- Cấu hình TP vào hẳn tâm bóng & Block đẩy thẳng lên cao liên tục cho 2 tab
+-- Cấu hình TP đứng thẳng phần thân ngay tâm giữa trái bóng & Block đẩy thẳng lên cao
 local STEP_MIN_INTERVAL = 0
 local TP_REFIRE_COOLDOWN = 0
 local BLOCK_BURST_COUNT = 16
@@ -1362,7 +1362,7 @@ local function fireBlockBurst(bid, look, ts)
 	end
 end
 
--- TP vào hẳn tâm bóng (hơi thấp hơn một chút ở dưới đáy bóng) & giữ hướng nhìn thẳng lên trên
+-- TP đứng thẳng phần thân (trục Y thẳng đứng) cho vào đúng tâm giữa của trái bóng
 local function runAutoFarmStep()
 	if unloaded or not autoFarmOn() then
 		lastActiveBallId, hadContactThisPoint = 0, false
@@ -1394,13 +1394,13 @@ local function runAutoFarmStep()
 	makeBallNonCollidable(ball)
 	applyHumanoidAndCameraStabilizer(true)
 
-	-- Đặt tâm nhân vật ngay tâm/dưới tâm bóng một chút (Y - 0.5) để lực đỡ hướng thẳng đứng lên trời
-	local centerPos = getBallCenterPos(ball) + Vector3.new(0, -0.5, 0)
+	-- Lấy đúng tọa độ tâm giữa của trái bóng (không lệch trục X, Y, Z)
+	local centerPos = getBallCenterPos(ball)
 	local offset = centerPos - hrp.Position
 	local nextPos = (offset.Magnitude > TP_MAX_STEP_DIST) and (hrp.Position + (offset.Unit * TP_MAX_STEP_DIST)) or centerPos
 
-	-- CFrame mặt hướng thẳng lên trời (lookAt với vectorUp là trục Z)
-	local flatSide = (selectedTeam == 1) and Vector3.new(0, 0, -1) or Vector3.new(0, 0, 1)
+	-- Giữ nhân vật đứng thẳng đứng (trục Y hướng lên trời, mặt nhìn ngang đối xứng theo Team)
+	local uprightLookDir = (selectedTeam == 1) and Vector3.new(0, 0, -1) or Vector3.new(0, 0, 1)
 
 	pcall(function()
 		hrp.CanCollide = false
@@ -1408,10 +1408,10 @@ local function runAutoFarmStep()
 		hrp.Massless = true
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + UPWARD_AIM_DIR, flatSide)
+		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + uprightLookDir, Vector3.new(0, 1, 0))
 	end)
 
-	local toBall = getBallCenterPos(ball) - hrp.Position
+	local toBall = centerPos - hrp.Position
 	if toBall.Magnitude <= ((ball.Size.Magnitude * 0.5) + BLOCK_TRIGGER_EXTRA_RANGE) then
 		local liveBid = readLiveBallId(cachedBallRoot, ball)
 		if liveBid ~= 0 then bid = liveBid end
