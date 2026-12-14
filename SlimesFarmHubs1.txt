@@ -16,7 +16,7 @@ local isDesktopPC = (not isTouch) and (isKeyboard or isMouse)
 local isMobileOnly = isTouch and (not isKeyboard)
 local isCloudEnv = isTouch and isMouse
 
--- Cấu hình tối ưu: TP thẳng tâm bóng & Block nảy thẳng đứng lên cao
+-- Cấu hình tối ưu: Đoán bóng Remote + Quỹ đạo, TP thẳng tâm bóng & Block nảy thẳng đứng lên cao
 local STEP_MIN_INTERVAL = 0
 local TP_REFIRE_COOLDOWN = 0
 local BLOCK_BURST_COUNT = 2
@@ -682,7 +682,7 @@ local cachedBallRoot = nil
 local cachedBallId = 0
 local cachedHRP = nil
 local ballContainerHint = nil
-local lastBallSearch = 0
+local lastBallSeenClock = 0
 local homeAnchorCF = nil
 local lastActiveBallId = 0
 local hadContactThisPoint = false
@@ -777,7 +777,7 @@ local function resetMatchState(clearBallCache)
 		cachedBallRoot = nil
 		cachedBallId = 0
 		ballContainerHint = nil
-		lastBallSearch = 0
+		lastBallSeenClock = 0
 	end
 end
 
@@ -1148,7 +1148,7 @@ local function registerBallCandidate(v)
 		cachedBallPart = part
 		cachedBallRoot = root
 		cachedBallId = id
-		lastBallSearch = tick()
+		lastBallSeenClock = os.clock()
 		makeBallNonCollidable(part)
 		return true
 	end
@@ -1209,6 +1209,7 @@ local function getBall()
 			cachedBallId = liveId
 		end
 		if cachedBallId ~= 0 then
+			lastBallSeenClock = os.clock()
 			return cachedBallPart, cachedBallId
 		end
 	end
@@ -1217,16 +1218,11 @@ local function getBall()
 	cachedBallRoot = nil
 	cachedBallId = 0
 
-	local now = tick()
-	if (now - lastBallSearch) < 0.015 then
-		return nil, 0
-	end
-	lastBallSearch = now
-
 	if ballContainerHint and ballContainerHint.Parent then
 		local part, root, id = scanShallowForBall(ballContainerHint)
 		if part and id ~= 0 then
 			cachedBallPart, cachedBallRoot, cachedBallId = part, root, id
+			lastBallSeenClock = os.clock()
 			return part, id
 		end
 	end
@@ -1234,6 +1230,7 @@ local function getBall()
 	local part, root, id = scanShallowForBall(workspace)
 	if part and id ~= 0 then
 		cachedBallPart, cachedBallRoot, cachedBallId = part, root, id
+		lastBallSeenClock = os.clock()
 		return part, id
 	end
 
@@ -1242,6 +1239,7 @@ local function getBall()
 			local fPart, fRoot, fId = scanShallowForBall(child)
 			if fPart and fId ~= 0 then
 				cachedBallPart, cachedBallRoot, cachedBallId = fPart, fRoot, fId
+				lastBallSeenClock = os.clock()
 				return fPart, fId
 			end
 		end
@@ -1297,6 +1295,157 @@ local function getBallCenterPos(ball)
 	end
 	return ball.Position
 end
+
+-- ==================== HỆ THỐNG ĐOÁN BÓNG (REMOTE + QUỸ ĐẠO) ====================
+local remoteBallPos = nil
+local remoteBallVel = nil
+local remoteBallId = 0
+local remoteLastUpdateClock = 0
+
+local prevSamplePos = nil
+local prevSampleClock = 0
+local trackedVel = Vector3.zero
+local lastTrackedBid = 0
+
+local function parseVector3FromPayload(val)
+	if typeof(val) == "Vector3" then
+		return val
+	elseif typeof(val) == "CFrame" then
+		return val.Position
+	elseif typeof(val) == "table" then
+		if typeof(val.Position) == "Vector3" then return val.Position end
+		if typeof(val.Pos) == "Vector3" then return val.Pos end
+		if typeof(val.Origin) == "Vector3" then return val.Origin end
+		if typeof(val.CFrame) == "CFrame" then return val.CFrame.Position end
+		if val.X and val.Y and val.Z then
+			return Vector3.new(tonumber(val.X) or 0, tonumber(val.Y) or 0, tonumber(val.Z) or 0)
+		end
+	end
+	return nil
+end
+
+local function ingestBallRemoteArgs(...)
+	local args = { ... }
+	local foundPos, foundVel, foundId = nil, nil, 0
+
+	for _, item in ipairs(args) do
+		if typeof(item) == "number" and item > 0 and item < 1e9 and foundId == 0 then
+			foundId = math.floor(item)
+		elseif typeof(item) == "table" then
+			local idCand = tonumber(item.BallId or item.Id or item.ServerId)
+			if idCand and idCand > 0 then
+				foundId = idCand
+			end
+			local p = parseVector3FromPayload(item.Position or item.Pos or item.CFrame or item.Origin)
+			if p then foundPos = p end
+			local v = parseVector3FromPayload(item.Velocity or item.Vel or item.LinearVelocity or item.Direction)
+			if v then foundVel = v end
+		elseif typeof(item) == "Vector3" or typeof(item) == "CFrame" then
+			local p = parseVector3FromPayload(item)
+			if p and not foundPos then
+				foundPos = p
+			elseif p and foundPos and not foundVel then
+				foundVel = p
+			end
+		end
+	end
+
+	if foundPos or foundVel or foundId ~= 0 then
+		if foundId ~= 0 then remoteBallId = foundId end
+		if foundPos then remoteBallPos = foundPos end
+		if foundVel then remoteBallVel = foundVel end
+		remoteLastUpdateClock = os.clock()
+	end
+end
+
+local hookedRemotes = setmetatable({}, { __mode = "k" })
+local function hookBallServiceRemotes()
+	pcall(function()
+		local packages = RS:FindFirstChild("Packages")
+		local index = packages and packages:FindFirstChild("_Index")
+		if not index then return end
+		for _, folder in ipairs(index:GetChildren()) do
+			if folder.Name:find("knit") then
+				local knit = folder:FindFirstChild("knit")
+				local services = knit and knit:FindFirstChild("Services")
+				local ballSvc = services and services:FindFirstChild("BallService")
+				if ballSvc then
+					for _, desc in ipairs(ballSvc:GetDescendants()) do
+						if desc:IsA("RemoteEvent") and not hookedRemotes[desc] then
+							hookedRemotes[desc] = true
+							trackConn(desc.OnClientEvent:Connect(function(...)
+								if not unloaded and autoFarmOn() then
+									ingestBallRemoteArgs(...)
+								end
+							end))
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+hookBallServiceRemotes()
+
+local function getEstimatedPing()
+	local ok, pingSec = pcall(function()
+		return player:GetNetworkPing()
+	end)
+	if ok and typeof(pingSec) == "number" and pingSec > 0 then
+		return math.clamp(pingSec, 0.015, 0.25)
+	end
+	return isCloudEnv and 0.065 or 0.045
+end
+
+local function getPredictedBallTarget(ball, bid)
+	local now = os.clock()
+	local rawPos = getBallCenterPos(ball)
+
+	if bid ~= lastTrackedBid then
+		lastTrackedBid = bid
+		prevSamplePos = rawPos
+		prevSampleClock = now
+		trackedVel = Vector3.zero
+	end
+
+	-- 1. Đo vận tốc thực từ dịch chuyển CFrame giữa 2 frame
+	local dt = now - prevSampleClock
+	if prevSamplePos and dt > 0.001 and dt < 0.25 then
+		local instantVel = (rawPos - prevSamplePos) / dt
+		if instantVel.Magnitude < 320 then
+			trackedVel = trackedVel:Lerp(instantVel, 0.65)
+		end
+	end
+	prevSamplePos = rawPos
+	prevSampleClock = now
+
+	-- 2. Kết hợp vận tốc vật lý, bộ đo frame và gói tin Remote
+	local partVel = ball:IsA("BasePart") and ball.AssemblyLinearVelocity or Vector3.zero
+	local usePos = rawPos
+	local useVel = (partVel.Magnitude > 1) and partVel or trackedVel
+
+	if (now - remoteLastUpdateClock) < 0.08 and (remoteBallId == 0 or remoteBallId == bid) then
+		if remoteBallPos and (remoteBallPos - rawPos).Magnitude < 45 then
+			usePos = rawPos:Lerp(remoteBallPos, 0.5)
+		end
+		if remoteBallVel and remoteBallVel.Magnitude > 1 then
+			useVel = remoteBallVel
+		end
+	end
+
+	-- 3. Dự đoán điểm đến sau khoảng thời gian bù ping + nhịp block
+	local lookAhead = getEstimatedPing() + 0.035
+	local gravity = Vector3.new(0, -(workspace.Gravity or 196.2) * 0.45, 0)
+	local predictedPos = usePos + (useVel * lookAhead) + (0.5 * gravity * lookAhead * lookAhead)
+
+	local minFloorY = (homeAnchorCF and (homeAnchorCF.Position.Y - 1.5)) or 1.5
+	if predictedPos.Y < minFloorY then
+		predictedPos = Vector3.new(predictedPos.X, minFloorY, predictedPos.Z)
+	end
+
+	return predictedPos, useVel
+end
+-- ============================================================================
 
 local UP_VEC = Vector3.new(0, 1, 0)
 local emptyCustom = {}
@@ -1375,10 +1524,12 @@ local function runAutoFarmStep()
 	end
 
 	if not ball or bid == 0 then
-		if hadContactThisPoint then
-			hadContactThisPoint = false
+		if (os.clock() - lastBallSeenClock) > 0.35 then
+			if hadContactThisPoint then
+				hadContactThisPoint = false
+			end
+			teleportBackToOwnCourt(hrp)
 		end
-		teleportBackToOwnCourt(hrp)
 		return
 	end
 
@@ -1386,7 +1537,8 @@ local function runAutoFarmStep()
 	makeBallNonCollidable(ball)
 	applyHumanoidAndCameraStabilizer(true)
 
-	local centerPos = getBallCenterPos(ball)
+	local targetPos = getPredictedBallTarget(ball, bid)
+	local uprightLookDir = (selectedTeam == 1) and Vector3.new(0, 0, -1) or Vector3.new(0, 0, 1)
 
 	pcall(function()
 		hrp.CanCollide = false
@@ -1394,13 +1546,9 @@ local function runAutoFarmStep()
 		hrp.Massless = true
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.CFrame = CFrame.new(centerPos)
+		hrp.CFrame = CFrame.lookAt(targetPos, targetPos + uprightLookDir, Vector3.new(0, 1, 0))
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
-		if ball:IsA("BasePart") and not ball.Anchored then
-			ball.AssemblyLinearVelocity = Vector3.zero
-			ball.AssemblyAngularVelocity = Vector3.zero
-		end
 	end)
 
 	local liveBid = readLiveBallId(cachedBallRoot, ball)
