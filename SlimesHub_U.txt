@@ -1,0 +1,202 @@
+-- SlimesHub UI (LocalScript) - chỉ phần giao diện
+-- Đặt vào StarterPlayerScripts. Thêm chức năng vào từng tab.
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local GREEN = Color3.fromRGB(240, 241, 243) -- màu nhấn trắng nhạt
+local BG = Color3.fromRGB(6, 6, 6)
+local HEADER = Color3.fromRGB(0, 0, 0)
+local ACTIVE_BG = Color3.fromRGB(255, 255, 255)
+local GRAY = Color3.fromRGB(190, 191, 195)
+local WHITE = Color3.fromRGB(250, 250, 251)
+
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+
+local gui = new("ScreenGui", {
+	Name = "SlimesHub", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999,
+}, Players.LocalPlayer:WaitForChild("PlayerGui"))
+
+-- Kéo thả (chuột + cảm ứng). Trả về hàm kiểm tra "vừa kéo" để phân biệt với bấm.
+local function makeDraggable(handle, target)
+	local dragging, dragStart, startPos, moved = false, nil, nil, false
+	handle.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging, moved = true, false
+			dragStart, startPos = i.Position, target.Position
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local d = i.Position - dragStart
+			if d.Magnitude > 6 then moved = true end
+			target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+	return function() return moved end
+end
+
+----------------------------------------------------------------
+-- Cửa sổ
+----------------------------------------------------------------
+local WIN_SIZE = UDim2.fromOffset(520, 320)
+local win = new("Frame", {
+	Size = WIN_SIZE, Position = UDim2.fromScale(0.5, 0.5),
+	AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = BG,
+	BackgroundTransparency = 0.3, ClipsDescendants = true,
+}, gui)
+new("UICorner", { CornerRadius = UDim.new(0, 14) }, win)
+new("UIStroke", { Color = Color3.fromRGB(255, 255, 255), Thickness = 1, Transparency = 0.85 }, win)
+
+local header = new("Frame", {
+	Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = HEADER, BackgroundTransparency = 1, BorderSizePixel = 0,
+}, win)
+new("TextLabel", {
+	Text = "SLIMESHUB", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = WHITE,
+	BackgroundTransparency = 1, Position = UDim2.fromOffset(18, 0),
+	Size = UDim2.fromOffset(100, 48), TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+-- 3 nút lớn: −  ⛶(4 góc)  ×  (vẽ bằng Frame, không dùng ký tự nên không bị lỗi font)
+local function makeBtn(x)
+	return new("TextButton", {
+		Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, x, 0, 4),
+	}, header)
+end
+local btnMin, btnMax, btnClose = makeBtn(-126), makeBtn(-85), makeBtn(-44)
+
+-- Icon nhỏ như ảnh mẫu (vùng bấm 40x40 cho dễ chạm)
+new("Frame", { -- −
+	Size = UDim2.fromOffset(11, 2), Position = UDim2.fromOffset(14, 19),
+	BackgroundColor3 = WHITE, BorderSizePixel = 0,
+}, btnMin)
+
+-- ⛶ 4 góc bo tròn: mỗi góc là 1 khung bo tròn có viền, cắt (clip) chỉ giữ lại phần góc
+local corners = {
+	{ cx = 11, cy = 11, ix = 2, iy = 2 },    -- trên trái
+	{ cx = 22, cy = 11, ix = -9, iy = 2 },   -- trên phải
+	{ cx = 11, cy = 22, ix = 2, iy = -9 },   -- dưới trái
+	{ cx = 22, cy = 22, ix = -9, iy = -9 },  -- dưới phải
+}
+for _, c in ipairs(corners) do
+	local clip = new("Frame", {
+		Size = UDim2.fromOffset(7, 7), Position = UDim2.fromOffset(c.cx, c.cy),
+		BackgroundTransparency = 1, ClipsDescendants = true,
+	}, btnMax)
+	local box = new("Frame", {
+		Size = UDim2.fromOffset(14, 14), Position = UDim2.fromOffset(c.ix, c.iy),
+		BackgroundTransparency = 1,
+	}, clip)
+	new("UICorner", { CornerRadius = UDim.new(0, 4) }, box)
+	new("UIStroke", { Color = WHITE, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, box)
+end
+
+for _, rot in ipairs({ 45, -45 }) do -- ×
+	new("Frame", {
+		Size = UDim2.fromOffset(14, 2), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5), Rotation = rot,
+		BackgroundColor3 = WHITE, BorderSizePixel = 0,
+	}, btnClose)
+end
+
+----------------------------------------------------------------
+-- Thân menu
+----------------------------------------------------------------
+local body = new("Frame", {
+	Size = UDim2.new(1, 0, 1, -48), Position = UDim2.fromOffset(0, 48), BackgroundTransparency = 1,
+}, win)
+local sidebar = new("Frame", {
+	Size = UDim2.new(0, 160, 1, -32), BackgroundTransparency = 1, BorderSizePixel = 0,
+}, body)
+new("UIListLayout", { Padding = UDim.new(0, 6) }, sidebar)
+new("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, sidebar)
+local content = new("Frame", {
+	Size = UDim2.new(1, -170, 1, -40), Position = UDim2.fromOffset(160, 0),
+	BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.95,
+}, body)
+new("UICorner", { CornerRadius = UDim.new(0, 12) }, content)
+local status = new("TextLabel", {
+	Text = "Status: Idle  ·  Style tab ready", Font = Enum.Font.Gotham, TextSize = 12,
+	TextColor3 = GRAY, BackgroundTransparency = 1, Position = UDim2.new(0, 16, 1, -32),
+	Size = UDim2.new(1, -32, 0, 32), TextXAlignment = Enum.TextXAlignment.Left,
+}, body)
+
+local tabs = {
+	{ "Farm", "⚔" }, { "Style", "★" }, { "Ability", "⚡" },
+	{ "Daily", "▣" }, { "Season", "✦" }, { "Settings", "⚙" },
+}
+local pages, tabUI = {}, {}
+
+local function selectTab(name)
+	for n, page in pairs(pages) do page.Visible = (n == name) end
+	for n, t in pairs(tabUI) do
+		local on = (n == name)
+		t.button.BackgroundTransparency = on and 0.9 or 1
+		t.bar.Visible = false
+		t.label.TextColor3 = on and WHITE or GRAY
+		t.icon.TextColor3 = on and GREEN or GRAY
+	end
+	status.Text = "Status: Idle  ·  " .. name .. " tab ready"
+end
+
+for _, t in ipairs(tabs) do
+	local name, icon = t[1], t[2]
+	local b = new("TextButton", {
+		Text = "", AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 40),
+		BackgroundColor3 = ACTIVE_BG, BackgroundTransparency = 1,
+	}, sidebar)
+	new("UICorner", { CornerRadius = UDim.new(0, 8) }, b)
+	local bar = new("Frame", { Size = UDim2.fromOffset(3, 20), Position = UDim2.fromOffset(2, 10),
+		BackgroundColor3 = GREEN, BorderSizePixel = 0, Visible = false }, b)
+	local ic = new("TextLabel", { Text = icon, TextSize = 16, Font = Enum.Font.GothamBold,
+		TextColor3 = GRAY, BackgroundTransparency = 1, Size = UDim2.fromOffset(28, 40),
+		Position = UDim2.fromOffset(12, 0) }, b)
+	local lb = new("TextLabel", { Text = name, TextSize = 14, Font = Enum.Font.GothamMedium,
+		TextColor3 = GRAY, BackgroundTransparency = 1, Position = UDim2.fromOffset(46, 0),
+		Size = UDim2.new(1, -46, 1, 0), TextXAlignment = Enum.TextXAlignment.Left }, b)
+	tabUI[name] = { button = b, bar = bar, icon = ic, label = lb }
+	pages[name] = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false }, content)
+	b.MouseButton1Click:Connect(function() selectTab(name) end)
+end
+selectTab("Style")
+
+----------------------------------------------------------------
+-- Nút nổi để mở lại menu sau khi bấm −
+----------------------------------------------------------------
+local float = new("TextButton", {
+	Text = "SlimesHub", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = WHITE,
+	AutoButtonColor = false, BackgroundColor3 = BG, BackgroundTransparency = 0.5, Visible = false,
+	Size = UDim2.fromOffset(120, 40), Position = UDim2.new(0.5, -60, 0, 60),
+}, gui)
+new("UICorner", { CornerRadius = UDim.new(0, 20) }, float)
+new("UIStroke", { Color = GREEN, Thickness = 2 }, float)
+local floatMoved = makeDraggable(float, float)
+
+local function setMenuVisible(v)
+	win.Visible = v
+	float.Visible = not v
+end
+
+btnMin.MouseButton1Click:Connect(function() setMenuVisible(false) end)
+float.MouseButton1Click:Connect(function()
+	if not floatMoved() then setMenuVisible(true) end
+end)
+
+local maximized = false
+btnMax.MouseButton1Click:Connect(function()
+	maximized = not maximized
+	win.Size = maximized and UDim2.fromOffset(700, 400) or WIN_SIZE
+end)
+btnClose.MouseButton1Click:Connect(function() gui:Destroy() end)
+
+makeDraggable(header, win)
