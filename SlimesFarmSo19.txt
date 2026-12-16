@@ -1,0 +1,1695 @@
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local TeleportService = game:GetService("TeleportService")
+local Lighting = game:GetService("Lighting")
+local CoreGui = game:GetService("CoreGui")
+local NetworkClient = game:GetService("NetworkClient")
+local HttpService = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+if not player then return end
+
+-- Cấu hình Auto Rejoin
+local AUTO_REJOIN_ENABLED = true
+local AUTO_REJOIN_NEW_SERVER_ONLY = false
+local AUTO_REJOIN_LOADSTRING = ""
+
+-- ==================== LƯU & TẢI SETTING THEO TỪNG TÀI KHOẢN ====================
+local CONFIG_FILE = "SlimesLevel_Cfg_" .. tostring(player.UserId) .. ".json"
+local savedSettings = {
+	autoFarm = false,
+	autoBlock = false,
+	autoSpike = false,
+	fixLag = false,
+	team = 1
+}
+
+local function loadSavedSettings()
+	local loaded = nil
+	pcall(function()
+		if type(isfile) == "function" and type(readfile) == "function" and isfile(CONFIG_FILE) then
+			local raw = readfile(CONFIG_FILE)
+			if raw and raw ~= "" then
+				loaded = HttpService:JSONDecode(raw)
+			end
+		end
+	end)
+	if type(loaded) ~= "table" then
+		pcall(function()
+			local env = (type(getgenv) == "function" and getgenv()) or _G
+			if type(env) == "table" and type(env[CONFIG_FILE]) == "table" then
+				loaded = env[CONFIG_FILE]
+			end
+		end)
+	end
+	if type(loaded) == "table" then
+		savedSettings.autoFarm = (loaded.autoFarm == true)
+		savedSettings.autoBlock = (loaded.autoBlock == true)
+		savedSettings.autoSpike = (loaded.autoSpike == true)
+		savedSettings.fixLag = (loaded.fixLag == true)
+		savedSettings.team = (loaded.team == 2) and 2 or 1
+	end
+end
+
+local function persistSettings()
+	pcall(function()
+		local env = (type(getgenv) == "function" and getgenv()) or _G
+		if type(env) == "table" then
+			env[CONFIG_FILE] = {
+				autoFarm = savedSettings.autoFarm,
+				autoBlock = savedSettings.autoBlock,
+				autoSpike = savedSettings.autoSpike,
+				fixLag = savedSettings.fixLag,
+				team = savedSettings.team
+			}
+		end
+	end)
+	pcall(function()
+		if type(writefile) == "function" then
+			writefile(CONFIG_FILE, HttpService:JSONEncode(savedSettings))
+		end
+	end)
+end
+
+loadSavedSettings()
+-- ===============================================================================
+
+pcall(function()
+	local pGui = player:FindFirstChild("PlayerGui")
+	if pGui then
+		for _, old in ipairs(pGui:GetChildren()) do
+			if old.Name == "SlimesLevelShadowUI" then
+				old:Destroy()
+			end
+		end
+	end
+end)
+
+local function getRF(name)
+	local ok, rf = pcall(function()
+		return RS.Packages._Index["sleitnick_knit@1.7.0"].knit.Services.BallService.RF[name]
+	end)
+	if ok and rf then return rf end
+
+	local ok2, rf2 = pcall(function()
+		local packages = RS:FindFirstChild("Packages")
+		if not packages then return nil end
+		local index = packages:FindFirstChild("_Index")
+		if not index then return nil end
+		for _, folder in ipairs(index:GetChildren()) do
+			if folder.Name:find("knit") then
+				local path = folder:FindFirstChild("knit")
+				if path then
+					local svc = path:FindFirstChild("Services") and path.Services:FindFirstChild("BallService")
+					if svc then
+						local folderRF = svc:FindFirstChild("RF")
+						if folderRF then
+							return folderRF:FindFirstChild(name)
+						end
+					end
+				end
+			end
+		end
+		return nil
+	end)
+	if ok2 and rf2 then return rf2 end
+
+	for _, obj in ipairs(RS:GetDescendants()) do
+		if (obj:IsA("RemoteFunction") or obj:IsA("RemoteEvent")) and obj.Name == name then
+			return obj
+		end
+	end
+	return nil
+end
+
+local CreateHitbox = getRF("CreateHitbox")
+local Interact = getRF("Interact")
+local Jump = getRF("Jump")
+
+local function ensureBallRemotes()
+	if not CreateHitbox or not CreateHitbox.Parent then
+		CreateHitbox = getRF("CreateHitbox")
+	end
+	if not Interact or not Interact.Parent then
+		Interact = getRF("Interact")
+	end
+	if not Jump or not Jump.Parent then
+		Jump = getRF("Jump")
+	end
+	return (CreateHitbox ~= nil) or (Interact ~= nil)
+end
+
+local SLIME_ASSET_ID = ""
+
+local function cleanAssetId(id)
+	local raw = tostring(id or "")
+	return raw:match("rbxassetid://(%d+)") or raw:match("id=(%d+)") or raw:gsub("%D", "")
+end
+
+local function makeThumbUrl(id, size)
+	local clean = cleanAssetId(id)
+	local s = size or 150
+	if clean ~= "" then
+		return "rbxthumb://type=Asset&id=" .. clean .. "&w=" .. s .. "&h=" .. s
+	end
+	return ""
+end
+
+local function applySlimeBadge(targetContainer, fallbackText, size)
+	if not targetContainer then return end
+	local primaryUrl = makeThumbUrl(SLIME_ASSET_ID, size or 150)
+
+	local existingArt = targetContainer:FindFirstChild("SlimeArt")
+	if existingArt then existingArt:Destroy() end
+
+	local art = Instance.new("Frame")
+	art.Name = "SlimeArt"
+	art.Size = UDim2.new(1, 0, 1, 0)
+	art.BackgroundColor3 = Color3.fromRGB(12, 8, 22)
+	art.BorderSizePixel = 0
+	art.ZIndex = (targetContainer.ZIndex or 1) + 1
+	art.Parent = targetContainer
+	Instance.new("UICorner", art).CornerRadius = UDim.new(0, 8)
+
+	local slimeGrad = Instance.new("UIGradient")
+	slimeGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(59, 7, 100)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(18, 12, 32)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(6, 5, 12))
+	})
+	slimeGrad.Rotation = 135
+	slimeGrad.Parent = art
+
+	local vectorHolder = Instance.new("Frame")
+	vectorHolder.Name = "ShadowKingSlimeVector"
+	vectorHolder.Size = UDim2.new(1, 0, 1, 0)
+	vectorHolder.BackgroundTransparency = 1
+	vectorHolder.ZIndex = art.ZIndex + 1
+	vectorHolder.Parent = art
+
+	local crownHolder = Instance.new("Frame")
+	crownHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+	crownHolder.Size = UDim2.new(0.46, 0, 0.24, 0)
+	crownHolder.Position = UDim2.new(0.56, 0, 0.20, 0)
+	crownHolder.Rotation = 12
+	crownHolder.BackgroundTransparency = 1
+	crownHolder.ZIndex = vectorHolder.ZIndex + 3
+	crownHolder.Parent = vectorHolder
+
+	local crownBase = Instance.new("Frame")
+	crownBase.AnchorPoint = Vector2.new(0.5, 1)
+	crownBase.Size = UDim2.new(0.92, 0, 0.36, 0)
+	crownBase.Position = UDim2.new(0.5, 0, 1, 0)
+	crownBase.BackgroundColor3 = Color3.fromRGB(126, 34, 206)
+	crownBase.BorderSizePixel = 0
+	crownBase.ZIndex = crownHolder.ZIndex + 1
+	crownBase.Parent = crownHolder
+	Instance.new("UICorner", crownBase).CornerRadius = UDim.new(0.3, 0)
+	local cbs = Instance.new("UIStroke")
+	cbs.Color = Color3.fromRGB(216, 180, 254)
+	cbs.Thickness = 1
+	cbs.Parent = crownBase
+
+	for idx, sx in ipairs({0.16, 0.5, 0.84}) do
+		local spike = Instance.new("Frame")
+		spike.AnchorPoint = Vector2.new(0.5, 1)
+		spike.Size = UDim2.new(0.24, 0, (idx == 2) and 0.72 or 0.54, 0)
+		spike.Position = UDim2.new(sx, 0, 0.72, 0)
+		spike.BackgroundColor3 = (idx == 2) and Color3.fromRGB(192, 132, 252) or Color3.fromRGB(147, 51, 234)
+		spike.BorderSizePixel = 0
+		spike.ZIndex = crownHolder.ZIndex + 2
+		spike.Parent = crownHolder
+		Instance.new("UICorner", spike).CornerRadius = UDim.new(0.35, 0)
+	end
+
+	local coreBlob = Instance.new("Frame")
+	coreBlob.AnchorPoint = Vector2.new(0.5, 0.5)
+	coreBlob.Size = UDim2.new(0.74, 0, 0.62, 0)
+	coreBlob.Position = UDim2.new(0.5, 0, 0.54, 0)
+	coreBlob.BackgroundColor3 = Color3.fromRGB(22, 18, 34)
+	coreBlob.BorderSizePixel = 0
+	coreBlob.ZIndex = vectorHolder.ZIndex + 1
+	coreBlob.Parent = vectorHolder
+	Instance.new("UICorner", coreBlob).CornerRadius = UDim.new(0.48, 0)
+	local bls = Instance.new("UIStroke")
+	bls.Color = Color3.fromRGB(192, 132, 252)
+	bls.Transparency = 0.1
+	bls.Thickness = 1.4
+	bls.Parent = coreBlob
+
+	for _, ex in ipairs({0.24, 0.56}) do
+		local eye = Instance.new("Frame")
+		eye.Size = UDim2.new(0.2, 0, 0.24, 0)
+		eye.Position = UDim2.new(ex, 0, 0.36, 0)
+		eye.BackgroundColor3 = Color3.fromRGB(216, 180, 254)
+		eye.BorderSizePixel = 0
+		eye.ZIndex = coreBlob.ZIndex + 2
+		eye.Parent = coreBlob
+		Instance.new("UICorner", eye).CornerRadius = UDim.new(1, 0)
+	end
+
+	local img = Instance.new("ImageLabel")
+	img.Name = "SlimeFaceImage"
+	img.Size = UDim2.new(1, -4, 1, -4)
+	img.Position = UDim2.new(0, 2, 0, 2)
+	img.BackgroundTransparency = 1
+	img.ScaleType = Enum.ScaleType.Fit
+	img.Visible = false
+	img.ZIndex = vectorHolder.ZIndex + 4
+	img.Parent = art
+	Instance.new("UICorner", img).CornerRadius = UDim.new(0, 6)
+
+	if fallbackText and fallbackText ~= "" then
+		local tag = Instance.new("TextLabel")
+		tag.Size = UDim2.new(1, -4, 0, 11)
+		tag.Position = UDim2.new(0, 2, 1, -13)
+		tag.BackgroundColor3 = Color3.fromRGB(10, 6, 20)
+		tag.BackgroundTransparency = 0.22
+		tag.BorderSizePixel = 0
+		tag.Text = fallbackText
+		tag.Font = Enum.Font.GothamBlack
+		tag.TextSize = 7
+		tag.TextColor3 = Color3.fromRGB(233, 213, 255)
+		tag.ZIndex = img.ZIndex + 1
+		tag.Parent = art
+		Instance.new("UICorner", tag).CornerRadius = UDim.new(0, 4)
+	end
+
+	if primaryUrl ~= "" then
+		img.Image = primaryUrl
+		img.Visible = true
+		task.delay(1.8, function()
+			if img and img.Parent then
+				if img.IsLoaded then
+					vectorHolder.Visible = false
+				else
+					img.Visible = false
+					vectorHolder.Visible = true
+				end
+			end
+		end)
+	end
+end
+
+local unloaded = false
+local connections = {}
+local function trackConn(conn)
+	table.insert(connections, conn)
+	return conn
+end
+
+-- ==================== HỆ THỐNG AUTO REJOIN (256 / 277 / MẤT KẾT NỐI) ====================
+local isRejoining = false
+local manualRejoining = false
+local savedPlaceId = game.PlaceId
+local savedJobId = game.JobId
+
+local function queueScriptAfterTeleport()
+	if AUTO_REJOIN_LOADSTRING == "" then return end
+	pcall(function()
+		local queueFn = (syn and syn.queue_on_teleport)
+			or queue_on_teleport
+			or (fluxus and fluxus.queue_on_teleport)
+			or (krnl and krnl.queue_on_teleport)
+		if type(queueFn) == "function" then
+			queueFn(AUTO_REJOIN_LOADSTRING)
+		end
+	end)
+end
+
+local function performRejoin(forceNewServer)
+	if not AUTO_REJOIN_ENABLED or isRejoining then return end
+	isRejoining = true
+	persistSettings()
+	queueScriptAfterTeleport()
+
+	task.spawn(function()
+		for attempt = 1, 4 do
+			if unloaded then break end
+			local useNewServer = forceNewServer or AUTO_REJOIN_NEW_SERVER_ONLY or (attempt >= 2) or (#Players:GetPlayers() <= 1) or (not savedJobId or savedJobId == "")
+			local ok = pcall(function()
+				if useNewServer then
+					TeleportService:Teleport(savedPlaceId, player)
+				else
+					TeleportService:TeleportToPlaceInstance(savedPlaceId, savedJobId, player)
+				end
+			end)
+			if ok then
+				task.wait(3.5)
+			else
+				task.wait(1.5)
+			end
+		end
+		isRejoining = false
+	end)
+end
+
+local function isDisconnectErrorPrompt(prompt)
+	if not prompt then return false end
+	local nameLower = string.lower(tostring(prompt.Name or ""))
+	if nameLower:find("errorprompt") then
+		return true
+	end
+	for _, desc in ipairs(prompt:GetDescendants()) do
+		if desc:IsA("TextLabel") or desc:IsA("TextButton") then
+			local txt = tostring(desc.Text or "")
+			if txt:find("256") or txt:find("277") or txt:find("279") or txt:find("272")
+				or string.lower(txt):find("disconnect")
+				or string.lower(txt):find("reconnect")
+				or string.lower(txt):find("connection") then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+task.spawn(function()
+	local promptGui = CoreGui:WaitForChild("RobloxPromptGui", 15)
+	if not promptGui or unloaded then return end
+	local promptOverlay = promptGui:WaitForChild("promptOverlay", 15)
+	if not promptOverlay or unloaded then return end
+
+	if isDisconnectErrorPrompt(promptOverlay:FindFirstChild("ErrorPrompt")) then
+		performRejoin(false)
+	end
+
+	trackConn(promptOverlay.ChildAdded:Connect(function(child)
+		if unloaded or not AUTO_REJOIN_ENABLED then return end
+		task.wait(0.15)
+		if isDisconnectErrorPrompt(child) then
+			performRejoin(false)
+		end
+	end))
+end)
+
+if NetworkClient then
+	trackConn(NetworkClient.ChildRemoved:Connect(function()
+		if not unloaded and AUTO_REJOIN_ENABLED then
+			performRejoin(false)
+		end
+	end))
+end
+-- ==================================================================================
+
+local pGui = player:WaitForChild("PlayerGui")
+local sg = Instance.new("ScreenGui")
+sg.Name = "SlimesLevelShadowUI"
+sg.ResetOnSpawn = false
+sg.IgnoreGuiInset = true
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.Parent = pGui
+
+local uiScale = Instance.new("UIScale", sg)
+local function updateUIScale()
+	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 450)
+	uiScale.Scale = math.clamp(math.min(vp.X, vp.Y) / 380, 0.62, 1.05)
+end
+updateUIScale()
+
+local circleBtn = Instance.new("TextButton")
+circleBtn.Name = "CircleToggle"
+circleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+circleBtn.Size = UDim2.new(0, 44, 0, 44)
+circleBtn.BackgroundColor3 = Color3.fromRGB(12, 8, 22)
+circleBtn.BorderSizePixel = 0
+circleBtn.Text = ""
+circleBtn.AutoButtonColor = false
+circleBtn.Active = true
+circleBtn.ZIndex = 50
+circleBtn.Parent = sg
+Instance.new("UICorner", circleBtn).CornerRadius = UDim.new(0, 8)
+local cos = Instance.new("UIStroke")
+cos.Color = Color3.fromRGB(192, 132, 252)
+cos.Transparency = 0.08
+cos.Thickness = 2.2
+cos.Parent = circleBtn
+applySlimeBadge(circleBtn, "SLIME", 150)
+
+local function placeCircleBelowRoblox()
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(800, 450)
+	local s = (uiScale.Scale > 0) and uiScale.Scale or 1
+	local vw, vh = vp.X / s, vp.Y / s
+	circleBtn.Position = UDim2.new(0, math.clamp(vw - 34, 34, math.max(34, vw - 28)), 0, math.clamp(84, 48, math.max(84, vh - 40)))
+end
+placeCircleBelowRoblox()
+if workspace.CurrentCamera then
+	trackConn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		updateUIScale()
+		placeCircleBelowRoblox()
+	end))
+end
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.AnchorPoint = Vector2.new(0.5, 0.5)
+main.Size = UDim2.new(0, 310, 0, 398)
+main.Position = UDim2.new(0, 400, 0, 225)
+main.BackgroundColor3 = Color3.fromRGB(16, 10, 30)
+main.BackgroundTransparency = 0.02
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Active = true
+main.ZIndex = 10
+main.Parent = sg
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 14)
+local ms = Instance.new("UIStroke")
+ms.Color = Color3.fromRGB(139, 92, 246)
+ms.Transparency = 0.18
+ms.Thickness = 1.6
+ms.Parent = main
+
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, -16, 0, 48)
+header.Position = UDim2.new(0, 8, 0, 8)
+header.BackgroundColor3 = Color3.fromRGB(36, 12, 68)
+header.BackgroundTransparency = 0.04
+header.BorderSizePixel = 0
+header.Active = true
+header.ZIndex = 11
+header.Parent = main
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 10)
+local hgrad = Instance.new("UIGradient")
+hgrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(88, 28, 135)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(46, 16, 101)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 10, 30))
+})
+hgrad.Parent = header
+
+local headerIcon = Instance.new("Frame")
+headerIcon.Size = UDim2.new(0, 36, 0, 36)
+headerIcon.Position = UDim2.new(0, 7, 0.5, -18)
+headerIcon.BackgroundColor3 = Color3.fromRGB(12, 8, 22)
+headerIcon.BorderSizePixel = 0
+headerIcon.ZIndex = 12
+headerIcon.Parent = header
+Instance.new("UICorner", headerIcon).CornerRadius = UDim.new(0, 8)
+applySlimeBadge(headerIcon, nil, 150)
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -54, 1, 0)
+titleLabel.Position = UDim2.new(0, 50, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "SlimesLevel"
+titleLabel.Font = Enum.Font.GothamBlack
+titleLabel.TextSize = 21
+titleLabel.TextColor3 = Color3.fromRGB(96, 165, 250)
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.ZIndex = 12
+titleLabel.Parent = header
+
+local bodyPanel = Instance.new("Frame")
+bodyPanel.Size = UDim2.new(1, -16, 1, -70)
+bodyPanel.Position = UDim2.new(0, 8, 0, 62)
+bodyPanel.BackgroundColor3 = Color3.fromRGB(20, 13, 36)
+bodyPanel.BackgroundTransparency = 0.08
+bodyPanel.BorderSizePixel = 0
+bodyPanel.ZIndex = 11
+bodyPanel.Parent = main
+Instance.new("UICorner", bodyPanel).CornerRadius = UDim.new(0, 10)
+
+local listHolder = Instance.new("Frame")
+listHolder.Size = UDim2.new(1, -16, 1, -12)
+listHolder.Position = UDim2.new(0, 8, 0, 6)
+listHolder.BackgroundTransparency = 1
+listHolder.ZIndex = 12
+listHolder.Parent = bodyPanel
+
+local function createMenuRow(labelText, iconSymbol, yPos, onToggle)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 38)
+	row.Position = UDim2.new(0, 0, 0, yPos)
+	row.BackgroundColor3 = Color3.fromRGB(28, 19, 48)
+	row.BackgroundTransparency = 0.08
+	row.BorderSizePixel = 0
+	row.ZIndex = 12
+	row.Parent = listHolder
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 9)
+
+	local iconBox = Instance.new("TextLabel")
+	iconBox.Size = UDim2.new(0, 24, 0, 24)
+	iconBox.Position = UDim2.new(0, 10, 0.5, -12)
+	iconBox.BackgroundTransparency = 1
+	iconBox.Text = iconSymbol
+	iconBox.Font = Enum.Font.GothamBold
+	iconBox.TextSize = 15
+	iconBox.TextColor3 = Color3.fromRGB(233, 213, 255)
+	iconBox.ZIndex = 13
+	iconBox.Parent = row
+
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.new(1, -118, 0, 24)
+	text.Position = UDim2.new(0, 36, 0.5, -12)
+	text.BackgroundTransparency = 1
+	text.Text = labelText
+	text.Font = Enum.Font.GothamBold
+	text.TextSize = 15
+	text.TextColor3 = Color3.fromRGB(250, 245, 255)
+	text.TextXAlignment = Enum.TextXAlignment.Left
+	text.ZIndex = 13
+	text.Parent = row
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(0, 68, 0, 26)
+	track.Position = UDim2.new(1, -76, 0.5, -13)
+	track.BackgroundColor3 = Color3.fromRGB(54, 41, 82)
+	track.BorderSizePixel = 0
+	track.ZIndex = 14
+	track.Parent = row
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+	local statusText = Instance.new("TextLabel")
+	statusText.Name = "StatusText"
+	statusText.Size = UDim2.new(0, 36, 1, 0)
+	statusText.Position = UDim2.new(0, 27, 0, 0)
+	statusText.BackgroundTransparency = 1
+	statusText.Text = "OFF"
+	statusText.Font = Enum.Font.GothamBold
+	statusText.TextSize = 11
+	statusText.TextColor3 = Color3.fromRGB(255, 255, 255)
+	statusText.ZIndex = 15
+	statusText.Parent = track
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 20, 0, 20)
+	knob.Position = UDim2.new(0, 3, 0.5, -10)
+	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 16
+	knob.Parent = track
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local state = false
+	local function setState(on, skipSave)
+		local nextState = (on == true)
+		if state == nextState then return end
+		state = nextState
+		statusText.Text = state and "ON" or "OFF"
+		statusText.Position = state and UDim2.new(0, 5, 0, 0) or UDim2.new(0, 27, 0, 0)
+		TweenService:Create(knob, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = state and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
+		}):Play()
+		TweenService:Create(track, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundColor3 = state and Color3.fromRGB(147, 51, 234) or Color3.fromRGB(54, 41, 82)
+		}):Play()
+		if onToggle then
+			task.spawn(function() pcall(onToggle, state, skipSave) end)
+		end
+	end
+
+	local clickArea = Instance.new("TextButton")
+	clickArea.Size = UDim2.new(1, 0, 1, 0)
+	clickArea.Text = ""
+	clickArea.BackgroundTransparency = 1
+	clickArea.ZIndex = 17
+	clickArea.Parent = row
+	clickArea.MouseButton1Click:Connect(function()
+		if not unloaded then setState(not state, false) end
+	end)
+
+	return function() return state end, setState
+end
+
+local savedFloorCanCollide = {}
+local savedLightingProps = nil
+local savedTerrainProps = nil
+local savedQualityLevel = nil
+local savedEffectEnabled = setmetatable({}, { __mode = "k" })
+local savedPartProps = setmetatable({}, { __mode = "k" })
+local savedSoundVol = setmetatable({}, { __mode = "k" })
+local cleanedInstances = setmetatable({}, { __mode = "k" })
+
+local function snapshotLightingOnce()
+	if savedLightingProps then return end
+	savedLightingProps = {
+		GlobalShadows = Lighting.GlobalShadows,
+		FogEnd = Lighting.FogEnd,
+		Brightness = Lighting.Brightness,
+		EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
+		EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale
+	}
+	pcall(function()
+		local t = workspace.Terrain
+		if t then
+			savedTerrainProps = {
+				Decoration = t.Decoration,
+				WaterWaveSize = t.WaterWaveSize,
+				WaterWaveSpeed = t.WaterWaveSpeed,
+				WaterReflectance = t.WaterReflectance
+			}
+		end
+	end)
+	pcall(function()
+		savedQualityLevel = settings().Rendering.QualityLevel
+	end)
+end
+
+local function isImportantPlayableInstance(obj)
+	local p = obj
+	while p and p ~= workspace do
+		local n = p.Name
+		if n:sub(1, 12) == "CLIENT_BALL_" then
+			return true
+		end
+		if p == player.Character then
+			return true
+		end
+		p = p.Parent
+	end
+	return false
+end
+
+local function isAnyCharacterInstance(obj)
+	local p = obj
+	while p and p ~= workspace do
+		if p:IsA("Model") and p:FindFirstChildOfClass("Humanoid") then
+			return true
+		end
+		p = p.Parent
+	end
+	return false
+end
+
+local function recordAndApplyFixLagToInstance(obj)
+	if not obj or not obj.Parent or cleanedInstances[obj] then return end
+	cleanedInstances[obj] = true
+
+	if isImportantPlayableInstance(obj) then
+		return
+	end
+
+	if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("Explosion") or obj:IsA("Highlight") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+		if savedEffectEnabled[obj] == nil then
+			savedEffectEnabled[obj] = obj.Enabled
+		end
+		obj.Enabled = false
+	elseif obj:IsA("Sound") then
+		if savedSoundVol[obj] == nil then
+			savedSoundVol[obj] = obj.Volume
+		end
+		obj.Volume = 0
+	elseif obj:IsA("BasePart") then
+		if savedPartProps[obj] == nil then
+			savedPartProps[obj] = {
+				CastShadow = obj.CastShadow,
+				Reflectance = obj.Reflectance,
+				CanTouch = obj.CanTouch,
+				CanQuery = obj.CanQuery
+			}
+		end
+		obj.CastShadow = false
+		obj.Reflectance = 0
+		if not isAnyCharacterInstance(obj) and not obj.CanCollide then
+			obj.CanTouch = false
+			obj.CanQuery = false
+		end
+	end
+end
+
+local fixLagAppliedOnce = false
+local function applyStrongFixLagNow()
+	if fixLagAppliedOnce then return end
+	fixLagAppliedOnce = true
+	snapshotLightingOnce()
+	pcall(function()
+		settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+	end)
+	pcall(function()
+		Lighting.GlobalShadows = false
+		Lighting.FogEnd = 100000
+		Lighting.Brightness = 1
+		Lighting.EnvironmentDiffuseScale = 0
+		Lighting.EnvironmentSpecularScale = 0
+		for _, eff in ipairs(Lighting:GetChildren()) do
+			if eff:IsA("PostEffect") or eff:IsA("Atmosphere") or eff:IsA("Clouds") then
+				if savedEffectEnabled[eff] == nil then
+					savedEffectEnabled[eff] = eff.Enabled
+				end
+				eff.Enabled = false
+			end
+		end
+	end)
+	pcall(function()
+		local t = workspace.Terrain
+		if t then
+			t.Decoration = false
+			t.WaterWaveSize = 0
+			t.WaterWaveSpeed = 0
+			t.WaterReflectance = 0
+		end
+	end)
+	pcall(function()
+		local count = 0
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			recordAndApplyFixLagToInstance(obj)
+			count += 1
+			if count >= 1500 then
+				count = 0
+				task.wait()
+			end
+		end
+	end)
+end
+
+local function restoreFromFixLag()
+	fixLagAppliedOnce = false
+	pcall(function()
+		if savedQualityLevel then
+			settings().Rendering.QualityLevel = savedQualityLevel
+		end
+	end)
+	pcall(function()
+		if savedLightingProps then
+			Lighting.GlobalShadows = savedLightingProps.GlobalShadows
+			Lighting.FogEnd = savedLightingProps.FogEnd
+			Lighting.Brightness = savedLightingProps.Brightness
+			Lighting.EnvironmentDiffuseScale = savedLightingProps.EnvironmentDiffuseScale
+			Lighting.EnvironmentSpecularScale = savedLightingProps.EnvironmentSpecularScale
+		end
+		if savedTerrainProps and workspace.Terrain then
+			workspace.Terrain.Decoration = savedTerrainProps.Decoration
+			workspace.Terrain.WaterWaveSize = savedTerrainProps.WaterWaveSize
+			workspace.Terrain.WaterWaveSpeed = savedTerrainProps.WaterWaveSpeed
+			workspace.Terrain.WaterReflectance = savedTerrainProps.WaterReflectance
+		end
+		for eff, prevEnabled in pairs(savedEffectEnabled) do
+			if eff and eff.Parent then
+				eff.Enabled = prevEnabled
+			end
+		end
+	end)
+	pcall(function()
+		for snd, prevVol in pairs(savedSoundVol) do
+			if snd and snd.Parent then
+				snd.Volume = prevVol
+			end
+		end
+		for part, props in pairs(savedPartProps) do
+			if part and part.Parent and part:IsA("BasePart") then
+				part.CastShadow = props.CastShadow
+				part.Reflectance = props.Reflectance
+				part.CanTouch = props.CanTouch
+				part.CanQuery = props.CanQuery
+			end
+		end
+		for floorPart, prevCollide in pairs(savedFloorCanCollide) do
+			if floorPart and floorPart.Parent and floorPart:IsA("BasePart") then
+				floorPart.CanCollide = prevCollide
+			end
+		end
+	end)
+	table.clear(cleanedInstances)
+end
+
+local jumpState = false
+local cachedBallPart = nil
+local cachedBallId = 0
+local ballContainerHint = nil
+local lastBallSearch = 0
+local homeAnchorCF = nil
+local courtBaseY = nil
+local lastSavedTeam = nil
+local wasInMatch = false
+local lastActiveBallId = 0
+local hadContactThisPoint = false
+local pointResetUntil = 0
+local lastManualLookClock = 0
+
+local autoFarmOn, setAutoFarmState = createMenuRow("Auto Farm", "⚔️", 0, function(isOn, skipSave)
+	if not skipSave then
+		savedSettings.autoFarm = isOn
+		persistSettings()
+	end
+	if not isOn then
+		lastActiveBallId, hadContactThisPoint = 0, false
+		homeAnchorCF = nil
+		courtBaseY = nil
+		lastSavedTeam = nil
+		wasInMatch = false
+		local c = player.Character
+		local hrp = c and c:FindFirstChild("HumanoidRootPart")
+		if hrp then hrp.CanCollide = true end
+	else
+		homeAnchorCF = nil
+		courtBaseY = nil
+		lastSavedTeam = nil
+		ensureBallRemotes()
+	end
+end)
+
+local autoBlockOn, setAutoBlockState = createMenuRow("Auto Block", "🧱", 44, function(isOn, skipSave)
+	if not skipSave then
+		savedSettings.autoBlock = isOn
+		persistSettings()
+	end
+	if isOn then
+		ensureBallRemotes()
+	end
+end)
+
+local autoSpikeOn, setAutoSpikeState = createMenuRow("Auto Spike", "💥", 88, function(isOn, skipSave)
+	if not skipSave then
+		savedSettings.autoSpike = isOn
+		persistSettings()
+	end
+	if isOn then
+		ensureBallRemotes()
+	end
+end)
+
+local fixLagOn, setFixLagState = createMenuRow("Giảm Lag", "⚡", 132, function(isOn, skipSave)
+	if not skipSave then
+		savedSettings.fixLag = isOn
+		persistSettings()
+	end
+	if isOn then
+		applyStrongFixLagNow()
+	else
+		restoreFromFixLag()
+	end
+end)
+
+local selectedTeam = savedSettings.team
+local teamSelectRow = Instance.new("Frame")
+teamSelectRow.Name = "TeamSelectRow"
+teamSelectRow.Size = UDim2.new(1, 0, 0, 34)
+teamSelectRow.Position = UDim2.new(0, 0, 0, 176)
+teamSelectRow.BackgroundColor3 = Color3.fromRGB(28, 19, 48)
+teamSelectRow.BackgroundTransparency = 0.08
+teamSelectRow.BorderSizePixel = 0
+teamSelectRow.ZIndex = 12
+teamSelectRow.Parent = listHolder
+Instance.new("UICorner", teamSelectRow).CornerRadius = UDim.new(0, 9)
+
+local teamLabel = Instance.new("TextLabel")
+teamLabel.Size = UDim2.new(0, 118, 1, 0)
+teamLabel.Position = UDim2.new(0, 12, 0, 0)
+teamLabel.BackgroundTransparency = 1
+teamLabel.Text = "🛡️ Chọn Team"
+teamLabel.Font = Enum.Font.GothamBold
+teamLabel.TextSize = 13
+teamLabel.TextColor3 = Color3.fromRGB(250, 245, 255)
+teamLabel.TextXAlignment = Enum.TextXAlignment.Left
+teamLabel.ZIndex = 13
+teamLabel.Parent = teamSelectRow
+
+local teamModeBtn = Instance.new("TextButton")
+teamModeBtn.Name = "TeamModeButton"
+teamModeBtn.Size = UDim2.new(0, 124, 0, 24)
+teamModeBtn.Position = UDim2.new(1, -132, 0.5, -12)
+teamModeBtn.BackgroundColor3 = (selectedTeam == 1) and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(220, 38, 38)
+teamModeBtn.BorderSizePixel = 0
+teamModeBtn.Text = (selectedTeam == 1) and "TEAM 1" or "TEAM 2"
+teamModeBtn.Font = Enum.Font.GothamBlack
+teamModeBtn.TextSize = 12
+teamModeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+teamModeBtn.ZIndex = 15
+teamModeBtn.Parent = teamSelectRow
+Instance.new("UICorner", teamModeBtn).CornerRadius = UDim.new(0, 7)
+
+local function applyTeamSelection(teamVal, skipSave)
+	selectedTeam = (teamVal == 2) and 2 or 1
+	homeAnchorCF = nil
+	courtBaseY = nil
+	lastSavedTeam = nil
+	teamModeBtn.Text = (selectedTeam == 1) and "TEAM 1" or "TEAM 2"
+	teamModeBtn.BackgroundColor3 = (selectedTeam == 1) and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(220, 38, 38)
+	if not skipSave then
+		savedSettings.team = selectedTeam
+		persistSettings()
+	end
+end
+
+teamModeBtn.MouseButton1Click:Connect(function()
+	if unloaded then return end
+	applyTeamSelection((selectedTeam == 1) and 2 or 1, false)
+end)
+
+local function makeActionBtn(label, yPos, txtColor, cb)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(0, 156, 0, 30)
+	row.Position = UDim2.new(0.5, -78, 0, yPos)
+	row.BackgroundColor3 = Color3.fromRGB(36, 18, 66)
+	row.BorderSizePixel = 0
+	row.ZIndex = 14
+	row.Parent = listHolder
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -8, 1, 0)
+	btn.Position = UDim2.new(0, 4, 0, 0)
+	btn.BackgroundTransparency = 1
+	btn.Text = label
+	btn.Font = Enum.Font.GothamBlack
+	btn.TextSize = 11
+	btn.TextColor3 = txtColor
+	btn.ZIndex = 18
+	btn.Parent = row
+	btn.MouseButton1Click:Connect(function() cb(btn) end)
+end
+
+local menuVisible = true
+local lastToggleClock = 0
+
+local function clampMenuInsideViewport()
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(800, 450)
+	local s = (uiScale.Scale > 0) and uiScale.Scale or 1
+	local vw, vh = vp.X / s, vp.Y / s
+	local hw, hh = (main.Size.X.Offset * 0.5) + 8, (main.Size.Y.Offset * 0.5) + 8
+	main.Position = UDim2.new(
+		0, math.clamp(main.Position.X.Offset, hw, math.max(hw, vw - hw)),
+		0, math.clamp(main.Position.Y.Offset, hh, math.max(hh, vh - hh))
+	)
+end
+clampMenuInsideViewport()
+
+local function toggleMenuInstant()
+	if unloaded then return end
+	local now = os.clock()
+	if (now - lastToggleClock) < 0.05 then return end
+	lastToggleClock = now
+	menuVisible = not menuVisible
+	if menuVisible then
+		if sg.Parent ~= pGui then sg.Parent = pGui end
+		sg.Enabled = true
+		main.ZIndex = 45
+		clampMenuInsideViewport()
+		main.Visible = true
+	else
+		main.Visible = false
+	end
+end
+
+makeActionBtn("REJOIN SERVER", 223, Color3.fromRGB(216, 180, 254), function(btn)
+	if unloaded or manualRejoining then return end
+	manualRejoining = true
+	isRejoining = true
+	btn.Text = "REJOINING..."
+	persistSettings()
+	queueScriptAfterTeleport()
+
+	local targetPlaceId = game.PlaceId
+	local targetJobId = game.JobId
+
+	task.spawn(function()
+		local joinedByInstance = false
+		if #Players:GetPlayers() > 1 and targetJobId and targetJobId ~= "" then
+			local okInstance = pcall(function()
+				TeleportService:TeleportToPlaceInstance(targetPlaceId, targetJobId, player)
+			end)
+			if okInstance then
+				task.wait(3.0)
+				if not unloaded and game.JobId == targetJobId then
+					joinedByInstance = false
+				else
+					joinedByInstance = true
+				end
+			end
+		end
+
+		if not unloaded and not joinedByInstance then
+			for _ = 1, 3 do
+				if unloaded then break end
+				local okPlace = pcall(function()
+					TeleportService:Teleport(targetPlaceId, player)
+				end)
+				if okPlace then
+					task.wait(3.5)
+				else
+					task.wait(2.0)
+				end
+			end
+		end
+
+		manualRejoining = false
+		isRejoining = false
+		if btn and btn.Parent and not unloaded then
+			btn.Text = "REJOIN SERVER"
+		end
+	end)
+end)
+
+makeActionBtn("UNLOAD SCRIPT", 259, Color3.fromRGB(255, 128, 198), function()
+	if unloaded then return end
+	unloaded = true
+	setAutoFarmState(false, true)
+	setAutoBlockState(false, true)
+	setAutoSpikeState(false, true)
+	setFixLagState(false, true)
+	restoreFromFixLag()
+	jumpState = false
+	cachedBallPart = nil
+	cachedBallId = 0
+	ballContainerHint = nil
+	lastActiveBallId = 0
+	hadContactThisPoint = false
+	homeAnchorCF = nil
+	courtBaseY = nil
+	lastSavedTeam = nil
+	wasInMatch = false
+	for _, conn in ipairs(connections) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(connections)
+	if sg then pcall(function() sg:Destroy() end) end
+end)
+
+local function makeDraggableFrame(handle, target, canToggle)
+	local holding, dragging, toggled = false, false, false
+	local startPosScreen, startFramePos = Vector2.zero, target.Position
+
+	trackConn(handle.InputBegan:Connect(function(inp)
+		if unloaded then return end
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			holding, dragging, toggled = true, false, false
+			startPosScreen = Vector2.new(inp.Position.X, inp.Position.Y)
+			startFramePos = target.Position
+		end
+	end))
+
+	trackConn(handle.InputEnded:Connect(function(inp)
+		if unloaded then return end
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			if canToggle and holding and (not dragging) and (not toggled) then
+				toggled = true
+				toggleMenuInstant()
+			elseif holding and dragging then
+				clampMenuInsideViewport()
+			end
+			holding, dragging = false, false
+		end
+	end))
+
+	trackConn(UserInputService.InputChanged:Connect(function(inp)
+		if unloaded or not holding then return end
+		if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+			local delta = Vector2.new(inp.Position.X, inp.Position.Y) - startPosScreen
+			if canToggle and delta.Magnitude > 14 then dragging = true end
+			if (not canToggle) or dragging then
+				local s = (uiScale.Scale > 0) and uiScale.Scale or 1
+				target.Position = UDim2.new(
+					startFramePos.X.Scale,
+					startFramePos.X.Offset + (delta.X / s),
+					startFramePos.Y.Scale,
+					startFramePos.Y.Offset + (delta.Y / s)
+				)
+			end
+		end
+	end))
+
+	if canToggle then
+		trackConn(circleBtn.MouseButton1Click:Connect(function()
+			if (not unloaded) and (not dragging) and (not toggled) then
+				toggled = true
+				toggleMenuInstant()
+			end
+		end))
+	end
+end
+
+makeDraggableFrame(main, main, false)
+makeDraggableFrame(header, main, false)
+makeDraggableFrame(circleBtn, circleBtn, true)
+
+trackConn(UserInputService.InputChanged:Connect(function(inp)
+	if not unloaded and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+		if inp.Delta.Magnitude > 0.4 then lastManualLookClock = os.clock() end
+	end
+end))
+
+local afkYawSign = 1
+local lastAntiAfkTick = 0
+local function triggerAntiAfk(forceNow)
+	if unloaded then return end
+	local now = tick()
+	if (not forceNow) and (now - lastAntiAfkTick < 25) then return end
+	lastAntiAfkTick = now
+	pcall(function()
+		local cam = workspace.CurrentCamera
+		if cam then
+			afkYawSign = -afkYawSign
+			cam.CFrame = cam.CFrame * CFrame.Angles(0, afkYawSign * 0.0001, 0)
+		end
+	end)
+end
+
+trackConn(player.Idled:Connect(function() if not unloaded then triggerAntiAfk(true) end end))
+trackConn(player.CharacterAdded:Connect(function()
+	if not unloaded then
+		homeAnchorCF = nil
+		courtBaseY = nil
+		lastSavedTeam = nil
+		task.wait(0.5)
+		triggerAntiAfk(true)
+	end
+end))
+
+-- ==================== PHẦN TP, BLOCK VÀ SPIKE TÁCH RIÊNG ====================
+local sharedRaycastParams = RaycastParams.new()
+sharedRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function isPlayerInMatch()
+	local ok, res = pcall(function()
+		local inGameFlag = (player:GetAttribute("InGame") == true) or (player:GetAttribute("Playing") == true)
+		local posAttr = tonumber(player:GetAttribute("Position") or player:GetAttribute("Slot"))
+		return inGameFlag and posAttr and posAttr >= 1 and posAttr <= 12
+	end)
+	return ok and res or false
+end
+
+local function isInCourtMatch()
+	local ok, res = pcall(function()
+		local inGameFlag = (player:GetAttribute("InGame") == true) or (player:GetAttribute("Playing") == true)
+		local posAttr = tonumber(player:GetAttribute("Position") or player:GetAttribute("Slot"))
+		return inGameFlag or (posAttr and posAttr >= 1 and posAttr <= 12)
+	end)
+	return ok and res or false
+end
+
+local function syncCourtBaseY(hrp)
+	if not hrp then return end
+	if not courtBaseY and isInCourtMatch() then
+		if hrp.Position.Y > -50 and hrp.Position.Y < 45 then
+			courtBaseY = hrp.Position.Y
+		end
+	end
+end
+
+local function clampCourtHeight(pos, hrp)
+	syncCourtBaseY(hrp)
+	local baseY = courtBaseY or (homeAnchorCF and homeAnchorCF.Position.Y) or pos.Y
+	local minY = baseY - 1.5
+	local maxY = baseY + 24
+	local clampedY = math.clamp(pos.Y, minY, maxY)
+	return Vector3.new(pos.X, clampedY, pos.Z)
+end
+
+local function extractBallFromInstance(v)
+	local name = tostring(v.Name or "")
+	local isClientBall = (#name > 12 and string.sub(name, 1, 12) == "CLIENT_BALL_")
+	local isGenericBall = string.find(string.lower(name), "ball", 1, true) ~= nil
+	local hasAttrId = (v:GetAttribute("ServerId") ~= nil) or (v:GetAttribute("Id") ~= nil) or (v:GetAttribute("BallId") ~= nil)
+	if not isClientBall and not isGenericBall and not hasAttrId then
+		return nil, 0
+	end
+
+	local part = v:IsA("BasePart") and v or v:FindFirstChildWhichIsA("BasePart", true)
+	if not part then
+		return nil, 0
+	end
+
+	local id = v:GetAttribute("ServerId")
+		or part:GetAttribute("ServerId")
+		or v:GetAttribute("Id")
+		or part:GetAttribute("Id")
+		or v:GetAttribute("BallId")
+		or part:GetAttribute("BallId")
+		or (isClientBall and tonumber(string.sub(name, 13)))
+		or tonumber(string.match(name, "(%d+)"))
+		or 1
+
+	if v.Parent and v.Parent ~= workspace then
+		ballContainerHint = v.Parent
+	end
+	return part, id
+end
+
+local function registerBallCandidate(v)
+	local part, id = extractBallFromInstance(v)
+	if part and id ~= 0 then
+		cachedBallPart = part
+		cachedBallId = id
+		lastBallSearch = tick()
+		return true
+	end
+	return false
+end
+
+trackConn(workspace.ChildAdded:Connect(function(v)
+	if not unloaded then
+		registerBallCandidate(v)
+	end
+end))
+
+trackConn(workspace.DescendantAdded:Connect(function(v)
+	if unloaded then return end
+	registerBallCandidate(v)
+	if fixLagOn() then
+		pcall(function() recordAndApplyFixLagToInstance(v) end)
+	end
+end))
+
+local function scanShallowForBall(container)
+	if not container or not container.Parent then return nil, 0 end
+	for _, child in ipairs(container:GetChildren()) do
+		local part, id = extractBallFromInstance(child)
+		if part and id ~= 0 then
+			return part, id
+		end
+	end
+	return nil, 0
+end
+
+local function getBall()
+	if cachedBallPart and cachedBallPart.Parent ~= nil and cachedBallId ~= 0 then
+		return cachedBallPart, cachedBallId
+	end
+
+	cachedBallPart = nil
+	cachedBallId = 0
+
+	local now = tick()
+	if (now - lastBallSearch) < 0.2 then
+		return nil, 0
+	end
+	lastBallSearch = now
+
+	if ballContainerHint and ballContainerHint.Parent then
+		local part, id = scanShallowForBall(ballContainerHint)
+		if part then
+			cachedBallPart, cachedBallId = part, id
+			return part, id
+		end
+	end
+
+	local part, id = scanShallowForBall(workspace)
+	if part then
+		cachedBallPart, cachedBallId = part, id
+		return part, id
+	end
+
+	for _, child in ipairs(workspace:GetChildren()) do
+		if child:IsA("Folder") or child:IsA("Model") then
+			local fPart, fId = scanShallowForBall(child)
+			if fPart then
+				cachedBallPart, cachedBallId = fPart, fId
+				return fPart, fId
+			end
+		end
+	end
+
+	return nil, 0
+end
+
+local function getHRP()
+	local c = player.Character
+	return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function getTimestamp()
+	local ok, t = pcall(function() return workspace:GetServerTimeNow() end)
+	return (ok and typeof(t) == "number") and t or tick()
+end
+
+local function teleportBackToOwnCourt(hrp)
+	if not hrp or not hrp.Parent or not homeAnchorCF then return end
+	pcall(function()
+		hrp.CanCollide = true
+		local safePos = clampCourtHeight(homeAnchorCF.Position, hrp)
+		if (hrp.Position - safePos).Magnitude > 0.6 then
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.CFrame = CFrame.new(safePos) * (homeAnchorCF - homeAnchorCF.Position)
+		end
+	end)
+end
+
+local function predictCatchPoint(ball, hrp)
+	local pos = ball.Position
+	local vel = ball.AssemblyLinearVelocity
+	local dx = pos.X - hrp.Position.X
+	local dy = pos.Y - hrp.Position.Y
+	local dz = pos.Z - hrp.Position.Z
+	local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+	local horizon = math.clamp(0.015 + dist * 0.001, 0.015, 0.04)
+	local rawPos = Vector3.new(
+		pos.X + vel.X * horizon,
+		math.clamp(pos.Y + vel.Y * horizon, pos.Y - 1.0, pos.Y + 0.4),
+		pos.Z + vel.Z * horizon
+	)
+	return clampCourtHeight(rawPos, hrp)
+end
+
+local BLOCK_BURST_COUNT = 4
+local BLOCK_COOLDOWN = 0.035
+local lastBlockFireClock = 0
+
+local SPIKE_BURST_COUNT = 6
+local SPIKE_COOLDOWN = 0.016
+local lastSpikeFireClock = 0
+
+local TILT_DOWN = Vector3.new(0, -1, 0)
+local SPIKE_TILT = Vector3.new(0, -0.85, 0)
+local emptyCustom = {}
+
+local function fireBlockBurst(bid, look, ts)
+	if unloaded or bid == 0 or not autoBlockOn() then return end
+	ensureBallRemotes()
+	if not CreateHitbox and not Interact then return end
+
+	local nowClock = os.clock()
+	if (nowClock - lastBlockFireClock) < BLOCK_COOLDOWN then
+		return
+	end
+	lastBlockFireClock = nowClock
+	hadContactThisPoint = true
+
+	for _ = 1, BLOCK_BURST_COUNT do
+		local key = "Block" .. tostring(math.random(1000000, 9999999))
+		if CreateHitbox then
+			task.spawn(function()
+				pcall(CreateHitbox.InvokeServer, CreateHitbox, {
+					BallId = bid,
+					Charge = 0,
+					Key = key,
+					ClientTimestamp = ts,
+					Move = "Block"
+				})
+			end)
+		end
+		if Interact then
+			task.spawn(function()
+				pcall(Interact.InvokeServer, Interact, {
+					Charge = 0,
+					Move = "Block",
+					SpecialCharge = 0,
+					TiltDirection = TILT_DOWN,
+					BallId = bid,
+					MoveDirection = look,
+					Key = key,
+					From = "Touch",
+					LookVector = look,
+					Timestamp = ts,
+					ClientCanRunSpecial = false,
+					CustomClient = emptyCustom
+				})
+			end)
+		end
+	end
+end
+
+local function fireSpikeBurst(bid, look, ts)
+	if unloaded or bid == 0 or not autoSpikeOn() then return end
+	ensureBallRemotes()
+	if not CreateHitbox and not Interact then return end
+
+	local nowClock = os.clock()
+	if (nowClock - lastSpikeFireClock) < SPIKE_COOLDOWN then
+		return
+	end
+	lastSpikeFireClock = nowClock
+	hadContactThisPoint = true
+
+	local spikeDir = Vector3.new(look.X, math.min(look.Y, -0.35), look.Z)
+	if spikeDir.Magnitude > 0.01 then
+		spikeDir = spikeDir.Unit
+	else
+		spikeDir = look
+	end
+
+	for _ = 1, SPIKE_BURST_COUNT do
+		local key = "Spike" .. tostring(math.random(1000000, 9999999))
+		if CreateHitbox then
+			task.spawn(function()
+				pcall(CreateHitbox.InvokeServer, CreateHitbox, {
+					BallId = bid,
+					Charge = 1,
+					Key = key,
+					ClientTimestamp = ts,
+					Move = "Spike"
+				})
+			end)
+		end
+		if Interact then
+			task.spawn(function()
+				pcall(Interact.InvokeServer, Interact, {
+					Charge = 1,
+					Move = "Spike",
+					SpecialCharge = 0,
+					TiltDirection = SPIKE_TILT,
+					BallId = bid,
+					MoveDirection = spikeDir,
+					Key = key,
+					From = "Touch",
+					LookVector = spikeDir,
+					Timestamp = ts,
+					ClientCanRunSpecial = true,
+					CustomClient = emptyCustom
+				})
+			end)
+		end
+	end
+end
+
+-- Vòng lặp Auto Farm (Khóa trần/sàn chống lên nóc & chống chui đất)
+local function runAutoFarmStep()
+	if unloaded or not autoFarmOn() then
+		lastActiveBallId, hadContactThisPoint = 0, false
+		wasInMatch = false
+		return
+	end
+
+	local hrp = getHRP()
+	if not hrp then return end
+
+	local inMatchNow = isInCourtMatch()
+	if inMatchNow and not wasInMatch then
+		homeAnchorCF = nil
+		courtBaseY = nil
+	end
+	wasInMatch = inMatchNow
+
+	syncCourtBaseY(hrp)
+
+	if inMatchNow and (not homeAnchorCF or lastSavedTeam ~= selectedTeam) then
+		if hrp.Position.Y > -50 and hrp.Position.Y < 45 then
+			homeAnchorCF = hrp.CFrame
+			lastSavedTeam = selectedTeam
+		end
+	end
+
+	if courtBaseY and hrp.Position.Y > (courtBaseY + 25) then
+		pcall(function()
+			hrp.CanCollide = true
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.CFrame = CFrame.new(hrp.Position.X, courtBaseY + 2, hrp.Position.Z) * (hrp.CFrame - hrp.CFrame.Position)
+		end)
+	end
+
+	local now = tick()
+	local ball, bid = getBall()
+	if bid ~= 0 and bid ~= lastActiveBallId then
+		if lastActiveBallId ~= 0 and hadContactThisPoint then
+			teleportBackToOwnCourt(hrp)
+			pointResetUntil = now + 0.08
+		end
+		lastActiveBallId, hadContactThisPoint = bid, false
+		lastBlockFireClock = 0
+		lastSpikeFireClock = 0
+	end
+
+	if not ball or bid == 0 then
+		if hadContactThisPoint then
+			teleportBackToOwnCourt(hrp)
+			hadContactThisPoint = false
+			pointResetUntil = now + 0.08
+		else
+			teleportBackToOwnCourt(hrp)
+		end
+		return
+	end
+
+	if now < pointResetUntil then
+		teleportBackToOwnCourt(hrp)
+		return
+	end
+
+	local catchPos = predictCatchPoint(ball, hrp)
+	local flatCurrent = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+	local desiredFlat = Vector3.new(ball.Position.X - catchPos.X, 0, ball.Position.Z - catchPos.Z)
+	local lookDir = flatCurrent.Magnitude > 0.05 and flatCurrent.Unit or Vector3.new(0, 0, (selectedTeam == 2) and 1 or -1)
+	if desiredFlat.Magnitude > 0.15 and (os.clock() - lastManualLookClock) > 0.18 then
+		local blended = lookDir:Lerp(desiredFlat.Unit, 0.35)
+		if blended.Magnitude > 0.05 then lookDir = blended.Unit end
+	end
+	local targetCF = CFrame.lookAt(catchPos, catchPos + lookDir)
+	pcall(function()
+		hrp.CanCollide = true
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		hrp.CFrame = targetCF
+	end)
+end
+
+-- Vòng lặp Auto Block độc lập
+local function runAutoBlockStep()
+	if unloaded or not autoBlockOn() then return end
+
+	local hrp = getHRP()
+	if not hrp then return end
+
+	local ball, bid = getBall()
+	if not ball or bid == 0 then return end
+
+	local diff = ball.Position - hrp.Position
+	if diff.Magnitude <= (ball.Size.Magnitude * 0.5 + 65) then
+		local look = (diff.Magnitude > 0.01) and diff.Unit or hrp.CFrame.LookVector
+		fireBlockBurst(bid, look, getTimestamp())
+	end
+end
+
+-- Vòng lặp Auto Spike độc lập (Tốc độ phản hồi từng frame Heartbeat)
+local function runAutoSpikeStep()
+	if unloaded or not autoSpikeOn() then return end
+
+	local hrp = getHRP()
+	if not hrp then return end
+
+	local ball, bid = getBall()
+	if not ball or bid == 0 then return end
+
+	local diff = ball.Position - hrp.Position
+	if diff.Magnitude <= (ball.Size.Magnitude * 0.5 + 70) then
+		local cam = workspace.CurrentCamera
+		local camLook = cam and cam.CFrame.LookVector or hrp.CFrame.LookVector
+		local flatCam = Vector3.new(camLook.X, 0, camLook.Z)
+		local baseDir = (flatCam.Magnitude > 0.05) and flatCam.Unit or ((diff.Magnitude > 0.01) and diff.Unit or hrp.CFrame.LookVector)
+		fireSpikeBurst(bid, baseDir, getTimestamp())
+	end
+end
+
+trackConn(RunService.Heartbeat:Connect(runAutoFarmStep))
+trackConn(RunService.Heartbeat:Connect(runAutoBlockStep))
+trackConn(RunService.Heartbeat:Connect(runAutoSpikeStep))
+-- =================================================================
+
+local function protectGroundFromSinking()
+	pcall(function()
+		local char = player.Character
+		local hrp = getHRP()
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hrp then
+			sharedRaycastParams.FilterDescendantsInstances = char and {char} or {}
+			local downHit = workspace:Raycast(hrp.Position + Vector3.new(0, 2, 0), Vector3.new(0, -14, 0), sharedRaycastParams)
+			if downHit and downHit.Instance and downHit.Instance:IsA("BasePart") then
+				if savedFloorCanCollide[downHit.Instance] == nil then
+					savedFloorCanCollide[downHit.Instance] = downHit.Instance.CanCollide
+				end
+				downHit.Instance.CanCollide = true
+			end
+			if hum and hum.FloorMaterial == Enum.Material.Air and hrp.AssemblyLinearVelocity.Y < -85 then
+				hrp.AssemblyLinearVelocity = Vector3.new(hrp.AssemblyLinearVelocity.X, -55, hrp.AssemblyLinearVelocity.Z)
+			end
+		end
+	end)
+end
+
+local lastHeightBypass = 0
+trackConn(RunService.Heartbeat:Connect(function()
+	if not unloaded and (autoFarmOn() or autoBlockOn() or autoSpikeOn() or fixLagOn()) then
+		protectGroundFromSinking()
+	end
+end))
+
+task.spawn(function()
+	while not unloaded do
+		local now = tick()
+		if now - lastHeightBypass >= 5 then
+			lastHeightBypass = now
+			pcall(function() workspace.FallenPartsDestroyHeight = -50000 end)
+			local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				pcall(function()
+					hum.UseJumpPower = true
+					hum.JumpPower = 90
+					hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+					hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+				end)
+			end
+		end
+		triggerAntiAfk(false)
+		task.wait(2)
+	end
+end)
+
+task.spawn(function()
+	while not unloaded do
+		if autoFarmOn() then
+			ensureBallRemotes()
+			if Jump then
+				jumpState = not jumpState
+				local st = jumpState
+				task.spawn(pcall, Jump.InvokeServer, Jump, st)
+			end
+		end
+		task.wait(0.02)
+	end
+end)
+
+local function findRequestJoinRemote()
+	local ok, rf = pcall(function()
+		return RS.Packages._Index["sleitnick_knit@1.7.0"].knit.Services.GameService.RF.RequestJoin
+	end)
+	if ok and rf then return rf end
+	for _, obj in ipairs(RS:GetDescendants()) do
+		if (obj:IsA("RemoteFunction") or obj:IsA("RemoteEvent")) and obj.Name == "RequestJoin" then return obj end
+	end
+	return nil
+end
+
+local RequestJoin = findRequestJoinRemote()
+
+task.spawn(function()
+	while not unloaded do
+		if autoFarmOn() and not isPlayerInMatch() then
+			if not RequestJoin or not RequestJoin.Parent then RequestJoin = findRequestJoinRemote() end
+			if RequestJoin then
+				local side = selectedTeam
+				local slots = (side == 1)
+					and {1, 2, 3, 4, 5, 6}
+					or {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
+
+				for i = #slots, 2, -1 do
+					local j = math.random(1, i)
+					slots[i], slots[j] = slots[j], slots[i]
+				end
+
+				for _, pos in ipairs(slots) do
+					if unloaded or not autoFarmOn() or isPlayerInMatch() then break end
+					pcall(function()
+						if RequestJoin:IsA("RemoteFunction") then
+							RequestJoin:InvokeServer(side, pos)
+						else
+							RequestJoin:FireServer(side, pos)
+						end
+					end)
+					task.wait(0.08)
+				end
+			end
+		end
+		task.wait(1.0)
+	end
+end)
+
+-- Áp dụng lại toàn bộ setting cũ ngay khi vào game / rejoin xong
+applyTeamSelection(savedSettings.team, true)
+if savedSettings.fixLag then
+	setFixLagState(true, true)
+end
+if savedSettings.autoBlock then
+	setAutoBlockState(true, true)
+end
+if savedSettings.autoSpike then
+	setAutoSpikeState(true, true)
+end
+if savedSettings.autoFarm then
+	setAutoFarmState(true, true)
+end
