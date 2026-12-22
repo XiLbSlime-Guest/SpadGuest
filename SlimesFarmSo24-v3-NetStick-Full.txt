@@ -1,0 +1,2535 @@
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local TeleportService = game:GetService("TeleportService")
+local Lighting = game:GetService("Lighting")
+local CoreGui = game:GetService("CoreGui")
+local NetworkClient = game:GetService("NetworkClient")
+local HttpService = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+if not player then return end
+
+local isTouch = UserInputService.TouchEnabled
+local isKeyboard = UserInputService.KeyboardEnabled
+local isMouse = UserInputService.MouseEnabled
+
+local ENV = {
+	isDesktopPC = (not isTouch) and (isKeyboard or isMouse),
+	isMobileOnly = isTouch and (not isKeyboard),
+	isCloudEnv = isTouch and isMouse,
+}
+
+-- ==================== CAU HINH TOI UU & DINH LUOI (NET STICK) ====================
+local CFG = {
+	STEP_MIN_INTERVAL = 0,
+	TP_REFIRE_COOLDOWN = 0,
+	BLOCK_BURST_COUNT = 4,
+	BLOCK_COOLDOWN = 0.035,
+	SPIKE_BURST_COUNT = 5,
+	SPIKE_COOLDOWN = 0.012,
+	MAX_PENDING_COMBAT_CALLS = 18,
+	BLOCK_TRIGGER_EXTRA_RANGE = 28,
+	SPIKE_TRIGGER_EXTRA_RANGE = 26,
+	EXTRA_BLOCK_WORKERS = 1,
+	LAG_SCAN_BATCH = ENV.isDesktopPC and 1200 or (ENV.isCloudEnv and 300 or 500),
+	FLOOR_CHECK_INTERVAL = ENV.isDesktopPC and 0.08 or (ENV.isCloudEnv and 0.12 or 0.10),
+	JUMP_LOOP_DELAY = ENV.isCloudEnv and 0.11 or 0.09,
+	AIM_MODE_LIST = { "AUTO", "Z", "X", "CAM" },
+	NET_STICK_MOVE_LIST = { "Spike", "Set", "Receive", "Block" },
+	AUTO_REJOIN_ENABLED = true,
+	AUTO_REJOIN_NEW_SERVER_ONLY = false,
+	AUTO_REJOIN_LOADSTRING = "", -- Vi du: 'loadstring(game:HttpGet("LINK_RAW_CUA_BAN"))()'
+	CONFIG_FILE = "SlimesLevel_Cfg_" .. tostring(player.UserId) .. ".json",
+	SLIME_ASSET_ID = "",
+	UP_VEC = Vector3.new(0, 1, 0),
+	EMPTY_CUSTOM = {},
+}
+
+-- ==================== LUU & TAI SETTING THEO TUNG TAI KHOAN ====================
+local savedSettings = {
+	autoFarm = false,
+	autoBlock = true,
+	autoSpike = false,
+	fixLag = false,
+	team = 1,
+	courtInvert = false,
+	courtAimMode = "AUTO",
+	customAimX = 0,
+	customAimZ = 0,
+	-- Net Stick (dinh luoi de spam qua lai 2 acc)
+	netStick = true,
+	netStickH = 0.14,
+	netStickY = 0.98,
+	netStickUseUnit = true,
+	netStickMoveZero = true,
+	netStickSpikeMove = "Spike",
+}
+
+local Remotes = {
+	CreateHitbox = nil,
+	Interact = nil,
+	Jump = nil,
+	UpdateTilt = nil,
+	RequestJoin = nil,
+	lastRefresh = 0,
+}
+
+local State = {
+	unloaded = false,
+	connections = {},
+	isRejoining = false,
+	savedPlaceId = game.PlaceId,
+	savedJobId = game.JobId,
+	cachedBallPart = nil,
+	cachedBallRoot = nil,
+	cachedBallId = 0,
+	cachedHRP = nil,
+	ballContainerHint = nil,
+	lastBallSeenClock = 0,
+	homeAnchorCF = nil,
+	lastActiveBallId = 0,
+	hadContactThisPoint = false,
+	cooldownUntilTick = 0,
+	pendingCombatCalls = 0,
+	pendingJumpCalls = 0,
+	lastBlockFireClock = 0,
+	lastSpikeFireClock = 0,
+	lastUpdateTiltClock = 0,
+	stabilizerActive = false,
+	keySeq = 0,
+	selectedTeam = 1,
+	menuVisible = true,
+	lastToggleClock = 0,
+	afkYawSign = 1,
+	lastAntiAfkTick = 0,
+	lastDescendantLagClock = 0,
+	lastFloorCheckClock = 0,
+	lastHeightBypass = 0,
+	fixLagAppliedOnce = false,
+}
+
+local aimCache = {
+	anchorPos = nil,
+	netPart = nil,
+	netPos = nil,
+	netCrossDir = nil,
+	lastNetScanClock = 0,
+}
+
+local Lag = {
+	savedFloorCanCollide = {},
+	savedLightingProps = nil,
+	savedTerrainProps = nil,
+	savedQualityLevel = nil,
+	savedEffectEnabled = setmetatable({}, { __mode = "k" }),
+	savedPartProps = setmetatable({}, { __mode = "k" }),
+	savedSoundVol = setmetatable({}, { __mode = "k" }),
+	cleanedInstances = setmetatable({}, { __mode = "k" }),
+	savedCharCollision = setmetatable({}, { __mode = "k" }),
+}
+
+local Pred = {
+	remoteBallPos = nil,
+	remoteBallVel = nil,
+	remoteBallId = 0,
+	remoteLastUpdateClock = 0,
+	prevSamplePos = nil,
+	prevSampleClock = 0,
+	trackedVel = Vector3.zero,
+	lastTrackedBid = 0,
+}
+
+local UI = {
+	rowOrder = 0,
+}
+
+local FN = {}
+
+local sharedRaycastParams = RaycastParams.new()
+sharedRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
+
+-- ==================== TIEN ICH CO BAN & SETTING ====================
+function FN.trackConn(conn)
+	table.insert(State.connections, conn)
+	return conn
+end
+
+function FN.isValidAimMode(m)
+	for _, v in ipairs(CFG.AIM_MODE_LIST) do
+		if v == m then return true end
+	end
+	return false
+end
+
+function FN.isValidNetStickMove(m)
+	for _, v in ipairs(CFG.NET_STICK_MOVE_LIST) do
+		if v == m then return true end
+	end
+	return false
+end
+
+function FN.loadSavedSettings()
+	local loaded = nil
+	pcall(function()
+		if type(isfile) == "function" and type(readfile) == "function" and isfile(CFG.CONFIG_FILE) then
+			local raw = readfile(CFG.CONFIG_FILE)
+			if raw and raw ~= "" then
+				loaded = HttpService:JSONDecode(raw)
+			end
+		end
+	end)
+	if type(loaded) ~= "table" then
+		pcall(function()
+			local env = (type(getgenv) == "function" and getgenv()) or _G
+			if type(env) == "table" and type(env[CFG.CONFIG_FILE]) == "table" then
+				loaded = env[CFG.CONFIG_FILE]
+			end
+		end)
+	end
+	if type(loaded) == "table" then
+		if loaded.autoFarm ~= nil then savedSettings.autoFarm = (loaded.autoFarm == true) end
+		if loaded.autoBlock ~= nil then savedSettings.autoBlock = (loaded.autoBlock == true) end
+		if loaded.autoSpike ~= nil then savedSettings.autoSpike = (loaded.autoSpike == true) end
+		if loaded.fixLag ~= nil then savedSettings.fixLag = (loaded.fixLag == true) end
+		savedSettings.team = (loaded.team == 2) and 2 or 1
+		if loaded.courtInvert ~= nil then savedSettings.courtInvert = (loaded.courtInvert == true) end
+		if FN.isValidAimMode(loaded.courtAimMode) then savedSettings.courtAimMode = loaded.courtAimMode end
+		if type(loaded.customAimX) == "number" then savedSettings.customAimX = loaded.customAimX end
+		if type(loaded.customAimZ) == "number" then savedSettings.customAimZ = loaded.customAimZ end
+		if loaded.netStick ~= nil then savedSettings.netStick = (loaded.netStick == true) end
+		if type(loaded.netStickH) == "number" then
+			savedSettings.netStickH = math.clamp(math.floor(loaded.netStickH * 100 + 0.5) / 100, 0.02, 0.60)
+		end
+		if type(loaded.netStickY) == "number" then
+			savedSettings.netStickY = math.clamp(math.floor(loaded.netStickY * 100 + 0.5) / 100, 0.10, 1.00)
+		end
+		if loaded.netStickUseUnit ~= nil then savedSettings.netStickUseUnit = (loaded.netStickUseUnit == true) end
+		if loaded.netStickMoveZero ~= nil then savedSettings.netStickMoveZero = (loaded.netStickMoveZero == true) end
+		if FN.isValidNetStickMove(loaded.netStickSpikeMove) then savedSettings.netStickSpikeMove = loaded.netStickSpikeMove end
+	end
+	State.selectedTeam = savedSettings.team
+end
+
+function FN.persistSettings()
+	pcall(function()
+		local env = (type(getgenv) == "function" and getgenv()) or _G
+		if type(env) == "table" then
+			env[CFG.CONFIG_FILE] = {
+				autoFarm = savedSettings.autoFarm,
+				autoBlock = savedSettings.autoBlock,
+				autoSpike = savedSettings.autoSpike,
+				fixLag = savedSettings.fixLag,
+				team = savedSettings.team,
+				courtInvert = savedSettings.courtInvert,
+				courtAimMode = savedSettings.courtAimMode,
+				customAimX = savedSettings.customAimX,
+				customAimZ = savedSettings.customAimZ,
+				netStick = savedSettings.netStick,
+				netStickH = savedSettings.netStickH,
+				netStickY = savedSettings.netStickY,
+				netStickUseUnit = savedSettings.netStickUseUnit,
+				netStickMoveZero = savedSettings.netStickMoveZero,
+				netStickSpikeMove = savedSettings.netStickSpikeMove,
+			}
+		end
+	end)
+	pcall(function()
+		if type(writefile) == "function" then
+			writefile(CFG.CONFIG_FILE, HttpService:JSONEncode(savedSettings))
+		end
+	end)
+end
+
+FN.loadSavedSettings()
+
+-- Don UI cu khi chay lai script
+pcall(function()
+	local oldGuiRoot = player:FindFirstChild("PlayerGui")
+	if oldGuiRoot then
+		for _, old in ipairs(oldGuiRoot:GetChildren()) do
+			if old.Name == "SlimesLevelShadowUI" then
+				old:Destroy()
+			end
+		end
+	end
+end)
+
+-- ==================== TIM & LAM MOI REMOTE ====================
+function FN.getRF(name)
+	local ok, rf = pcall(function()
+		return RS.Packages._Index["sleitnick_knit@1.7.0"].knit.Services.BallService.RF[name]
+	end)
+	if ok and rf then return rf end
+
+	local ok2, rf2 = pcall(function()
+		local packages = RS:FindFirstChild("Packages")
+		if not packages then return nil end
+		local index = packages:FindFirstChild("_Index")
+		if not index then return nil end
+		for _, folder in ipairs(index:GetChildren()) do
+			if folder.Name:find("knit") then
+				local path = folder:FindFirstChild("knit")
+				if path then
+					local svc = path:FindFirstChild("Services") and path.Services:FindFirstChild("BallService")
+					if svc then
+						local folderRF = svc:FindFirstChild("RF")
+						if folderRF then
+							local hit = folderRF:FindFirstChild(name)
+							if hit then return hit end
+						end
+					end
+				end
+			end
+		end
+		return nil
+	end)
+	if ok2 and rf2 then return rf2 end
+
+	for _, obj in ipairs(RS:GetDescendants()) do
+		if (obj:IsA("RemoteFunction") or obj:IsA("RemoteEvent")) and obj.Name == name then
+			return obj
+		end
+	end
+	return nil
+end
+
+function FN.findRequestJoinRemote()
+	local ok, rf = pcall(function()
+		return RS.Packages._Index["sleitnick_knit@1.7.0"].knit.Services.GameService.RF.RequestJoin
+	end)
+	if ok and rf then return rf end
+	for _, obj in ipairs(RS:GetDescendants()) do
+		if (obj:IsA("RemoteFunction") or obj:IsA("RemoteEvent")) and obj.Name == "RequestJoin" then
+			return obj
+		end
+	end
+	return nil
+end
+
+Remotes.CreateHitbox = FN.getRF("CreateHitbox")
+Remotes.Interact = FN.getRF("Interact")
+Remotes.Jump = FN.getRF("Jump")
+Remotes.UpdateTilt = FN.getRF("UpdateTilt")
+Remotes.RequestJoin = FN.findRequestJoinRemote()
+
+function FN.ensureBlockRemotes(forceRefresh)
+	local now = os.clock()
+	if forceRefresh and (now - Remotes.lastRefresh) < 2.0 then
+		forceRefresh = false
+	end
+	if forceRefresh then
+		Remotes.lastRefresh = now
+	end
+	if forceRefresh or not Remotes.CreateHitbox or not Remotes.CreateHitbox.Parent then
+		Remotes.CreateHitbox = FN.getRF("CreateHitbox")
+	end
+	if forceRefresh or not Remotes.Interact or not Remotes.Interact.Parent then
+		Remotes.Interact = FN.getRF("Interact")
+	end
+	if forceRefresh or not Remotes.Jump or not Remotes.Jump.Parent then
+		Remotes.Jump = FN.getRF("Jump")
+	end
+	if forceRefresh or not Remotes.UpdateTilt or not Remotes.UpdateTilt.Parent then
+		Remotes.UpdateTilt = FN.getRF("UpdateTilt")
+	end
+end
+
+-- ==================== SLIME BADGE ICON ====================
+function FN.cleanAssetId(id)
+	local raw = tostring(id or "")
+	return raw:match("rbxassetid://(%d+)") or raw:match("id=(%d+)") or raw:gsub("%D", "")
+end
+
+function FN.makeThumbUrl(id, size)
+	local clean = FN.cleanAssetId(id)
+	local s = size or 150
+	if clean ~= "" then
+		return "rbxthumb://type=Asset&id=" .. clean .. "&w=" .. s .. "&h=" .. s
+	end
+	return ""
+end
+
+function FN.applySlimeBadge(targetContainer, fallbackText, size)
+	if not targetContainer then return end
+	local primaryUrl = FN.makeThumbUrl(CFG.SLIME_ASSET_ID, size or 150)
+
+	local existingArt = targetContainer:FindFirstChild("SlimeArt")
+	if existingArt then existingArt:Destroy() end
+
+	local art = Instance.new("Frame")
+	art.Name = "SlimeArt"
+	art.Size = UDim2.new(1, 0, 1, 0)
+	art.BackgroundColor3 = Color3.fromRGB(12, 10, 22)
+	art.BorderSizePixel = 0
+	art.ZIndex = (targetContainer.ZIndex or 1) + 1
+	art.Parent = targetContainer
+	Instance.new("UICorner", art).CornerRadius = UDim.new(0, 8)
+
+	local vectorHolder = Instance.new("Frame")
+	vectorHolder.Name = "ShadowKingSlimeVector"
+	vectorHolder.Size = UDim2.new(1, 0, 1, 0)
+	vectorHolder.BackgroundTransparency = 1
+	vectorHolder.ZIndex = art.ZIndex + 1
+	vectorHolder.Parent = art
+
+	local crownHolder = Instance.new("Frame")
+	crownHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+	crownHolder.Size = UDim2.new(0.46, 0, 0.24, 0)
+	crownHolder.Position = UDim2.new(0.56, 0, 0.20, 0)
+	crownHolder.Rotation = 12
+	crownHolder.BackgroundTransparency = 1
+	crownHolder.ZIndex = vectorHolder.ZIndex + 3
+	crownHolder.Parent = vectorHolder
+
+	local crownBase = Instance.new("Frame")
+	crownBase.AnchorPoint = Vector2.new(0.5, 1)
+	crownBase.Size = UDim2.new(0.92, 0, 0.36, 0)
+	crownBase.Position = UDim2.new(0.5, 0, 1, 0)
+	crownBase.BackgroundColor3 = Color3.fromRGB(126, 34, 206)
+	crownBase.BorderSizePixel = 0
+	crownBase.ZIndex = crownHolder.ZIndex + 1
+	crownBase.Parent = crownHolder
+	Instance.new("UICorner", crownBase).CornerRadius = UDim.new(0.3, 0)
+
+	for idx, sx in ipairs({ 0.16, 0.5, 0.84 }) do
+		local spike = Instance.new("Frame")
+		spike.AnchorPoint = Vector2.new(0.5, 1)
+		spike.Size = UDim2.new(0.24, 0, (idx == 2) and 0.72 or 0.54, 0)
+		spike.Position = UDim2.new(sx, 0, 0.72, 0)
+		spike.BackgroundColor3 = (idx == 2) and Color3.fromRGB(192, 132, 252) or Color3.fromRGB(147, 51, 234)
+		spike.BorderSizePixel = 0
+		spike.ZIndex = crownHolder.ZIndex + 2
+		spike.Parent = crownHolder
+		Instance.new("UICorner", spike).CornerRadius = UDim.new(0.35, 0)
+	end
+
+	local coreBlob = Instance.new("Frame")
+	coreBlob.AnchorPoint = Vector2.new(0.5, 0.5)
+	coreBlob.Size = UDim2.new(0.74, 0, 0.62, 0)
+	coreBlob.Position = UDim2.new(0.5, 0, 0.54, 0)
+	coreBlob.BackgroundColor3 = Color3.fromRGB(22, 18, 34)
+	coreBlob.BorderSizePixel = 0
+	coreBlob.ZIndex = vectorHolder.ZIndex + 1
+	coreBlob.Parent = vectorHolder
+	Instance.new("UICorner", coreBlob).CornerRadius = UDim.new(0.48, 0)
+	local bls = Instance.new("UIStroke")
+	bls.Color = Color3.fromRGB(168, 85, 247)
+	bls.Transparency = 0.25
+	bls.Thickness = 1
+	bls.Parent = coreBlob
+
+	for _, ex in ipairs({ 0.24, 0.56 }) do
+		local eye = Instance.new("Frame")
+		eye.Size = UDim2.new(0.2, 0, 0.24, 0)
+		eye.Position = UDim2.new(ex, 0, 0.36, 0)
+		eye.BackgroundColor3 = Color3.fromRGB(216, 180, 254)
+		eye.BorderSizePixel = 0
+		eye.ZIndex = coreBlob.ZIndex + 2
+		eye.Parent = coreBlob
+		Instance.new("UICorner", eye).CornerRadius = UDim.new(1, 0)
+	end
+
+	local img = Instance.new("ImageLabel")
+	img.Name = "SlimeFaceImage"
+	img.Size = UDim2.new(1, -4, 1, -4)
+	img.Position = UDim2.new(0, 2, 0, 2)
+	img.BackgroundTransparency = 1
+	img.ScaleType = Enum.ScaleType.Fit
+	img.Visible = false
+	img.ZIndex = vectorHolder.ZIndex + 4
+	img.Parent = art
+	Instance.new("UICorner", img).CornerRadius = UDim.new(0, 6)
+
+	if fallbackText and fallbackText ~= "" then
+		local tag = Instance.new("TextLabel")
+		tag.Size = UDim2.new(1, -4, 0, 11)
+		tag.Position = UDim2.new(0, 2, 1, -13)
+		tag.BackgroundColor3 = Color3.fromRGB(10, 8, 18)
+		tag.BackgroundTransparency = 0.2
+		tag.BorderSizePixel = 0
+		tag.Text = fallbackText
+		tag.Font = Enum.Font.GothamBlack
+		tag.TextSize = 7
+		tag.TextColor3 = Color3.fromRGB(233, 213, 255)
+		tag.ZIndex = img.ZIndex + 1
+		tag.Parent = art
+		Instance.new("UICorner", tag).CornerRadius = UDim.new(0, 4)
+	end
+
+	if primaryUrl ~= "" then
+		img.Image = primaryUrl
+		img.Visible = true
+		task.delay(1.8, function()
+			if img and img.Parent then
+				if img.IsLoaded then
+					vectorHolder.Visible = false
+				else
+					img.Visible = false
+					vectorHolder.Visible = true
+				end
+			end
+		end)
+	end
+end
+
+-- ==================== HE THONG AUTO REJOIN (256 / 277 / 279 / 272) ====================
+function FN.queueScriptAfterTeleport()
+	if CFG.AUTO_REJOIN_LOADSTRING == "" then return end
+	pcall(function()
+		local queueFn = (syn and syn.queue_on_teleport)
+			or queue_on_teleport
+			or (fluxus and fluxus.queue_on_teleport)
+			or (krnl and krnl.queue_on_teleport)
+		if type(queueFn) == "function" then
+			queueFn(CFG.AUTO_REJOIN_LOADSTRING)
+		end
+	end)
+end
+
+function FN.performRejoin(forceNewServer)
+	if not CFG.AUTO_REJOIN_ENABLED or State.isRejoining then return end
+	State.isRejoining = true
+	FN.persistSettings()
+	FN.queueScriptAfterTeleport()
+
+	task.spawn(function()
+		for attempt = 1, 4 do
+			if State.unloaded then break end
+			local useNewServer = forceNewServer
+				or CFG.AUTO_REJOIN_NEW_SERVER_ONLY
+				or (attempt >= 2)
+				or (#Players:GetPlayers() <= 1)
+				or (not State.savedJobId or State.savedJobId == "")
+			local ok = pcall(function()
+				if useNewServer then
+					TeleportService:Teleport(State.savedPlaceId, player)
+				else
+					TeleportService:TeleportToPlaceInstance(State.savedPlaceId, State.savedJobId, player)
+				end
+			end)
+			if ok then
+				task.wait(3.5)
+			else
+				task.wait(1.5)
+			end
+		end
+		State.isRejoining = false
+	end)
+end
+
+function FN.isDisconnectErrorPrompt(prompt)
+	if not prompt then return false end
+	local nameLower = string.lower(tostring(prompt.Name or ""))
+	if nameLower:find("errorprompt", 1, true) then return true end
+	for _, desc in ipairs(prompt:GetDescendants()) do
+		if desc:IsA("TextLabel") or desc:IsA("TextButton") then
+			local txt = tostring(desc.Text or "")
+			local txtLower = string.lower(txt)
+			if txt:find("256", 1, true)
+				or txt:find("277", 1, true)
+				or txt:find("279", 1, true)
+				or txt:find("272", 1, true)
+				or txtLower:find("disconnect", 1, true)
+				or txtLower:find("reconnect", 1, true)
+				or txtLower:find("connection", 1, true)
+			then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+task.spawn(function()
+	local promptGui = CoreGui:WaitForChild("RobloxPromptGui", 15)
+	if not promptGui or State.unloaded then return end
+	local promptOverlay = promptGui:WaitForChild("promptOverlay", 15)
+	if not promptOverlay or State.unloaded then return end
+
+	if FN.isDisconnectErrorPrompt(promptOverlay:FindFirstChild("ErrorPrompt")) then
+		FN.performRejoin(false)
+	end
+
+	FN.trackConn(promptOverlay.ChildAdded:Connect(function(child)
+		if State.unloaded or not CFG.AUTO_REJOIN_ENABLED then return end
+		task.wait(0.15)
+		if FN.isDisconnectErrorPrompt(child) then
+			FN.performRejoin(false)
+		end
+	end))
+end)
+
+FN.trackConn(TeleportService.TeleportInitFailed:Connect(function(plr)
+	if State.unloaded or not CFG.AUTO_REJOIN_ENABLED then return end
+	if plr == player then
+		State.isRejoining = false
+		task.delay(2.0, function()
+			if not State.unloaded and CFG.AUTO_REJOIN_ENABLED then
+				FN.performRejoin(true)
+			end
+		end)
+	end
+end))
+
+if NetworkClient then
+	FN.trackConn(NetworkClient.ChildRemoved:Connect(function()
+		if not State.unloaded and CFG.AUTO_REJOIN_ENABLED then
+			FN.performRejoin(false)
+		end
+	end))
+end
+
+-- ==================== FIX LAG & KHOI PHUC ====================
+function FN.snapshotLightingOnce()
+	if Lag.savedLightingProps then return end
+	Lag.savedLightingProps = {
+		GlobalShadows = Lighting.GlobalShadows,
+		FogEnd = Lighting.FogEnd,
+		Brightness = Lighting.Brightness,
+		EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
+		EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
+	}
+	pcall(function()
+		local t = workspace.Terrain
+		if t then
+			Lag.savedTerrainProps = {
+				Decoration = t.Decoration,
+				WaterWaveSize = t.WaterWaveSize,
+				WaterWaveSpeed = t.WaterWaveSpeed,
+				WaterReflectance = t.WaterReflectance,
+			}
+		end
+	end)
+	pcall(function()
+		Lag.savedQualityLevel = settings().Rendering.QualityLevel
+	end)
+end
+
+function FN.isImportantPlayableInstance(obj)
+	local p = obj
+	while p and p ~= workspace do
+		local n = p.Name
+		if n:sub(1, 12) == "CLIENT_BALL_" then return true end
+		if p == player.Character then return true end
+		p = p.Parent
+	end
+	return false
+end
+
+function FN.isAnyCharacterInstance(obj)
+	local p = obj
+	while p and p ~= workspace do
+		if p:IsA("Model") and p:FindFirstChildOfClass("Humanoid") then return true end
+		p = p.Parent
+	end
+	return false
+end
+
+function FN.recordAndApplyFixLagToInstance(obj)
+	if not obj or not obj.Parent or Lag.cleanedInstances[obj] then return end
+	Lag.cleanedInstances[obj] = true
+
+	if FN.isImportantPlayableInstance(obj) then return end
+
+	if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
+		or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles")
+		or obj:IsA("Explosion") or obj:IsA("Highlight") or obj:IsA("PointLight")
+		or obj:IsA("SpotLight") or obj:IsA("SurfaceLight")
+	then
+		if Lag.savedEffectEnabled[obj] == nil then Lag.savedEffectEnabled[obj] = obj.Enabled end
+		obj.Enabled = false
+	elseif obj:IsA("Sound") then
+		if Lag.savedSoundVol[obj] == nil then Lag.savedSoundVol[obj] = obj.Volume end
+		obj.Volume = 0
+	elseif obj:IsA("BasePart") then
+		if Lag.savedPartProps[obj] == nil then
+			Lag.savedPartProps[obj] = {
+				CastShadow = obj.CastShadow,
+				Reflectance = obj.Reflectance,
+				CanTouch = obj.CanTouch,
+				CanQuery = obj.CanQuery,
+			}
+		end
+		obj.CastShadow = false
+		obj.Reflectance = 0
+		if not FN.isAnyCharacterInstance(obj) and not obj.CanCollide then
+			obj.CanTouch = false
+			obj.CanQuery = false
+		end
+	end
+end
+
+function FN.applyStrongFixLagNow()
+	if State.fixLagAppliedOnce then return end
+	State.fixLagAppliedOnce = true
+	FN.snapshotLightingOnce()
+	pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+	pcall(function()
+		Lighting.GlobalShadows = false
+		Lighting.FogEnd = 100000
+		Lighting.Brightness = 1
+		Lighting.EnvironmentDiffuseScale = 0
+		Lighting.EnvironmentSpecularScale = 0
+		for _, eff in ipairs(Lighting:GetChildren()) do
+			if eff:IsA("PostEffect") or eff:IsA("Atmosphere") or eff:IsA("Clouds") then
+				if Lag.savedEffectEnabled[eff] == nil then Lag.savedEffectEnabled[eff] = eff.Enabled end
+				eff.Enabled = false
+			end
+		end
+	end)
+	pcall(function()
+		local t = workspace.Terrain
+		if t then
+			t.Decoration = false
+			t.WaterWaveSize = 0
+			t.WaterWaveSpeed = 0
+			t.WaterReflectance = 0
+		end
+	end)
+	task.spawn(function()
+		pcall(function()
+			local count = 0
+			for _, obj in ipairs(workspace:GetDescendants()) do
+				if not State.fixLagAppliedOnce or State.unloaded then break end
+				FN.recordAndApplyFixLagToInstance(obj)
+				count += 1
+				if count >= CFG.LAG_SCAN_BATCH then
+					count = 0
+					task.wait(ENV.isCloudEnv and 0.03 or 0.015)
+				end
+			end
+		end)
+	end)
+end
+
+function FN.restoreFromFixLag()
+	State.fixLagAppliedOnce = false
+	pcall(function()
+		if Lag.savedQualityLevel then settings().Rendering.QualityLevel = Lag.savedQualityLevel end
+	end)
+	pcall(function()
+		if Lag.savedLightingProps then
+			Lighting.GlobalShadows = Lag.savedLightingProps.GlobalShadows
+			Lighting.FogEnd = Lag.savedLightingProps.FogEnd
+			Lighting.Brightness = Lag.savedLightingProps.Brightness
+			Lighting.EnvironmentDiffuseScale = Lag.savedLightingProps.EnvironmentDiffuseScale
+			Lighting.EnvironmentSpecularScale = Lag.savedLightingProps.EnvironmentSpecularScale
+		end
+		if Lag.savedTerrainProps and workspace.Terrain then
+			workspace.Terrain.Decoration = Lag.savedTerrainProps.Decoration
+			workspace.Terrain.WaterWaveSize = Lag.savedTerrainProps.WaterWaveSize
+			workspace.Terrain.WaterWaveSpeed = Lag.savedTerrainProps.WaterWaveSpeed
+			workspace.Terrain.WaterReflectance = Lag.savedTerrainProps.WaterReflectance
+		end
+		for eff, prevEnabled in pairs(Lag.savedEffectEnabled) do
+			if eff and eff.Parent then eff.Enabled = prevEnabled end
+		end
+	end)
+	pcall(function()
+		for snd, prevVol in pairs(Lag.savedSoundVol) do
+			if snd and snd.Parent then snd.Volume = prevVol end
+		end
+		for part, props in pairs(Lag.savedPartProps) do
+			if part and part.Parent and part:IsA("BasePart") then
+				part.CastShadow = props.CastShadow
+				part.Reflectance = props.Reflectance
+				part.CanTouch = props.CanTouch
+				part.CanQuery = props.CanQuery
+			end
+		end
+		for floorPart, prevCollide in pairs(Lag.savedFloorCanCollide) do
+			if floorPart and floorPart.Parent and floorPart:IsA("BasePart") then
+				floorPart.CanCollide = prevCollide
+			end
+		end
+	end)
+	table.clear(Lag.cleanedInstances)
+end
+
+-- ==================== STABILIZER & RESET ====================
+function FN.clearAimCacheNet()
+	aimCache.netPart = nil
+	aimCache.netPos = nil
+	aimCache.netCrossDir = nil
+	aimCache.lastNetScanClock = 0
+end
+
+function FN.setCharacterNoPush(char, noPush)
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			if noPush then
+				if Lag.savedCharCollision[part] == nil then
+					Lag.savedCharCollision[part] = {
+						CanCollide = part.CanCollide,
+						CanTouch = part.CanTouch,
+						Massless = part.Massless,
+					}
+				end
+				part.CanCollide = false
+				part.CanTouch = false
+				part.Massless = true
+			elseif Lag.savedCharCollision[part] then
+				local prev = Lag.savedCharCollision[part]
+				part.CanCollide = prev.CanCollide
+				part.CanTouch = prev.CanTouch
+				part.Massless = prev.Massless
+				Lag.savedCharCollision[part] = nil
+			end
+		end
+	end
+end
+
+function FN.makeBallNonCollidable(ball)
+	if not ball then return end
+	pcall(function()
+		if ball:IsA("BasePart") then
+			ball.CanCollide = false
+			ball.CanTouch = false
+		end
+		if State.cachedBallRoot then
+			for _, desc in ipairs(State.cachedBallRoot:GetDescendants()) do
+				if desc:IsA("BasePart") then
+					desc.CanCollide = false
+					desc.CanTouch = false
+				end
+			end
+		end
+	end)
+end
+
+function FN.applyHumanoidAndCameraStabilizer(enabled)
+	local nextVal = (enabled == true)
+	if State.stabilizerActive == nextVal then return end
+	State.stabilizerActive = nextVal
+
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+	if hum then
+		pcall(function()
+			hum.PlatformStand = nextVal
+			hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, not nextVal)
+			hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, not nextVal)
+			hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, not nextVal)
+			hum:SetStateEnabled(Enum.HumanoidStateType.Swimming, not nextVal)
+		end)
+	end
+
+	local cam = workspace.CurrentCamera
+	if cam then
+		pcall(function() cam.CameraType = Enum.CameraType.Custom end)
+	end
+end
+
+function FN.resetMatchState(clearBallCache)
+	State.lastActiveBallId = 0
+	State.hadContactThisPoint = false
+	State.cooldownUntilTick = 0
+	State.lastBlockFireClock = 0
+	State.lastSpikeFireClock = 0
+	State.pendingCombatCalls = 0
+	State.pendingJumpCalls = 0
+	FN.clearAimCacheNet()
+	FN.applyHumanoidAndCameraStabilizer(false)
+	if clearBallCache then
+		State.cachedBallPart = nil
+		State.cachedBallRoot = nil
+		State.cachedBallId = 0
+		State.ballContainerHint = nil
+		State.lastBallSeenClock = 0
+	end
+end
+
+-- ==================== UI DARK-MODE PHANG, GON, TOI GIAN ====================
+UI.pGui = player:WaitForChild("PlayerGui")
+UI.sg = Instance.new("ScreenGui")
+UI.sg.Name = "SlimesLevelShadowUI"
+UI.sg.ResetOnSpawn = false
+UI.sg.IgnoreGuiInset = true
+UI.sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+UI.sg.Parent = UI.pGui
+
+UI.uiScale = Instance.new("UIScale", UI.sg)
+function FN.updateUIScale()
+	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 450)
+	local minScale = ENV.isMobileOnly and 0.70 or 0.60
+	local maxScale = ENV.isMobileOnly and 1.08 or 1.02
+	UI.uiScale.Scale = math.clamp(math.min(vp.X, vp.Y) / 420, minScale, maxScale)
+end
+FN.updateUIScale()
+
+do
+	local circleBtn = Instance.new("TextButton")
+	circleBtn.Name = "CircleToggle"
+	circleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+	circleBtn.Size = UDim2.new(0, ENV.isMobileOnly and 46 or 42, 0, ENV.isMobileOnly and 46 or 42)
+	circleBtn.BackgroundColor3 = Color3.fromRGB(16, 14, 24)
+	circleBtn.BackgroundTransparency = 0.08
+	circleBtn.BorderSizePixel = 0
+	circleBtn.Text = ""
+	circleBtn.AutoButtonColor = false
+	circleBtn.Active = true
+	circleBtn.ZIndex = 50
+	circleBtn.Parent = UI.sg
+	Instance.new("UICorner", circleBtn).CornerRadius = UDim.new(0, 10)
+	local cos = Instance.new("UIStroke")
+	cos.Color = Color3.fromRGB(139, 92, 246)
+	cos.Transparency = 0.35
+	cos.Thickness = 1
+	cos.Parent = circleBtn
+	FN.applySlimeBadge(circleBtn, "SLIME", 150)
+	UI.circleBtn = circleBtn
+end
+
+function FN.placeCircleBelowRoblox()
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(800, 450)
+	local s = (UI.uiScale.Scale > 0) and UI.uiScale.Scale or 1
+	local vw, vh = vp.X / s, vp.Y / s
+	UI.circleBtn.Position = UDim2.new(
+		0, math.clamp(vw - 34, 34, math.max(34, vw - 28)),
+		0, math.clamp(82, 48, math.max(82, vh - 40))
+	)
+end
+FN.placeCircleBelowRoblox()
+
+do
+	local main = Instance.new("Frame")
+	main.Name = "Main"
+	main.AnchorPoint = Vector2.new(0.5, 0.5)
+	main.Size = UDim2.new(0, 310, 0, 446)
+	main.Position = UDim2.new(0, 390, 0, 235)
+	main.BackgroundColor3 = Color3.fromRGB(14, 13, 22)
+	main.BackgroundTransparency = 0.08
+	main.BorderSizePixel = 0
+	main.ClipsDescendants = true
+	main.Active = true
+	main.ZIndex = 10
+	main.Parent = UI.sg
+	Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+	local ms = Instance.new("UIStroke")
+	ms.Color = Color3.fromRGB(100, 88, 140)
+	ms.Transparency = 0.55
+	ms.Thickness = 1
+	ms.Parent = main
+	UI.main = main
+
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Size = UDim2.new(1, -16, 0, 42)
+	header.Position = UDim2.new(0, 8, 0, 8)
+	header.BackgroundColor3 = Color3.fromRGB(22, 18, 36)
+	header.BackgroundTransparency = 0.12
+	header.BorderSizePixel = 0
+	header.Active = true
+	header.ZIndex = 11
+	header.Parent = main
+	Instance.new("UICorner", header).CornerRadius = UDim.new(0, 9)
+	UI.header = header
+
+	local headerIcon = Instance.new("Frame")
+	headerIcon.Size = UDim2.new(0, 30, 0, 30)
+	headerIcon.Position = UDim2.new(0, 6, 0.5, -15)
+	headerIcon.BackgroundColor3 = Color3.fromRGB(12, 10, 22)
+	headerIcon.BorderSizePixel = 0
+	headerIcon.ZIndex = 12
+	headerIcon.Parent = header
+	Instance.new("UICorner", headerIcon).CornerRadius = UDim.new(0, 7)
+	FN.applySlimeBadge(headerIcon, nil, 150)
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Size = UDim2.new(1, -108, 1, 0)
+	titleLabel.Position = UDim2.new(0, 42, 0, 0)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Text = "SlimesLevel"
+	titleLabel.Font = Enum.Font.GothamBlack
+	titleLabel.TextSize = 18
+	titleLabel.TextColor3 = Color3.fromRGB(96, 165, 250)
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+	titleLabel.ZIndex = 12
+	titleLabel.Parent = header
+
+	local nsBadge = Instance.new("TextLabel")
+	nsBadge.Name = "NetStickBadge"
+	nsBadge.Size = UDim2.new(0, 56, 0, 20)
+	nsBadge.Position = UDim2.new(1, -64, 0.5, -10)
+	nsBadge.BackgroundColor3 = Color3.fromRGB(56, 30, 98)
+	nsBadge.BackgroundTransparency = 0.15
+	nsBadge.BorderSizePixel = 0
+	nsBadge.Text = "NS ON"
+	nsBadge.Font = Enum.Font.GothamBold
+	nsBadge.TextSize = 10
+	nsBadge.TextColor3 = Color3.fromRGB(216, 180, 254)
+	nsBadge.ZIndex = 13
+	nsBadge.Parent = header
+	Instance.new("UICorner", nsBadge).CornerRadius = UDim.new(0, 6)
+	UI.nsBadge = nsBadge
+
+	local bodyPanel = Instance.new("Frame")
+	bodyPanel.Size = UDim2.new(1, -16, 1, -62)
+	bodyPanel.Position = UDim2.new(0, 8, 0, 54)
+	bodyPanel.BackgroundColor3 = Color3.fromRGB(18, 16, 28)
+	bodyPanel.BackgroundTransparency = 0.18
+	bodyPanel.BorderSizePixel = 0
+	bodyPanel.ZIndex = 11
+	bodyPanel.Parent = main
+	Instance.new("UICorner", bodyPanel).CornerRadius = UDim.new(0, 9)
+
+	local listHolder = Instance.new("ScrollingFrame")
+	listHolder.Name = "ListScroll"
+	listHolder.Size = UDim2.new(1, -10, 1, -10)
+	listHolder.Position = UDim2.new(0, 5, 0, 5)
+	listHolder.BackgroundTransparency = 1
+	listHolder.BorderSizePixel = 0
+	listHolder.ScrollBarThickness = 2
+	listHolder.ScrollBarImageColor3 = Color3.fromRGB(139, 92, 246)
+	listHolder.ScrollBarImageTransparency = 0.35
+	listHolder.CanvasSize = UDim2.new(0, 0, 0, 0)
+	listHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	listHolder.ZIndex = 12
+	listHolder.Parent = bodyPanel
+	UI.listHolder = listHolder
+
+	local listLayout = Instance.new("UIListLayout")
+	listLayout.Padding = UDim.new(0, 4)
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	listLayout.Parent = listHolder
+
+	local listPad = Instance.new("UIPadding")
+	listPad.PaddingTop = UDim.new(0, 2)
+	listPad.PaddingBottom = UDim.new(0, 4)
+	listPad.PaddingLeft = UDim.new(0, 2)
+	listPad.PaddingRight = UDim.new(0, 4)
+	listPad.Parent = listHolder
+end
+
+function FN.nextOrder()
+	UI.rowOrder += 1
+	return UI.rowOrder
+end
+
+function FN.makeBaseRow(height)
+	local row = Instance.new("Frame")
+	row.LayoutOrder = FN.nextOrder()
+	row.Size = UDim2.new(1, 0, 0, height or 32)
+	row.BackgroundColor3 = Color3.fromRGB(26, 23, 38)
+	row.BackgroundTransparency = 0.15
+	row.BorderSizePixel = 0
+	row.ZIndex = 12
+	row.Parent = UI.listHolder
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7)
+	return row
+end
+
+function FN.createMenuRow(labelText, onToggle)
+	local row = FN.makeBaseRow(32)
+
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.new(1, -82, 1, 0)
+	text.Position = UDim2.new(0, 10, 0, 0)
+	text.BackgroundTransparency = 1
+	text.Text = labelText
+	text.Font = Enum.Font.GothamMedium
+	text.TextSize = 12
+	text.TextColor3 = Color3.fromRGB(238, 236, 248)
+	text.TextXAlignment = Enum.TextXAlignment.Left
+	text.TextTruncate = Enum.TextTruncate.AtEnd
+	text.ZIndex = 13
+	text.Parent = row
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(0, 56, 0, 22)
+	track.Position = UDim2.new(1, -64, 0.5, -11)
+	track.BackgroundColor3 = Color3.fromRGB(48, 42, 66)
+	track.BorderSizePixel = 0
+	track.ZIndex = 14
+	track.Parent = row
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+	local statusText = Instance.new("TextLabel")
+	statusText.Name = "StatusText"
+	statusText.Size = UDim2.new(0, 28, 1, 0)
+	statusText.Position = UDim2.new(0, 24, 0, 0)
+	statusText.BackgroundTransparency = 1
+	statusText.Text = "OFF"
+	statusText.Font = Enum.Font.GothamBold
+	statusText.TextSize = 9
+	statusText.TextColor3 = Color3.fromRGB(230, 226, 242)
+	statusText.ZIndex = 15
+	statusText.Parent = track
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 16, 0, 16)
+	knob.Position = UDim2.new(0, 3, 0.5, -8)
+	knob.BackgroundColor3 = Color3.fromRGB(245, 243, 255)
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 16
+	knob.Parent = track
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local rowState = false
+	local function setState(on, skipSave)
+		local nextState = (on == true)
+		if rowState == nextState then return end
+		rowState = nextState
+		statusText.Text = rowState and "ON" or "OFF"
+		statusText.Position = rowState and UDim2.new(0, 4, 0, 0) or UDim2.new(0, 24, 0, 0)
+		TweenService:Create(knob, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = rowState and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8),
+		}):Play()
+		TweenService:Create(track, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundColor3 = rowState and Color3.fromRGB(124, 58, 237) or Color3.fromRGB(48, 42, 66),
+		}):Play()
+		if onToggle then
+			task.spawn(function()
+				pcall(onToggle, rowState, skipSave)
+			end)
+		end
+	end
+
+	local clickArea = Instance.new("TextButton")
+	clickArea.Size = UDim2.new(1, 0, 1, 0)
+	clickArea.Text = ""
+	clickArea.BackgroundTransparency = 1
+	clickArea.ZIndex = 17
+	clickArea.Parent = row
+	FN.trackConn(clickArea.MouseButton1Click:Connect(function()
+		if not State.unloaded then setState(not rowState, false) end
+	end))
+
+	return function() return rowState end, setState
+end
+
+function FN.createCycleRow(labelText, btnColor, onClick)
+	local row = FN.makeBaseRow(30)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -124, 1, 0)
+	lbl.Position = UDim2.new(0, 10, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.TextSize = 11
+	lbl.TextColor3 = Color3.fromRGB(232, 230, 244)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.ZIndex = 13
+	lbl.Parent = row
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 106, 0, 22)
+	btn.Position = UDim2.new(1, -114, 0.5, -11)
+	btn.BackgroundColor3 = btnColor or Color3.fromRGB(58, 42, 92)
+	btn.BorderSizePixel = 0
+	btn.Text = ""
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 10
+	btn.TextColor3 = Color3.fromRGB(245, 243, 255)
+	btn.ZIndex = 15
+	btn.Parent = row
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+	FN.trackConn(btn.MouseButton1Click:Connect(function()
+		if not State.unloaded and onClick then onClick(btn) end
+	end))
+
+	return btn
+end
+
+function FN.createStepperRow(labelText, initialText, onDelta)
+	local row = FN.makeBaseRow(30)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -126, 1, 0)
+	lbl.Position = UDim2.new(0, 10, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.TextSize = 11
+	lbl.TextColor3 = Color3.fromRGB(232, 230, 244)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.ZIndex = 13
+	lbl.Parent = row
+
+	local minusBtn = Instance.new("TextButton")
+	minusBtn.Size = UDim2.new(0, 28, 0, 22)
+	minusBtn.Position = UDim2.new(1, -114, 0.5, -11)
+	minusBtn.BackgroundColor3 = Color3.fromRGB(48, 42, 68)
+	minusBtn.BorderSizePixel = 0
+	minusBtn.Text = "-"
+	minusBtn.Font = Enum.Font.GothamBlack
+	minusBtn.TextSize = 14
+	minusBtn.TextColor3 = Color3.fromRGB(238, 234, 255)
+	minusBtn.ZIndex = 15
+	minusBtn.Parent = row
+	Instance.new("UICorner", minusBtn).CornerRadius = UDim.new(0, 6)
+
+	local valLbl = Instance.new("TextLabel")
+	valLbl.Size = UDim2.new(0, 46, 0, 22)
+	valLbl.Position = UDim2.new(1, -84, 0.5, -11)
+	valLbl.BackgroundColor3 = Color3.fromRGB(18, 16, 30)
+	valLbl.BorderSizePixel = 0
+	valLbl.Text = initialText
+	valLbl.Font = Enum.Font.GothamBold
+	valLbl.TextSize = 11
+	valLbl.TextColor3 = Color3.fromRGB(196, 181, 253)
+	valLbl.ZIndex = 14
+	valLbl.Parent = row
+	Instance.new("UICorner", valLbl).CornerRadius = UDim.new(0, 5)
+
+	local plusBtn = Instance.new("TextButton")
+	plusBtn.Size = UDim2.new(0, 28, 0, 22)
+	plusBtn.Position = UDim2.new(1, -36, 0.5, -11)
+	plusBtn.BackgroundColor3 = Color3.fromRGB(48, 42, 68)
+	plusBtn.BorderSizePixel = 0
+	plusBtn.Text = "+"
+	plusBtn.Font = Enum.Font.GothamBlack
+	plusBtn.TextSize = 13
+	plusBtn.TextColor3 = Color3.fromRGB(238, 234, 255)
+	plusBtn.ZIndex = 15
+	plusBtn.Parent = row
+	Instance.new("UICorner", plusBtn).CornerRadius = UDim.new(0, 6)
+
+	FN.trackConn(minusBtn.MouseButton1Click:Connect(function()
+		if not State.unloaded and onDelta then onDelta(-1, valLbl) end
+	end))
+	FN.trackConn(plusBtn.MouseButton1Click:Connect(function()
+		if not State.unloaded and onDelta then onDelta(1, valLbl) end
+	end))
+
+	return valLbl
+end
+
+function FN.makeTwinButtonRow(leftText, rightText, onLeft, onRight)
+	local row = Instance.new("Frame")
+	row.LayoutOrder = FN.nextOrder()
+	row.Size = UDim2.new(1, 0, 0, 28)
+	row.BackgroundTransparency = 1
+	row.ZIndex = 12
+	row.Parent = UI.listHolder
+
+	local leftBtn = Instance.new("TextButton")
+	leftBtn.Size = UDim2.new(0.5, -3, 1, 0)
+	leftBtn.Position = UDim2.new(0, 0, 0, 0)
+	leftBtn.BackgroundColor3 = Color3.fromRGB(36, 30, 54)
+	leftBtn.BorderSizePixel = 0
+	leftBtn.Text = leftText
+	leftBtn.Font = Enum.Font.GothamBold
+	leftBtn.TextSize = 10
+	leftBtn.TextColor3 = Color3.fromRGB(232, 226, 250)
+	leftBtn.ZIndex = 15
+	leftBtn.Parent = row
+	Instance.new("UICorner", leftBtn).CornerRadius = UDim.new(0, 6)
+
+	local rightBtn = Instance.new("TextButton")
+	rightBtn.Size = UDim2.new(0.5, -3, 1, 0)
+	rightBtn.Position = UDim2.new(0.5, 3, 0, 0)
+	rightBtn.BackgroundColor3 = Color3.fromRGB(36, 30, 54)
+	rightBtn.BorderSizePixel = 0
+	rightBtn.Text = rightText
+	rightBtn.Font = Enum.Font.GothamBold
+	rightBtn.TextSize = 10
+	rightBtn.TextColor3 = Color3.fromRGB(232, 226, 250)
+	rightBtn.ZIndex = 15
+	rightBtn.Parent = row
+	Instance.new("UICorner", rightBtn).CornerRadius = UDim.new(0, 6)
+
+	FN.trackConn(leftBtn.MouseButton1Click:Connect(function()
+		if not State.unloaded and onLeft then onLeft(leftBtn) end
+	end))
+	FN.trackConn(rightBtn.MouseButton1Click:Connect(function()
+		if not State.unloaded and onRight then onRight(rightBtn) end
+	end))
+
+	return leftBtn, rightBtn
+end
+
+function FN.makeSectionLabel(textStr)
+	local lbl = Instance.new("TextLabel")
+	lbl.LayoutOrder = FN.nextOrder()
+	lbl.Size = UDim2.new(1, 0, 0, 16)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = "  " .. textStr
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 10
+	lbl.TextColor3 = Color3.fromRGB(148, 138, 180)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.ZIndex = 13
+	lbl.Parent = UI.listHolder
+	return lbl
+end
+
+function FN.makeActionBtn(label, txtColor, bgColor, cb)
+	local btn = Instance.new("TextButton")
+	btn.LayoutOrder = FN.nextOrder()
+	btn.Size = UDim2.new(1, 0, 0, 28)
+	btn.BackgroundColor3 = bgColor or Color3.fromRGB(32, 24, 52)
+	btn.BorderSizePixel = 0
+	btn.Text = label
+	btn.Font = Enum.Font.GothamBlack
+	btn.TextSize = 10
+	btn.TextColor3 = txtColor
+	btn.ZIndex = 15
+	btn.Parent = UI.listHolder
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
+	FN.trackConn(btn.MouseButton1Click:Connect(function()
+		if not State.unloaded and cb then cb(btn) end
+	end))
+	return btn
+end
+
+function FN.refreshNetStickBadge()
+	if not UI.nsBadge or not UI.nsBadge.Parent then return end
+	if savedSettings.netStick then
+		UI.nsBadge.Text = "NS ON"
+		UI.nsBadge.BackgroundColor3 = Color3.fromRGB(76, 29, 149)
+		UI.nsBadge.TextColor3 = Color3.fromRGB(233, 213, 255)
+	else
+		UI.nsBadge.Text = "NS OFF"
+		UI.nsBadge.BackgroundColor3 = Color3.fromRGB(38, 34, 52)
+		UI.nsBadge.TextColor3 = Color3.fromRGB(162, 154, 186)
+	end
+end
+
+function FN.applyNetStickMoveUI(moveName, skipSave)
+	local valid = FN.isValidNetStickMove(moveName) and moveName or "Spike"
+	savedSettings.netStickSpikeMove = valid
+	if UI.netStickMoveBtn then
+		UI.netStickMoveBtn.Text = "MOVE: " .. string.upper(valid)
+		if valid == "Spike" then
+			UI.netStickMoveBtn.BackgroundColor3 = Color3.fromRGB(88, 28, 135)
+		elseif valid == "Set" then
+			UI.netStickMoveBtn.BackgroundColor3 = Color3.fromRGB(29, 78, 216)
+		elseif valid == "Receive" then
+			UI.netStickMoveBtn.BackgroundColor3 = Color3.fromRGB(15, 118, 110)
+		else
+			UI.netStickMoveBtn.BackgroundColor3 = Color3.fromRGB(67, 56, 202)
+		end
+	end
+	if not skipSave then FN.persistSettings() end
+end
+
+function FN.refreshNetStickOptionButtons()
+	if UI.nsUnitBtn then
+		UI.nsUnitBtn.Text = savedSettings.netStickUseUnit and "VEC: UNIT" or "VEC: RAW"
+		UI.nsUnitBtn.BackgroundColor3 = savedSettings.netStickUseUnit and Color3.fromRGB(58, 42, 92) or Color3.fromRGB(88, 42, 68)
+	end
+	if UI.nsMoveZeroBtn then
+		UI.nsMoveZeroBtn.Text = savedSettings.netStickMoveZero and "MOVE: 0" or "MOVE: 0.05"
+		UI.nsMoveZeroBtn.BackgroundColor3 = savedSettings.netStickMoveZero and Color3.fromRGB(58, 42, 92) or Color3.fromRGB(30, 64, 96)
+	end
+end
+
+function FN.applyAimModeUI(modeVal, skipSave)
+	local m = FN.isValidAimMode(modeVal) and modeVal or "AUTO"
+	savedSettings.courtAimMode = m
+	FN.clearAimCacheNet()
+	if UI.aimModeBtn then
+		UI.aimModeBtn.Text = "AIM: " .. m
+		UI.aimModeBtn.BackgroundColor3 = (m == "CAM") and Color3.fromRGB(29, 78, 216) or Color3.fromRGB(54, 40, 88)
+	end
+	if not skipSave then FN.persistSettings() end
+end
+
+function FN.refreshInvertBtn()
+	if UI.invertBtn then
+		UI.invertBtn.Text = savedSettings.courtInvert and "DAO: BAT" or "DAO: TAT"
+		UI.invertBtn.BackgroundColor3 = savedSettings.courtInvert and Color3.fromRGB(109, 40, 217) or Color3.fromRGB(36, 30, 54)
+	end
+end
+
+function FN.applyTeamSelection(teamVal, skipSave)
+	State.selectedTeam = (teamVal == 2) and 2 or 1
+	State.homeAnchorCF = nil
+	aimCache.anchorPos = nil
+	FN.clearAimCacheNet()
+	if UI.teamModeBtn then
+		UI.teamModeBtn.Text = (State.selectedTeam == 1) and "TEAM 1" or "TEAM 2"
+		UI.teamModeBtn.BackgroundColor3 = (State.selectedTeam == 1) and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(185, 28, 28)
+	end
+	if not skipSave then
+		savedSettings.team = State.selectedTeam
+		FN.persistSettings()
+	end
+end
+
+-- ==================== KHOI TAO CAC HANG MENU ====================
+FN.makeSectionLabel("FARM & COMBAT")
+
+UI.autoFarmOn, UI.setAutoFarmState = FN.createMenuRow("Auto Farm", function(isOn, skipSave)
+	if not skipSave then
+		savedSettings.autoFarm = isOn
+		FN.persistSettings()
+	end
+	FN.resetMatchState(true)
+	State.homeAnchorCF = nil
+	aimCache.anchorPos = nil
+	if isOn then
+		FN.ensureBlockRemotes(true)
+	else
+		FN.applyHumanoidAndCameraStabilizer(false)
+		FN.setCharacterNoPush(player.Character, false)
+		if Remotes.Jump and Remotes.Jump.Parent then
+			pcall(function()
+				if Remotes.Jump:IsA("RemoteFunction") then
+					Remotes.Jump:InvokeServer(false)
+				else
+					Remotes.Jump:FireServer(false)
+				end
+			end)
+		end
+		local c = player.Character
+		local hrp = c and c:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			hrp.Anchored = false
+			hrp.CanCollide = true
+		end
+	end
+end)
+
+UI.autoBlockOn, UI.setAutoBlockState = FN.createMenuRow("Auto Block", function(isOn, skipSave)
+	if not skipSave then
+		savedSettings.autoBlock = isOn
+		FN.persistSettings()
+	end
+end)
+
+UI.autoSpikeOn, UI.setAutoSpikeState = FN.createMenuRow("Auto Spike / Set", function(isOn, skipSave)
+	if not skipSave then
+		savedSettings.autoSpike = isOn
+		FN.persistSettings()
+	end
+end)
+
+FN.makeSectionLabel("DINH LUOI (NET STICK)")
+
+UI.netStickOn, UI.setNetStickState = FN.createMenuRow("Dinh Luoi (Net Stick)", function(isOn, skipSave)
+	savedSettings.netStick = isOn
+	FN.refreshNetStickBadge()
+	if not skipSave then FN.persistSettings() end
+end)
+
+UI.netStickMoveBtn = FN.createCycleRow("Move Danh (Spike)", Color3.fromRGB(88, 28, 135), function()
+	local idx = 1
+	for i, name in ipairs(CFG.NET_STICK_MOVE_LIST) do
+		if name == savedSettings.netStickSpikeMove then
+			idx = i
+			break
+		end
+	end
+	local nextName = CFG.NET_STICK_MOVE_LIST[(idx % #CFG.NET_STICK_MOVE_LIST) + 1]
+	FN.applyNetStickMoveUI(nextName, false)
+end)
+
+UI.hValLbl = FN.createStepperRow("Luc Ngang (H)", string.format("%.2f", savedSettings.netStickH), function(delta, lbl)
+	savedSettings.netStickH = math.clamp(math.floor((savedSettings.netStickH + delta * 0.02) * 100 + 0.5) / 100, 0.02, 0.60)
+	lbl.Text = string.format("%.2f", savedSettings.netStickH)
+	FN.persistSettings()
+end)
+
+UI.yValLbl = FN.createStepperRow("Luc Doc (Y)", string.format("%.2f", savedSettings.netStickY), function(delta, lbl)
+	savedSettings.netStickY = math.clamp(math.floor((savedSettings.netStickY + delta * 0.05) * 100 + 0.5) / 100, 0.10, 1.00)
+	lbl.Text = string.format("%.2f", savedSettings.netStickY)
+	FN.persistSettings()
+end)
+
+UI.nsUnitBtn, UI.nsMoveZeroBtn = FN.makeTwinButtonRow(
+	"VEC: UNIT",
+	"MOVE: 0",
+	function()
+		savedSettings.netStickUseUnit = not savedSettings.netStickUseUnit
+		FN.refreshNetStickOptionButtons()
+		FN.persistSettings()
+	end,
+	function()
+		savedSettings.netStickMoveZero = not savedSettings.netStickMoveZero
+		FN.refreshNetStickOptionButtons()
+		FN.persistSettings()
+	end
+)
+
+FN.makeSectionLabel("AIM SAN & HE THONG")
+
+UI.aimModeBtn = FN.createCycleRow("Huong Aim San", Color3.fromRGB(54, 40, 88), function()
+	local idx = 1
+	for i, name in ipairs(CFG.AIM_MODE_LIST) do
+		if name == savedSettings.courtAimMode then
+			idx = i
+			break
+		end
+	end
+	local nextMode = CFG.AIM_MODE_LIST[(idx % #CFG.AIM_MODE_LIST) + 1]
+	FN.applyAimModeUI(nextMode, false)
+end)
+
+UI.invertBtn, UI.lockCamBtn = FN.makeTwinButtonRow(
+	"DAO: TAT",
+	"CHOT CAM",
+	function()
+		savedSettings.courtInvert = not savedSettings.courtInvert
+		FN.refreshInvertBtn()
+		FN.persistSettings()
+	end,
+	function(btn)
+		local cam = workspace.CurrentCamera
+		if cam then
+			local lv = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+			if lv.Magnitude > 0.05 then
+				local u = lv.Unit
+				savedSettings.customAimX = u.X
+				savedSettings.customAimZ = u.Z
+				savedSettings.courtAimMode = "CAM"
+				FN.applyAimModeUI("CAM", false)
+				btn.Text = "DA CHOT!"
+				task.delay(0.9, function()
+					if btn and btn.Parent then btn.Text = "CHOT CAM" end
+				end)
+			end
+		end
+	end
+)
+
+UI.fixLagOn, UI.setFixLagState = FN.createMenuRow("Giam Lag", function(isOn, skipSave)
+	if not skipSave then
+		savedSettings.fixLag = isOn
+		FN.persistSettings()
+	end
+	if isOn then
+		FN.applyStrongFixLagNow()
+	else
+		FN.restoreFromFixLag()
+	end
+end)
+
+UI.teamModeBtn = FN.createCycleRow("Chon Team", Color3.fromRGB(37, 99, 235), function()
+	FN.applyTeamSelection((State.selectedTeam == 1) and 2 or 1, false)
+end)
+
+-- ==================== DIEU KHIEN MENU & KEO THA ====================
+function FN.clampMenuInsideViewport()
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(800, 450)
+	local s = (UI.uiScale.Scale > 0) and UI.uiScale.Scale or 1
+	local vw, vh = vp.X / s, vp.Y / s
+	local hw, hh = (UI.main.Size.X.Offset * 0.5) + 6, (UI.main.Size.Y.Offset * 0.5) + 6
+	UI.main.Position = UDim2.new(
+		0, math.clamp(UI.main.Position.X.Offset, hw, math.max(hw, vw - hw)),
+		0, math.clamp(UI.main.Position.Y.Offset, hh, math.max(hh, vh - hh))
+	)
+end
+FN.clampMenuInsideViewport()
+
+if workspace.CurrentCamera then
+	FN.trackConn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		FN.updateUIScale()
+		FN.placeCircleBelowRoblox()
+		FN.clampMenuInsideViewport()
+	end))
+end
+
+function FN.toggleMenuInstant()
+	if State.unloaded then return end
+	local now = os.clock()
+	if (now - State.lastToggleClock) < 0.06 then return end
+	State.lastToggleClock = now
+	State.menuVisible = not State.menuVisible
+	if State.menuVisible then
+		if UI.sg.Parent ~= UI.pGui then UI.sg.Parent = UI.pGui end
+		UI.sg.Enabled = true
+		UI.main.ZIndex = 45
+		FN.clampMenuInsideViewport()
+		UI.main.Visible = true
+	else
+		UI.main.Visible = false
+	end
+end
+
+FN.makeActionBtn("REJOIN SERVER", Color3.fromRGB(216, 180, 254), Color3.fromRGB(36, 22, 62), function(btn)
+	btn.Text = "REJOINING..."
+	FN.persistSettings()
+	FN.queueScriptAfterTeleport()
+	pcall(function()
+		if #Players:GetPlayers() <= 1 then
+			TeleportService:Teleport(game.PlaceId, player)
+		else
+			TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+		end
+	end)
+	task.delay(1.5, function()
+		pcall(function()
+			TeleportService:Teleport(game.PlaceId, player)
+		end)
+	end)
+end)
+
+FN.makeActionBtn("UNLOAD SCRIPT", Color3.fromRGB(249, 168, 212), Color3.fromRGB(52, 22, 42), function()
+	if State.unloaded then return end
+	State.unloaded = true
+	UI.setAutoFarmState(false, true)
+	UI.setFixLagState(false, true)
+	FN.applyHumanoidAndCameraStabilizer(false)
+	FN.setCharacterNoPush(player.Character, false)
+	FN.restoreFromFixLag()
+	FN.resetMatchState(true)
+	State.cachedHRP = nil
+	for _, conn in ipairs(State.connections) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(State.connections)
+	if UI.sg then pcall(function() UI.sg:Destroy() end) end
+end)
+
+function FN.makeDraggableFrame(handle, target, canToggle)
+	local holding, dragging, toggled = false, false, false
+	local startPosScreen, startFramePos = Vector2.zero, target.Position
+	local dragThreshold = ENV.isMobileOnly and 18 or 14
+
+	FN.trackConn(handle.InputBegan:Connect(function(inp)
+		if State.unloaded then return end
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			holding, dragging, toggled = true, false, false
+			startPosScreen = Vector2.new(inp.Position.X, inp.Position.Y)
+			startFramePos = target.Position
+		end
+	end))
+
+	FN.trackConn(handle.InputEnded:Connect(function(inp)
+		if State.unloaded then return end
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			if canToggle and holding and (not dragging) and (not toggled) then
+				toggled = true
+				FN.toggleMenuInstant()
+			elseif holding and dragging then
+				FN.clampMenuInsideViewport()
+			end
+			holding, dragging = false, false
+		end
+	end))
+
+	FN.trackConn(UserInputService.InputChanged:Connect(function(inp)
+		if State.unloaded or not holding then return end
+		if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+			local delta = Vector2.new(inp.Position.X, inp.Position.Y) - startPosScreen
+			if canToggle and delta.Magnitude > dragThreshold then
+				dragging = true
+			end
+			if (not canToggle) or dragging then
+				local s = (UI.uiScale.Scale > 0) and UI.uiScale.Scale or 1
+				target.Position = UDim2.new(
+					startFramePos.X.Scale, startFramePos.X.Offset + (delta.X / s),
+					startFramePos.Y.Scale, startFramePos.Y.Offset + (delta.Y / s)
+				)
+			end
+		end
+	end))
+
+	if canToggle then
+		FN.trackConn(UI.circleBtn.MouseButton1Click:Connect(function()
+			if (not State.unloaded) and (not dragging) and (not toggled) then
+				toggled = true
+				FN.toggleMenuInstant()
+			end
+		end))
+	end
+end
+
+FN.makeDraggableFrame(UI.header, UI.main, false)
+FN.makeDraggableFrame(UI.circleBtn, UI.circleBtn, true)
+
+-- ==================== ANTI-AFK & SU KIEN NHAN VAT ====================
+function FN.triggerAntiAfk(forceNow)
+	if State.unloaded then return end
+	local now = os.clock()
+	if (not forceNow) and (now - State.lastAntiAfkTick < 25) then return end
+	State.lastAntiAfkTick = now
+	pcall(function()
+		local cam = workspace.CurrentCamera
+		if cam then
+			State.afkYawSign = -State.afkYawSign
+			cam.CFrame = cam.CFrame * CFrame.Angles(0, State.afkYawSign * 0.0001, 0)
+		end
+	end)
+end
+
+FN.trackConn(player.Idled:Connect(function()
+	if not State.unloaded then FN.triggerAntiAfk(true) end
+end))
+
+FN.trackConn(player.CharacterAdded:Connect(function(char)
+	if not State.unloaded then
+		FN.resetMatchState(true)
+		State.homeAnchorCF = nil
+		aimCache.anchorPos = nil
+		State.cachedHRP = char:WaitForChild("HumanoidRootPart", 3)
+		FN.ensureBlockRemotes(true)
+		task.wait(0.5)
+		FN.triggerAntiAfk(true)
+	end
+end))
+
+FN.trackConn(player:GetAttributeChangedSignal("InGame"):Connect(function()
+	if State.unloaded then return end
+	FN.resetMatchState(true)
+	State.homeAnchorCF = nil
+	aimCache.anchorPos = nil
+	if player:GetAttribute("InGame") == true then
+		FN.ensureBlockRemotes(true)
+	end
+end))
+
+FN.trackConn(player:GetAttributeChangedSignal("Playing"):Connect(function()
+	if State.unloaded then return end
+	FN.resetMatchState(true)
+	State.homeAnchorCF = nil
+	aimCache.anchorPos = nil
+	if player:GetAttribute("Playing") == true then
+		FN.ensureBlockRemotes(true)
+	end
+end))
+
+-- ==================== QUET & THEO DOI BONG ====================
+function FN.readLiveBallId(rootObj, partObj)
+	local id = (rootObj and (rootObj:GetAttribute("ServerId") or rootObj:GetAttribute("Id")))
+		or (partObj and (partObj:GetAttribute("ServerId") or partObj:GetAttribute("Id")))
+	if (not id or id == 0) and rootObj then
+		id = tonumber(string.match(rootObj.Name, "^CLIENT_BALL_(%d+)"))
+	end
+	if (not id or id == 0) and partObj then
+		id = tonumber(string.match(partObj.Name, "^CLIENT_BALL_(%d+)"))
+	end
+	return tonumber(id) or 0
+end
+
+function FN.findBestBallPart(rootObj)
+	if not rootObj or not rootObj.Parent then return nil end
+	if rootObj:IsA("BasePart") then return rootObj end
+	local preferred = rootObj:FindFirstChild("Ball")
+		or rootObj:FindFirstChild("Main")
+		or rootObj:FindFirstChild("Core")
+		or rootObj:FindFirstChild("PrimaryPart")
+	if preferred and preferred:IsA("BasePart") then return preferred end
+	if rootObj:IsA("Model") and rootObj.PrimaryPart then return rootObj.PrimaryPart end
+	local bestPart = nil
+	local bestVolume = -1
+	for _, desc in ipairs(rootObj:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			local vol = desc.Size.X * desc.Size.Y * desc.Size.Z
+			if vol > bestVolume then
+				bestVolume = vol
+				bestPart = desc
+			end
+		end
+	end
+	return bestPart or rootObj:FindFirstChildWhichIsA("BasePart", true)
+end
+
+function FN.extractBallFromInstance(v)
+	if not v or not v.Parent then return nil, nil, 0 end
+	local targetRoot = nil
+	local cur = v
+	while cur and cur ~= workspace do
+		local n = cur.Name
+		if string.find(n, "BALL", 1, true) then
+			targetRoot = cur
+			break
+		end
+		cur = cur.Parent
+	end
+	if not targetRoot then return nil, nil, 0 end
+
+	local part = FN.findBestBallPart(targetRoot)
+	if part then
+		local id = FN.readLiveBallId(targetRoot, part)
+		if id == 0 then id = 1 end
+		if targetRoot.Parent and targetRoot.Parent ~= workspace then
+			State.ballContainerHint = targetRoot.Parent
+		end
+		return part, targetRoot, id
+	end
+	return nil, nil, 0
+end
+
+function FN.isBallAlive(part, root)
+	if not part or not part.Parent or not part:IsDescendantOf(workspace) then return false end
+	if root and (not root.Parent or not root:IsDescendantOf(workspace)) then return false end
+	return true
+end
+
+function FN.registerBallCandidate(v)
+	local part, root, id = FN.extractBallFromInstance(v)
+	if part and id ~= 0 and FN.isBallAlive(part, root) then
+		if id ~= State.cachedBallId or part ~= State.cachedBallPart then
+			State.hadContactThisPoint = false
+			State.lastBlockFireClock = 0
+			State.lastSpikeFireClock = 0
+			State.pendingCombatCalls = 0
+		end
+		State.cachedBallPart = part
+		State.cachedBallRoot = root
+		State.cachedBallId = id
+		State.lastBallSeenClock = os.clock()
+		FN.makeBallNonCollidable(part)
+		return true
+	end
+	return false
+end
+
+FN.trackConn(workspace.ChildAdded:Connect(function(v)
+	if not State.unloaded then FN.registerBallCandidate(v) end
+end))
+
+FN.trackConn(workspace.ChildRemoved:Connect(function(v)
+	if not State.unloaded and State.cachedBallPart
+		and (v == State.cachedBallPart or v == State.cachedBallRoot or v:IsAncestorOf(State.cachedBallPart))
+	then
+		State.cachedBallPart = nil
+		State.cachedBallRoot = nil
+		State.cachedBallId = 0
+		State.lastActiveBallId = 0
+		State.hadContactThisPoint = false
+		State.lastBlockFireClock = 0
+		State.lastSpikeFireClock = 0
+		FN.applyHumanoidAndCameraStabilizer(false)
+	end
+end))
+
+FN.trackConn(workspace.DescendantAdded:Connect(function(v)
+	if State.unloaded then return end
+	if string.find(v.Name, "BALL", 1, true) or (v.Parent and string.find(v.Parent.Name, "BALL", 1, true)) then
+		FN.registerBallCandidate(v)
+	end
+	if UI.fixLagOn() then
+		local now = os.clock()
+		if (now - State.lastDescendantLagClock) >= 0.02 then
+			State.lastDescendantLagClock = now
+			pcall(function() FN.recordAndApplyFixLagToInstance(v) end)
+		end
+	end
+end))
+
+function FN.scanShallowForBall(container)
+	if not container or not container.Parent then return nil, nil, 0 end
+	local bestPart, bestRoot, bestId = nil, nil, 0
+	for _, child in ipairs(container:GetChildren()) do
+		local part, root, id = FN.extractBallFromInstance(child)
+		if part and id ~= 0 and FN.isBallAlive(part, root) then
+			if id >= bestId then
+				bestPart, bestRoot, bestId = part, root, id
+			end
+		end
+	end
+	return bestPart, bestRoot, bestId
+end
+
+function FN.getBall()
+	if State.cachedBallPart and FN.isBallAlive(State.cachedBallPart, State.cachedBallRoot) then
+		local liveId = FN.readLiveBallId(State.cachedBallRoot, State.cachedBallPart)
+		if liveId ~= 0 then State.cachedBallId = liveId end
+		if State.cachedBallId ~= 0 then
+			State.lastBallSeenClock = os.clock()
+			return State.cachedBallPart, State.cachedBallId
+		end
+	end
+
+	State.cachedBallPart = nil
+	State.cachedBallRoot = nil
+	State.cachedBallId = 0
+
+	if State.ballContainerHint and State.ballContainerHint.Parent then
+		local part, root, id = FN.scanShallowForBall(State.ballContainerHint)
+		if part and id ~= 0 then
+			State.cachedBallPart, State.cachedBallRoot, State.cachedBallId = part, root, id
+			State.lastBallSeenClock = os.clock()
+			return part, id
+		end
+	end
+
+	local part, root, id = FN.scanShallowForBall(workspace)
+	if part and id ~= 0 then
+		State.cachedBallPart, State.cachedBallRoot, State.cachedBallId = part, root, id
+		State.lastBallSeenClock = os.clock()
+		return part, id
+	end
+
+	for _, child in ipairs(workspace:GetChildren()) do
+		if child:IsA("Folder") or child:IsA("Model") then
+			local fPart, fRoot, fId = FN.scanShallowForBall(child)
+			if fPart and fId ~= 0 then
+				State.cachedBallPart, State.cachedBallRoot, State.cachedBallId = fPart, fRoot, fId
+				State.lastBallSeenClock = os.clock()
+				return fPart, fId
+			end
+		end
+	end
+
+	return nil, 0
+end
+
+function FN.getHRP()
+	if State.cachedHRP and State.cachedHRP.Parent then return State.cachedHRP end
+	local c = player.Character
+	State.cachedHRP = c and c:FindFirstChild("HumanoidRootPart")
+	return State.cachedHRP
+end
+
+function FN.getTimestamp()
+	local ok, t = pcall(function() return workspace:GetServerTimeNow() end)
+	return (ok and typeof(t) == "number") and t or os.clock()
+end
+
+function FN.captureHomeAnchorIfSafe(hrp)
+	if State.homeAnchorCF then return end
+	if not hrp or not hrp.Parent then return end
+	local pos = hrp.Position
+	if pos.Magnitude > 5 and pos.Magnitude < 250 and math.abs(pos.Y) < 120 then
+		State.homeAnchorCF = hrp.CFrame
+		aimCache.anchorPos = pos
+		FN.clearAimCacheNet()
+	end
+end
+
+function FN.teleportBackToOwnCourt(hrp)
+	if not hrp or not hrp.Parent or not State.homeAnchorCF then return end
+	FN.applyHumanoidAndCameraStabilizer(false)
+	FN.setCharacterNoPush(player.Character, false)
+	pcall(function()
+		hrp.Anchored = false
+		hrp.CanCollide = true
+		if (hrp.Position - State.homeAnchorCF.Position).Magnitude > 0.6 then
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.CFrame = State.homeAnchorCF
+		end
+	end)
+end
+
+function FN.getBallCenterPos(ball)
+	if ball and ball:IsA("BasePart") then return ball.CFrame.Position end
+	if State.cachedBallRoot and State.cachedBallRoot:IsA("Model") then return State.cachedBallRoot:GetPivot().Position end
+	return ball.Position
+end
+
+-- ==================== HE THONG DOAN BONG ====================
+function FN.toVec3(v)
+	local t = typeof(v)
+	if t == "Vector3" then return v end
+	if t == "CFrame" then return v.Position end
+	if t == "table" then
+		local p = v.Position or v.Pos or v.CFrame or v.Origin
+		if typeof(p) == "Vector3" then return p end
+		if typeof(p) == "CFrame" then return p.Position end
+		if v.X and v.Y and v.Z then return Vector3.new(v.X, v.Y, v.Z) end
+	end
+	return nil
+end
+
+function FN.ingestBallRemoteArgs(a1, a2, a3)
+	local foundId = 0
+	local foundPos, foundVel = nil, nil
+
+	for _, item in ipairs({ a1, a2, a3 }) do
+		if item ~= nil then
+			local t = typeof(item)
+			if t == "number" and item > 0 and item < 1e9 and foundId == 0 then
+				foundId = item // 1
+			elseif t == "table" then
+				local idCand = item.BallId or item.Id or item.ServerId
+				if typeof(idCand) == "number" and idCand > 0 then foundId = idCand end
+				foundPos = foundPos or FN.toVec3(item.Position or item.Pos or item.CFrame or item.Origin)
+				foundVel = foundVel or FN.toVec3(item.Velocity or item.Vel or item.LinearVelocity)
+			else
+				local v = FN.toVec3(item)
+				if v then
+					if not foundPos then
+						foundPos = v
+					elseif not foundVel then
+						foundVel = v
+					end
+				end
+			end
+		end
+	end
+
+	if foundPos or foundVel or foundId ~= 0 then
+		if foundId ~= 0 then Pred.remoteBallId = foundId end
+		if foundPos then Pred.remoteBallPos = foundPos end
+		if foundVel then Pred.remoteBallVel = foundVel end
+		Pred.remoteLastUpdateClock = os.clock()
+	end
+end
+
+function FN.hookBallServiceRemotes()
+	local ok, svc = pcall(function()
+		return RS.Packages._Index["sleitnick_knit@1.7.0"].knit.Services.BallService
+	end)
+	if not ok or not svc then return end
+	local reFolder = svc:FindFirstChild("RE")
+	if not reFolder then return end
+	for _, child in ipairs(reFolder:GetChildren()) do
+		if child:IsA("RemoteEvent") then
+			FN.trackConn(child.OnClientEvent:Connect(function(a1, a2, a3)
+				if not State.unloaded and UI.autoFarmOn() then
+					FN.ingestBallRemoteArgs(a1, a2, a3)
+				end
+			end))
+		end
+	end
+end
+FN.hookBallServiceRemotes()
+
+function FN.getEstimatedPing()
+	local ok, pingSec = pcall(function() return player:GetNetworkPing() end)
+	if ok and typeof(pingSec) == "number" and pingSec > 0 then
+		return math.clamp(pingSec, 0.015, 0.22)
+	end
+	return ENV.isCloudEnv and 0.06 or 0.04
+end
+
+function FN.getPredictedBallTarget(ball, bid)
+	local now = os.clock()
+	local rawPos = FN.getBallCenterPos(ball)
+
+	if bid ~= Pred.lastTrackedBid then
+		Pred.lastTrackedBid = bid
+		Pred.prevSamplePos = rawPos
+		Pred.prevSampleClock = now
+		Pred.trackedVel = Vector3.zero
+	end
+
+	local dt = now - Pred.prevSampleClock
+	if Pred.prevSamplePos and dt > 0.002 and dt < 0.25 then
+		local instVel = (rawPos - Pred.prevSamplePos) / dt
+		if instVel.Magnitude < 320 then
+			Pred.trackedVel = Pred.trackedVel:Lerp(instVel, 0.65)
+		end
+	end
+	Pred.prevSamplePos = rawPos
+	Pred.prevSampleClock = now
+
+	local partVel = (ball:IsA("BasePart") and ball.AssemblyLinearVelocity) or Vector3.zero
+	local usePos = rawPos
+	local useVel = (partVel.Magnitude > 1) and partVel or Pred.trackedVel
+
+	if (now - Pred.remoteLastUpdateClock) < 0.08 and (Pred.remoteBallId == 0 or Pred.remoteBallId == bid) then
+		if Pred.remoteBallPos and (Pred.remoteBallPos - rawPos).Magnitude < 45 then
+			usePos = rawPos:Lerp(Pred.remoteBallPos, 0.5)
+		end
+		if Pred.remoteBallVel and Pred.remoteBallVel.Magnitude > 1 then
+			useVel = Pred.remoteBallVel
+		end
+	end
+
+	local lookAhead = savedSettings.netStick
+		and math.clamp((FN.getEstimatedPing() * 0.65) + 0.012, 0.01, 0.08)
+		or (FN.getEstimatedPing() + 0.03)
+	local g = (workspace.Gravity or 196.2) * 0.45
+	local predX = usePos.X + (useVel.X * lookAhead)
+	local predY = usePos.Y + (useVel.Y * lookAhead) - (0.5 * g * lookAhead * lookAhead)
+	local predZ = usePos.Z + (useVel.Z * lookAhead)
+
+	local minFloorY = (State.homeAnchorCF and (State.homeAnchorCF.Position.Y - 1.5)) or 1.5
+	if predY < minFloorY then predY = minFloorY end
+
+	return Vector3.new(predX, predY, predZ)
+end
+
+-- ==================== DO LUOI & HUONG AIM SAN (SO24-V3) ====================
+function FN.safeUnitFlat(vec, fallback)
+	local f = Vector3.new(vec.X, 0, vec.Z)
+	if f.Magnitude > 0.001 then
+		return f.Unit
+	end
+	return fallback or Vector3.new(0, 0, -1)
+end
+
+function FN.isNetPartName(nameLower)
+	if not nameLower:find("net", 1, true) then return false end
+	if nameLower:find("planet", 1, true)
+		or nameLower:find("magnet", 1, true)
+		or nameLower:find("cabinet", 1, true)
+		or nameLower:find("network", 1, true)
+		or nameLower:find("internet", 1, true)
+	then
+		return false
+	end
+	return true
+end
+
+function FN.detectNetCrossDirection(refPos)
+	local now = os.clock()
+	if aimCache.netPart and aimCache.netPart.Parent and aimCache.netCrossDir then
+		local toNet = aimCache.netPart.Position - refPos
+		local dir = FN.safeUnitFlat(aimCache.netCrossDir, Vector3.new(0, 0, -1))
+		if dir:Dot(Vector3.new(toNet.X, 0, toNet.Z)) < 0 then
+			dir = -dir
+		end
+		aimCache.netCrossDir = dir
+		return dir
+	end
+
+	if (now - aimCache.lastNetScanClock) < 1.5 then
+		return aimCache.netCrossDir
+	end
+	aimCache.lastNetScanClock = now
+
+	local bestPart = nil
+	local bestDist = 180
+	local bestNormal = nil
+
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			local n = string.lower(obj.Name)
+			local pn = obj.Parent and string.lower(obj.Parent.Name) or ""
+			if FN.isNetPartName(n) or FN.isNetPartName(pn) then
+				local sz = obj.Size
+				local maxHoriz = math.max(sz.X, sz.Z)
+				local minHoriz = math.min(sz.X, sz.Z)
+				if maxHoriz >= 10 and minHoriz <= 5.5 and sz.Y >= 1.5 then
+					local d = (obj.Position - refPos).Magnitude
+					if d < bestDist then
+						bestDist = d
+						local cf = obj.CFrame
+						local localNormal = (sz.X <= sz.Z) and cf.RightVector or cf.LookVector
+						local normalFlat = FN.safeUnitFlat(localNormal, Vector3.new(0, 0, -1))
+						local toNetFlat = Vector3.new(obj.Position.X - refPos.X, 0, obj.Position.Z - refPos.Z)
+						if normalFlat:Dot(toNetFlat) < 0 then
+							normalFlat = -normalFlat
+						end
+						bestPart = obj
+						bestNormal = normalFlat
+					end
+				end
+			end
+		end
+	end
+
+	if bestPart and bestNormal then
+		aimCache.netPart = bestPart
+		aimCache.netPos = bestPart.Position
+		aimCache.netCrossDir = bestNormal
+		return bestNormal
+	end
+
+	return nil
+end
+
+function FN.getCourtAimDirection(ball, hrp, fallbackLook)
+	local refPos = aimCache.anchorPos or (hrp and hrp.Position) or Vector3.zero
+	local mode = savedSettings.courtAimMode
+	local dir = nil
+
+	if mode == "CAM" then
+		local custom = Vector3.new(savedSettings.customAimX, 0, savedSettings.customAimZ)
+		if custom.Magnitude > 0.05 then
+			dir = custom.Unit
+		else
+			local cam = workspace.CurrentCamera
+			if cam then
+				dir = FN.safeUnitFlat(cam.CFrame.LookVector, fallbackLook)
+			end
+		end
+	elseif mode == "Z" then
+		local baseZ = (State.selectedTeam == 1) and -1 or 1
+		dir = Vector3.new(0, 0, baseZ)
+	elseif mode == "X" then
+		local baseX = (State.selectedTeam == 1) and -1 or 1
+		dir = Vector3.new(baseX, 0, 0)
+	else
+		local netCross = FN.detectNetCrossDirection(refPos)
+		if netCross then
+			dir = netCross
+		else
+			local baseZ = (State.selectedTeam == 1) and -1 or 1
+			dir = FN.safeUnitFlat(fallbackLook or Vector3.new(0, 0, baseZ), Vector3.new(0, 0, baseZ))
+		end
+	end
+
+	dir = FN.safeUnitFlat(dir or fallbackLook or Vector3.new(0, 0, -1), Vector3.new(0, 0, -1))
+	if savedSettings.courtInvert then
+		dir = -dir
+	end
+	return dir
+end
+
+-- ==================== NET STICK VECTOR & COMBAT ACTIONS ====================
+function FN.nextKey(prefix)
+	State.keySeq += 1
+	return prefix .. tostring(State.keySeq) .. "_" .. tostring(math.random(100, 999))
+end
+
+function FN.getNetStickVector(flatAim)
+	local h = math.clamp(tonumber(savedSettings.netStickH) or 0.14, 0.02, 0.60)
+	local y = math.clamp(tonumber(savedSettings.netStickY) or 0.98, 0.10, 1.00)
+	local raw = Vector3.new(flatAim.X * h, y, flatAim.Z * h)
+	if savedSettings.netStickUseUnit then
+		return (raw.Magnitude > 0.001) and raw.Unit or CFG.UP_VEC
+	end
+	return raw
+end
+
+function FN.invokeRemoteSafe(remote, payload)
+	if not remote or not remote.Parent then return end
+	if remote:IsA("RemoteFunction") then
+		remote:InvokeServer(payload)
+	else
+		remote:FireServer(payload)
+	end
+end
+
+function FN.fireBlockBurst(bid, aimDir, ts)
+	if not bid or bid == 0 then return end
+	if not Remotes.CreateHitbox or not Remotes.CreateHitbox.Parent
+		or not Remotes.Interact or not Remotes.Interact.Parent
+	then
+		FN.ensureBlockRemotes(false)
+	end
+	if not Remotes.CreateHitbox or not Remotes.Interact then return end
+
+	local now = os.clock()
+	if (now - State.lastBlockFireClock) < CFG.BLOCK_COOLDOWN then return end
+	if State.pendingCombatCalls >= CFG.MAX_PENDING_COMBAT_CALLS then return end
+	State.lastBlockFireClock = now
+	State.hadContactThisPoint = true
+
+	local flatAim = FN.safeUnitFlat(aimDir, Vector3.new(0, 0, -1))
+	local blockTilt = savedSettings.netStick and FN.getNetStickVector(flatAim) or flatAim
+	local blockMove = (savedSettings.netStick and savedSettings.netStickMoveZero)
+		and Vector3.zero
+		or (savedSettings.netStick and (flatAim * 0.05) or flatAim)
+	local blockLook = savedSettings.netStick and blockTilt or flatAim
+
+	for _ = 1, CFG.BLOCK_BURST_COUNT do
+		if State.pendingCombatCalls >= CFG.MAX_PENDING_COMBAT_CALLS then break end
+		local key = FN.nextKey("Block")
+		local hitboxPayload = {
+			BallId = bid,
+			Charge = 0,
+			Key = key,
+			ClientTimestamp = ts,
+			Move = "Block",
+		}
+		local interactPayload = {
+			Charge = 0,
+			Move = "Block",
+			SpecialCharge = 0,
+			TiltDirection = blockTilt,
+			BallId = bid,
+			MoveDirection = blockMove,
+			Key = key,
+			From = "Client",
+			LookVector = blockLook,
+			Timestamp = ts,
+			ClientCanRunSpecial = false,
+			CustomClient = CFG.EMPTY_CUSTOM,
+		}
+		State.pendingCombatCalls += 1
+		task.spawn(function()
+			pcall(FN.invokeRemoteSafe, Remotes.CreateHitbox, hitboxPayload)
+			pcall(FN.invokeRemoteSafe, Remotes.Interact, interactPayload)
+			State.pendingCombatCalls = math.max(0, State.pendingCombatCalls - 1)
+		end)
+	end
+
+	if Remotes.UpdateTilt and Remotes.UpdateTilt.Parent and (now - State.lastUpdateTiltClock) >= 0.05 then
+		State.lastUpdateTiltClock = now
+		task.spawn(function()
+			pcall(FN.invokeRemoteSafe, Remotes.UpdateTilt, blockTilt)
+		end)
+	end
+end
+
+function FN.fireInstantSpikeBurst(bid, aimDir, ts)
+	if not bid or bid == 0 then return end
+	if not Remotes.CreateHitbox or not Remotes.CreateHitbox.Parent
+		or not Remotes.Interact or not Remotes.Interact.Parent
+	then
+		FN.ensureBlockRemotes(false)
+	end
+	if not Remotes.CreateHitbox or not Remotes.Interact then return end
+
+	local now = os.clock()
+	if (now - State.lastSpikeFireClock) < CFG.SPIKE_COOLDOWN then return end
+	if State.pendingCombatCalls >= CFG.MAX_PENDING_COMBAT_CALLS then return end
+	State.lastSpikeFireClock = now
+	State.hadContactThisPoint = true
+
+	local flatAim = FN.safeUnitFlat(aimDir, Vector3.new(0, 0, -1))
+	local spikeMoveName = savedSettings.netStick and (savedSettings.netStickSpikeMove or "Spike") or "Spike"
+	local spikeTilt = savedSettings.netStick
+		and FN.getNetStickVector(flatAim)
+		or Vector3.new(flatAim.X, -0.35, flatAim.Z).Unit
+	local spikeMoveDir = (savedSettings.netStick and savedSettings.netStickMoveZero)
+		and Vector3.zero
+		or (savedSettings.netStick and (flatAim * 0.05) or flatAim)
+	local spikeLook = savedSettings.netStick and spikeTilt or flatAim
+	local spikeCharge = savedSettings.netStick and 0 or 1
+	local spikeSpecialCharge = savedSettings.netStick and 0 or 1
+	local spikeCanSpecial = not savedSettings.netStick
+	local fromSource = (savedSettings.netStick and (spikeMoveName == "Set" or spikeMoveName == "Receive"))
+		and "Touch"
+		or "Client"
+
+	if Remotes.UpdateTilt and Remotes.UpdateTilt.Parent and (now - State.lastUpdateTiltClock) >= 0.03 then
+		State.lastUpdateTiltClock = now
+		task.spawn(function()
+			pcall(FN.invokeRemoteSafe, Remotes.UpdateTilt, spikeTilt)
+		end)
+	end
+
+	for _ = 1, CFG.SPIKE_BURST_COUNT do
+		if State.pendingCombatCalls >= CFG.MAX_PENDING_COMBAT_CALLS then break end
+		local key = FN.nextKey(spikeMoveName)
+		local hitboxPayload = {
+			BallId = bid,
+			Charge = spikeCharge,
+			Key = key,
+			ClientTimestamp = ts,
+			Move = spikeMoveName,
+		}
+		local interactPayload = {
+			Charge = spikeCharge,
+			Move = spikeMoveName,
+			SpecialCharge = spikeSpecialCharge,
+			TiltDirection = spikeTilt,
+			BallId = bid,
+			MoveDirection = spikeMoveDir,
+			Key = key,
+			From = fromSource,
+			LookVector = spikeLook,
+			Timestamp = ts,
+			ClientCanRunSpecial = spikeCanSpecial,
+			CustomClient = CFG.EMPTY_CUSTOM,
+		}
+		State.pendingCombatCalls += 1
+		task.spawn(function()
+			pcall(FN.invokeRemoteSafe, Remotes.CreateHitbox, hitboxPayload)
+			pcall(FN.invokeRemoteSafe, Remotes.Interact, interactPayload)
+			State.pendingCombatCalls = math.max(0, State.pendingCombatCalls - 1)
+		end)
+	end
+end
+
+function FN.tryExecuteCombatAction(ball, bid, hrp)
+	if State.unloaded or not ball or not bid or bid == 0 or not hrp then return end
+	local ballPos = FN.getBallCenterPos(ball)
+	local dist = (ballPos - hrp.Position).Magnitude
+	local fallbackLook = (State.selectedTeam == 1) and Vector3.new(0, 0, -1) or Vector3.new(0, 0, 1)
+	local aimDir = FN.getCourtAimDirection(ball, hrp, fallbackLook)
+	local ts = FN.getTimestamp()
+
+	if savedSettings.autoBlock and dist <= CFG.BLOCK_TRIGGER_EXTRA_RANGE then
+		FN.fireBlockBurst(bid, aimDir, ts)
+	end
+	if savedSettings.autoSpike and dist <= CFG.SPIKE_TRIGGER_EXTRA_RANGE then
+		FN.fireInstantSpikeBurst(bid, aimDir, ts)
+	end
+end
+
+-- ==================== VONG LAP CHINH ====================
+function FN.runAutoFarmStep()
+	if State.unloaded or not UI.autoFarmOn() then
+		State.lastActiveBallId, State.hadContactThisPoint = 0, false
+		FN.applyHumanoidAndCameraStabilizer(false)
+		return
+	end
+
+	local hrp = FN.getHRP()
+	if not hrp then return end
+
+	local char = player.Character
+	if not char then return end
+	FN.captureHomeAnchorIfSafe(hrp)
+
+	local ball, bid = FN.getBall()
+	if bid ~= 0 and bid ~= State.lastActiveBallId then
+		State.lastActiveBallId, State.hadContactThisPoint = bid, false
+	end
+
+	if not ball or bid == 0 then
+		if (os.clock() - State.lastBallSeenClock) > 0.35 then
+			State.hadContactThisPoint = false
+			FN.teleportBackToOwnCourt(hrp)
+		end
+		return
+	end
+
+	FN.setCharacterNoPush(char, true)
+	FN.makeBallNonCollidable(ball)
+	FN.applyHumanoidAndCameraStabilizer(true)
+
+	local targetPos = FN.getPredictedBallTarget(ball, bid)
+	local fallbackLook = (State.selectedTeam == 1) and Vector3.new(0, 0, -1) or Vector3.new(0, 0, 1)
+	local uprightLookDir = FN.getCourtAimDirection(ball, hrp, fallbackLook)
+
+	hrp.CanCollide = false
+	hrp.CanTouch = false
+	hrp.Massless = true
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	hrp.CFrame = CFrame.lookAt(targetPos, targetPos + uprightLookDir, CFG.UP_VEC)
+
+	local liveBid = FN.readLiveBallId(State.cachedBallRoot, ball)
+	if liveBid ~= 0 then bid = liveBid end
+	FN.tryExecuteCombatAction(ball, bid, hrp)
+end
+
+FN.trackConn(RunService.Stepped:Connect(FN.runAutoFarmStep))
+FN.trackConn(RunService.Heartbeat:Connect(FN.runAutoFarmStep))
+
+FN.trackConn(RunService.RenderStepped:Connect(function()
+	if State.unloaded or not UI.autoFarmOn() then return end
+	local hrp = FN.getHRP()
+	local ball, bid = FN.getBall()
+	if hrp and ball and bid ~= 0 then
+		local liveBid = FN.readLiveBallId(State.cachedBallRoot, ball)
+		if liveBid ~= 0 then bid = liveBid end
+		FN.tryExecuteCombatAction(ball, bid, hrp)
+	end
+end))
+
+for _ = 1, CFG.EXTRA_BLOCK_WORKERS do
+	task.spawn(function()
+		while not State.unloaded do
+			if UI.autoFarmOn() then
+				local hrp = FN.getHRP()
+				local ball, bid = FN.getBall()
+				if hrp and ball and bid ~= 0 then
+					local liveBid = FN.readLiveBallId(State.cachedBallRoot, ball)
+					if liveBid ~= 0 then bid = liveBid end
+					FN.tryExecuteCombatAction(ball, bid, hrp)
+				end
+			end
+			task.wait()
+		end
+	end)
+end
+
+-- ==================== CHONG CHIM SAN, ANTI-AFK & AUTO JUMP ====================
+function FN.protectGroundFromSinking()
+	local nowClock = os.clock()
+	if (nowClock - State.lastFloorCheckClock) < CFG.FLOOR_CHECK_INTERVAL then return end
+	State.lastFloorCheckClock = nowClock
+
+	local char = player.Character
+	local hrp = FN.getHRP()
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hrp then
+		sharedRaycastParams.FilterDescendantsInstances = char and { char } or {}
+		local downHit = workspace:Raycast(hrp.Position + Vector3.new(0, 2, 0), Vector3.new(0, -14, 0), sharedRaycastParams)
+		if downHit and downHit.Instance and downHit.Instance:IsA("BasePart") then
+			if Lag.savedFloorCanCollide[downHit.Instance] == nil then
+				Lag.savedFloorCanCollide[downHit.Instance] = downHit.Instance.CanCollide
+			end
+			downHit.Instance.CanCollide = true
+		end
+		if hum and hum.FloorMaterial == Enum.Material.Air and hrp.AssemblyLinearVelocity.Y < -85 then
+			hrp.AssemblyLinearVelocity = Vector3.new(hrp.AssemblyLinearVelocity.X, -55, hrp.AssemblyLinearVelocity.Z)
+		end
+	end
+end
+
+FN.trackConn(RunService.Heartbeat:Connect(function()
+	if not State.unloaded and UI.fixLagOn() then
+		FN.protectGroundFromSinking()
+	end
+end))
+
+task.spawn(function()
+	while not State.unloaded do
+		local now = os.clock()
+		if now - State.lastHeightBypass >= 5 then
+			State.lastHeightBypass = now
+			pcall(function() workspace.FallenPartsDestroyHeight = -50000 end)
+			local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				pcall(function()
+					hum.UseJumpPower = true
+					hum.JumpPower = 90
+					hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, not State.stabilizerActive)
+					hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, not State.stabilizerActive)
+				end)
+			end
+		end
+		FN.triggerAntiAfk(false)
+		task.wait(ENV.isCloudEnv and 3 or 2)
+	end
+end)
+
+task.spawn(function()
+	while not State.unloaded do
+		if UI.autoFarmOn() and State.stabilizerActive then
+			if not Remotes.Jump or not Remotes.Jump.Parent then
+				Remotes.Jump = FN.getRF("Jump")
+			end
+			if Remotes.Jump and State.pendingJumpCalls < 1 then
+				State.pendingJumpCalls += 1
+				task.spawn(function()
+					pcall(FN.invokeRemoteSafe, Remotes.Jump, true)
+					State.pendingJumpCalls = math.max(0, State.pendingJumpCalls - 1)
+				end)
+			end
+		end
+		task.wait(CFG.JUMP_LOOP_DELAY)
+	end
+end)
+
+-- ==================== TU DONG VAO TEAM (REQUESTJOIN) ====================
+function FN.isPlayerInMatch()
+	local ok, res = pcall(function()
+		local inGameFlag = (player:GetAttribute("InGame") == true) or (player:GetAttribute("Playing") == true)
+		local posAttr = tonumber(player:GetAttribute("Position") or player:GetAttribute("Slot"))
+		return inGameFlag and posAttr and posAttr >= 1 and posAttr <= 12
+	end)
+	return ok and res or false
+end
+
+task.spawn(function()
+	while not State.unloaded do
+		if UI.autoFarmOn() and not FN.isPlayerInMatch() then
+			if not Remotes.RequestJoin or not Remotes.RequestJoin.Parent then
+				Remotes.RequestJoin = FN.findRequestJoinRemote()
+			end
+			if Remotes.RequestJoin then
+				local side = State.selectedTeam
+				local sIdx, eIdx = (side == 1) and 1 or 7, (side == 1) and 6 or 12
+				local slots = {}
+				for i = sIdx, eIdx do table.insert(slots, i) end
+				for i = #slots, 2, -1 do
+					local j = math.random(1, i)
+					slots[i], slots[j] = slots[j], slots[i]
+				end
+				for _, pos in ipairs(slots) do
+					if State.unloaded or not UI.autoFarmOn() or FN.isPlayerInMatch() then break end
+					pcall(function()
+						if Remotes.RequestJoin:IsA("RemoteFunction") then
+							Remotes.RequestJoin:InvokeServer(side, pos)
+						else
+							Remotes.RequestJoin:FireServer(side, pos)
+						end
+					end)
+					task.wait(ENV.isCloudEnv and 0.14 or 0.10)
+				end
+			end
+		end
+		task.wait(1.2)
+	end
+end)
+
+-- ==================== AP DUNG LAI SETTING KHI VAO / REJOIN ====================
+FN.applyTeamSelection(savedSettings.team, true)
+FN.applyAimModeUI(savedSettings.courtAimMode, true)
+FN.refreshInvertBtn()
+FN.applyNetStickMoveUI(savedSettings.netStickSpikeMove, true)
+FN.refreshNetStickOptionButtons()
+FN.refreshNetStickBadge()
+UI.hValLbl.Text = string.format("%.2f", savedSettings.netStickH)
+UI.yValLbl.Text = string.format("%.2f", savedSettings.netStickY)
+UI.setAutoBlockState(savedSettings.autoBlock, true)
+UI.setAutoSpikeState(savedSettings.autoSpike, true)
+UI.setNetStickState(savedSettings.netStick, true)
+if savedSettings.fixLag then UI.setFixLagState(true, true) end
+if savedSettings.autoFarm then UI.setAutoFarmState(true, true) end
