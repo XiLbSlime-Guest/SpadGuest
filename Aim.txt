@@ -1,0 +1,649 @@
+-- ============================================================
+-- COURT AIM SYSTEM v2 (6-AGENT OPTIMIZED ARCHITECTURE)
+-- Match UI & behavior of Video 1 (3 buttons, dynamic dots,
+-- orbital camera + air HRP lock, smart corner & ball phase)
+-- ============================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local ENV = (typeof(getgenv) == "function" and getgenv()) or _G
+local STEP_NAME = "CourtAimV2_Step"
+
+if type(ENV.CourtAimV2_Cleanup) == "function" then
+	pcall(ENV.CourtAimV2_Cleanup)
+end
+
+-- ============================================================
+-- CẤU HÌNH TRUNG TÂM (Dễ chỉnh nhanh nếu đổi map / sở thích)
+-- ============================================================
+local Config = {
+	-- CornerStrategy: "SMART_CROSS" (chéo sân theo bóng+người) | "SAME_SIDE" (dọc biên giống 00:10 video gốc)
+	CornerStrategy = "SMART_CROSS",
+	NearStrategy = "CROSS",          -- "CROSS" (cắt ngắn chéo như 00:19 video gốc) | "SAME_SIDE"
+
+	-- Tỉ lệ mục tiêu chuẩn theo nửa sân (1.0 = sát mép vạch trắng)
+	NearDepthRatio   = 0.25,         -- Gần lưới (gọn giữa lưới & vạch 3m)
+	NearWidthRatio   = 0.72,         -- Lệch sang góc ngắn trái/phải
+	MidDepthRatio    = 0.56,         -- Giữa sân sau (ngay sau vạch 3m như 00:24 video gốc)
+	CornerDepthRatio = 0.85,         -- Góc sâu nhưng nằm an toàn TRONG vạch cuối sân
+	CornerWidthRatio = 0.79,         -- Sát biên dọc nhưng TRONG vạch trắng
+
+	-- Fallback kích thước sân (chỉ dùng khi không tự dò được lưới)
+	FallbackCenter     = Vector3.new(0, 0, 0),
+	FallbackForward    = Vector3.new(0, 0, -1),
+	FallbackHalfWidth  = 14.0,
+	FallbackHalfLength = 30.0,
+
+	-- Hiển thị chấm xanh ngọc
+	SmartHideDot     = true,         -- true: ẩn gọn khi bóng bay sang sân kia như video gốc
+	DotSlideSpeed    = 0.35,         -- Độ mượt khi chấm di chuyển
+
+	-- Tốc độ xoay Camera & Nhân vật (xoay quỹ đạo quanh nhân vật)
+	GroundAlpha          = 0.16,     -- Mượt nhẹ dưới đất để vẫn vuốt/di chuyển tự nhiên
+	AirAlpha             = 0.62,     -- Bắt dính nhanh khi bật nhảy chuẩn bị SPIKE
+	GroundMaxDegPerFrame = 7.0,
+	AirMaxDegPerFrame    = 24.0,
+	AirCharAlpha         = 0.72,     -- Khóa xoay HumanoidRootPart trên không đồng bộ với camera
+
+	-- Chống nhảy chấm liên tục
+	SwitchCooldown   = 0.35,
+	DeadzoneStuds    = 0.8,
+	PrintDebug       = false,        -- Bật true nếu muốn xem thông số sân tự dò ở F9
+}
+
+local State = {
+	AimEnabled = true,
+	NearEnabled = false,             -- Cả Near và Mid đều false => chế độ CORNER
+	MidEnabled = false,
+	LastModeChange = os.clock(),
+	BallPhase = "IDLE",              -- "INBOUND" | "OUTGOING" | "IDLE"
+	BallPart = nil,
+	BallPos = nil,
+	BallVel = Vector3.zero,
+	LastTargetSide = 1,              -- -1: trái | +1: phải
+	LastSideSwitch = 0,
+	SavedAutoRotate = nil,
+}
+
+local Connections = {}
+local function track(conn)
+	table.insert(Connections, conn)
+	return conn
+end
+
+local function getActiveMode()
+	if State.NearEnabled then
+		return "NEAR"
+	elseif State.MidEnabled then
+		return "MID"
+	end
+	return "CORNER"
+end
+
+-- ============================================================
+-- AGENT 1: UI & STATE CONTROLLER (3 nút tối gọn như video 1)
+-- ============================================================
+local AgentUI = {}
+
+function AgentUI.Create()
+	local guiParent = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 5)
+	if not guiParent then return end
+
+	local old = guiParent:FindFirstChild("CourtAimUI")
+	if old then old:Destroy() end
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "CourtAimUI"
+	screenGui.ResetOnSpawn = false
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.Parent = guiParent
+
+	local frame = Instance.new("Frame")
+	frame.Name = "Panel"
+	frame.Size = UDim2.new(0, 142, 0, 108)
+	frame.Position = UDim2.new(0, 16, 0.5, -54)
+	frame.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+	frame.BackgroundTransparency = 0.16
+	frame.BorderSizePixel = 0
+	frame.Active = true
+	frame.Parent = screenGui
+
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
+	local panelStroke = Instance.new("UIStroke", frame)
+	panelStroke.Color = Color3.fromRGB(68, 68, 76)
+	panelStroke.Thickness = 1
+
+	local function makeBtn(yPos, text)
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(1, -14, 0, 28)
+		btn.Position = UDim2.new(0, 7, 0, yPos)
+		btn.Text = text
+		btn.TextColor3 = Color3.fromRGB(238, 238, 242)
+		btn.Font = Enum.Font.GothamMedium
+		btn.TextSize = 12
+		btn.AutoButtonColor = false
+		btn.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+		btn.BackgroundTransparency = 0.1
+		btn.BorderSizePixel = 0
+		btn.Parent = frame
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+		local s = Instance.new("UIStroke", btn)
+		s.Color = Color3.fromRGB(70, 70, 80)
+		s.Thickness = 1
+		return btn, s
+	end
+
+	local aimBtn, aimStroke   = makeBtn(7,  "Aim: ON")
+	local nearBtn, nearStroke = makeBtn(40, "Góc gần: TẮT")
+	local midBtn, midStroke   = makeBtn(73, "Góc giữa: TẮT")
+
+	local function refresh()
+		aimBtn.Text = State.AimEnabled and "Aim: ON" or "Aim: OFF"
+		aimBtn.BackgroundColor3 = State.AimEnabled and Color3.fromRGB(24, 34, 30) or Color3.fromRGB(34, 24, 24)
+		aimStroke.Color = State.AimEnabled and Color3.fromRGB(72, 235, 160) or Color3.fromRGB(145, 70, 70)
+
+		nearBtn.Text = State.NearEnabled and "Góc gần: BẬT" or "Góc gần: TẮT"
+		nearBtn.BackgroundColor3 = State.NearEnabled and Color3.fromRGB(24, 34, 30) or Color3.fromRGB(36, 36, 42)
+		nearStroke.Color = State.NearEnabled and Color3.fromRGB(72, 235, 160) or Color3.fromRGB(70, 70, 80)
+
+		midBtn.Text = State.MidEnabled and "Góc giữa: BẬT" or "Góc giữa: TẮT"
+		midBtn.BackgroundColor3 = State.MidEnabled and Color3.fromRGB(24, 34, 30) or Color3.fromRGB(36, 36, 42)
+		midStroke.Color = State.MidEnabled and Color3.fromRGB(72, 235, 160) or Color3.fromRGB(70, 70, 80)
+	end
+
+	track(aimBtn.MouseButton1Click:Connect(function()
+		State.AimEnabled = not State.AimEnabled
+		State.LastModeChange = os.clock()
+		refresh()
+	end))
+
+	track(nearBtn.MouseButton1Click:Connect(function()
+		State.NearEnabled = not State.NearEnabled
+		if State.NearEnabled then
+			State.MidEnabled = false
+		end
+		State.LastModeChange = os.clock()
+		refresh()
+	end))
+
+	track(midBtn.MouseButton1Click:Connect(function()
+		State.MidEnabled = not State.MidEnabled
+		if State.MidEnabled then
+			State.NearEnabled = false
+		end
+		State.LastModeChange = os.clock()
+		refresh()
+	end))
+
+	-- Hỗ trợ kéo thả panel mượt trên cả mobile & chuột
+	local dragging, dragInput, dragStart, startPos
+	track(frame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end))
+	track(frame.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end))
+	track(UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + delta.X,
+				startPos.Y.Scale, startPos.Y.Offset + delta.Y
+			)
+		end
+	end))
+
+	refresh()
+	AgentUI.ScreenGui = screenGui
+end
+
+-- ============================================================
+-- AGENT 2: COURT AUTO-CALIBRATION & GEOMETRY
+-- ============================================================
+local AgentCourt = {
+	Center = Config.FallbackCenter,
+	Forward = Vector3.new(Config.FallbackForward.X, 0, Config.FallbackForward.Z).Unit,
+	HalfWidth = Config.FallbackHalfWidth,
+	HalfLength = Config.FallbackHalfLength,
+	FloorY = 0,
+	LastCalibrate = 0,
+	Calibrated = false,
+}
+
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function flatUnit(v, fallback)
+	local f = Vector3.new(v.X, 0, v.Z)
+	if f.Magnitude > 0.001 then
+		return f.Unit
+	end
+	return fallback
+end
+
+function AgentCourt.Calibrate(force)
+	local now = os.clock()
+	if not force and AgentCourt.Calibrated and (now - AgentCourt.LastCalibrate) < 10 then
+		return
+	end
+	AgentCourt.LastCalibrate = now
+
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local refPos = hrp and hrp.Position or Vector3.zero
+
+	local bestNet = nil
+	local bestDist = 140
+
+	pcall(function()
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("BasePart") then
+				local lower = string.lower(obj.Name)
+				local pLower = obj.Parent and string.lower(obj.Parent.Name) or ""
+				if string.find(lower, "net") or (string.find(pLower, "net") and not string.find(lower, "pole")) then
+					local s = obj.Size
+					local horizMax = math.max(s.X, s.Z)
+					local horizMin = math.min(s.X, s.Z)
+					if horizMax >= 16 and horizMax <= 48 and horizMin <= 3.5 and s.Y >= 2.5 and s.Y <= 16 then
+						local d = (Vector3.new(obj.Position.X - refPos.X, 0, obj.Position.Z - refPos.Z)).Magnitude
+						if d < bestDist then
+							bestDist = d
+							bestNet = obj
+						end
+					end
+				end
+			end
+		end
+	end)
+
+	if bestNet then
+		local s = bestNet.Size
+		local forwardAxis, width
+		if s.X >= s.Z then
+			forwardAxis = flatUnit(bestNet.CFrame.LookVector, Config.FallbackForward)
+			width = s.X
+		else
+			forwardAxis = flatUnit(bestNet.CFrame.RightVector, Config.FallbackForward)
+			width = s.Z
+		end
+
+		AgentCourt.Center = Vector3.new(bestNet.Position.X, bestNet.Position.Y, bestNet.Position.Z)
+		AgentCourt.Forward = forwardAxis
+		AgentCourt.HalfWidth = math.clamp(width * 0.48, 11.5, 19.0)
+		AgentCourt.HalfLength = math.clamp(AgentCourt.HalfWidth * 2.15, 25.0, 36.0)
+		AgentCourt.Calibrated = true
+
+		if Config.PrintDebug then
+			print(string.format("[CourtAimV2] Net='%s' Center=(%.1f,%.1f) Fwd=(%.2f,%.2f) HW=%.1f HL=%.1f",
+				bestNet.Name, AgentCourt.Center.X, AgentCourt.Center.Z,
+				AgentCourt.Forward.X, AgentCourt.Forward.Z,
+				AgentCourt.HalfWidth, AgentCourt.HalfLength))
+		end
+	else
+		AgentCourt.Center = Config.FallbackCenter
+		AgentCourt.Forward = flatUnit(Config.FallbackForward, Vector3.new(0, 0, -1))
+		AgentCourt.HalfWidth = Config.FallbackHalfWidth
+		AgentCourt.HalfLength = Config.FallbackHalfLength
+		AgentCourt.Calibrated = true
+
+		if Config.PrintDebug then
+			print("[CourtAimV2] Không thấy part tên 'Net', dùng kích thước fallback chuẩn.")
+		end
+	end
+end
+
+function AgentCourt.GetBasis(playerPos)
+	local relZ = (playerPos - AgentCourt.Center):Dot(AgentCourt.Forward)
+	local enemyDir = (relZ >= 0) and -1 or 1
+	local toEnemy = AgentCourt.Forward * enemyDir
+	local toRight = flatUnit(toEnemy:Cross(Vector3.yAxis), Vector3.new(1, 0, 0))
+	return toEnemy, toRight
+end
+
+function AgentCourt.GetFloorY(worldPos, ignoreList)
+	rayParams.FilterDescendantsInstances = ignoreList
+	local origin = Vector3.new(worldPos.X, math.max(AgentCourt.FloorY, worldPos.Y) + 12, worldPos.Z)
+	local res = workspace:Raycast(origin, Vector3.new(0, -32, 0), rayParams)
+	if res then
+		AgentCourt.FloorY = res.Position.Y
+		return res.Position.Y + 0.08
+	end
+	return AgentCourt.FloorY + 0.08
+end
+
+-- ============================================================
+-- AGENT 3: BALL TRACKER & PHASE DETECTOR (Quét tối ưu 0.35s)
+-- ============================================================
+local AgentBall = {
+	LastScan = 0,
+}
+
+function AgentBall.Update(hrpPos, toEnemy)
+	local now = os.clock()
+	local ball = State.BallPart
+
+	if not ball or not ball.Parent or (now - AgentBall.LastScan) >= 0.35 then
+		AgentBall.LastScan = now
+		local best, bestScore = nil, math.huge
+
+		pcall(function()
+			for _, obj in ipairs(workspace:GetDescendants()) do
+				if obj:IsA("BasePart") then
+					local nameL = string.lower(obj.Name)
+					local parentL = obj.Parent and string.lower(obj.Parent.Name) or ""
+					local looksLikeBall = string.find(nameL, "ball") or (string.find(parentL, "ball") and obj.Shape == Enum.PartType.Ball)
+					if looksLikeBall then
+						local mag = obj.Size.Magnitude
+						if mag >= 1.2 and mag <= 12.0 then
+							local dist = (obj.Position - hrpPos).Magnitude
+							if dist < 160 then
+								local vel = obj.AssemblyLinearVelocity.Magnitude
+								-- Ưu tiên quả bóng đang chuyển động và ở gần bạn nhất
+								local score = dist - ((vel > 1.0) and 25 or 0)
+								if score < bestScore then
+									bestScore = score
+									best = obj
+								end
+							end
+						end
+					end
+				end
+			end
+		end)
+
+		ball = best
+		State.BallPart = ball
+	end
+
+	if not ball then
+		State.BallPos = nil
+		State.BallVel = Vector3.zero
+		State.BallPhase = "IDLE"
+		return
+	end
+
+	local pos = ball.Position
+	local vel = ball.AssemblyLinearVelocity
+	State.BallPos = pos
+	State.BallVel = vel
+
+	local relForward = (pos - AgentCourt.Center):Dot(toEnemy)
+	local velToEnemy = vel:Dot(toEnemy)
+	local distToPlayer = (pos - hrpPos).Magnitude
+
+	if relForward > 4.0 and velToEnemy > 10.0 and distToPlayer > 14.0 then
+		State.BallPhase = "OUTGOING"
+	elseif relForward <= 6.0 or velToEnemy < -2.0 or distToPlayer <= 34.0 then
+		State.BallPhase = "INBOUND"
+	else
+		State.BallPhase = "IDLE"
+	end
+end
+
+-- ============================================================
+-- AGENT 4: SMART TARGET & CORNER ENGINE
+-- ============================================================
+local AgentTarget = {}
+
+function AgentTarget.PickSide(playerPos, toRight, strategy)
+	local playerRight = (playerPos - AgentCourt.Center):Dot(toRight)
+	local refRight = playerRight
+
+	if State.BallPos then
+		local ballRight = (State.BallPos - AgentCourt.Center):Dot(toRight)
+		refRight = ballRight * 0.6 + playerRight * 0.4
+	end
+
+	local desiredSide = State.LastTargetSide
+	if strategy == "SAME_SIDE" then
+		if refRight > Config.DeadzoneStuds then
+			desiredSide = 1
+		elseif refRight < -Config.DeadzoneStuds then
+			desiredSide = -1
+		end
+	else
+		-- SMART_CROSS: đứng/bóng lệch phải -> đánh chéo trái (-1); lệch trái -> đánh chéo phải (+1)
+		if refRight > Config.DeadzoneStuds then
+			desiredSide = -1
+		elseif refRight < -Config.DeadzoneStuds then
+			desiredSide = 1
+		end
+	end
+
+	local now = os.clock()
+	if desiredSide ~= State.LastTargetSide and (now - State.LastSideSwitch) >= Config.SwitchCooldown then
+		State.LastTargetSide = desiredSide
+		State.LastSideSwitch = now
+	end
+
+	return State.LastTargetSide
+end
+
+function AgentTarget.Compute(hrpPos, toEnemy, toRight, ignoreList)
+	local mode = getActiveMode()
+	local depth, width = 0, 0
+
+	if mode == "NEAR" then
+		depth = AgentCourt.HalfLength * Config.NearDepthRatio
+		local side = AgentTarget.PickSide(hrpPos, toRight, Config.NearStrategy)
+		width = AgentCourt.HalfWidth * Config.NearWidthRatio * side
+	elseif mode == "MID" then
+		depth = AgentCourt.HalfLength * Config.MidDepthRatio
+		width = 0
+	else -- "CORNER" (khi cả Góc gần và Góc giữa đều TẮT)
+		depth = AgentCourt.HalfLength * Config.CornerDepthRatio
+		local side = AgentTarget.PickSide(hrpPos, toRight, Config.CornerStrategy)
+		width = AgentCourt.HalfWidth * Config.CornerWidthRatio * side
+	end
+
+	local xz = AgentCourt.Center + (toEnemy * depth) + (toRight * width)
+	local floorY = AgentCourt.GetFloorY(xz, ignoreList)
+	return Vector3.new(xz.X, floorY, xz.Z), mode
+end
+
+-- ============================================================
+-- AGENT 5: VISUAL DOT RENDERER (1 chấm xanh ngọc viền tối gọn)
+-- ============================================================
+local AgentDot = {
+	Folder = nil,
+	Inner = nil,
+	Outer = nil,
+	SmoothedPos = nil,
+}
+
+function AgentDot.Init()
+	local old = workspace:FindFirstChild("AimCourtDots")
+	if old then old:Destroy() end
+
+	local folder = Instance.new("Folder")
+	folder.Name = "AimCourtDots"
+	folder.Parent = workspace
+
+	local outer = Instance.new("Part")
+	outer.Name = "OuterRing"
+	outer.Shape = Enum.PartType.Cylinder
+	outer.Size = Vector3.new(0.05, 2.25, 2.25)
+	outer.Anchored = true
+	outer.CanCollide = false
+	outer.CanQuery = false
+	outer.CastShadow = false
+	outer.Material = Enum.Material.SmoothPlastic
+	outer.Color = Color3.fromRGB(16, 26, 22)
+	outer.Transparency = 1
+	outer.Parent = folder
+
+	local inner = Instance.new("Part")
+	inner.Name = "TargetDot"
+	inner.Shape = Enum.PartType.Cylinder
+	inner.Size = Vector3.new(0.08, 1.85, 1.85)
+	inner.Anchored = true
+	inner.CanCollide = false
+	inner.CanQuery = false
+	inner.CastShadow = false
+	inner.Material = Enum.Material.Neon
+	inner.Color = Color3.fromRGB(70, 255, 165)
+	inner.Transparency = 1
+	inner.Parent = folder
+
+	AgentDot.Folder = folder
+	AgentDot.Outer = outer
+	AgentDot.Inner = inner
+	AgentDot.SmoothedPos = nil
+end
+
+function AgentDot.Update(targetPos)
+	if not AgentDot.Inner or not AgentDot.Outer then return end
+
+	if not State.AimEnabled then
+		AgentDot.Inner.Transparency = 1
+		AgentDot.Outer.Transparency = 1
+		return
+	end
+
+	if not AgentDot.SmoothedPos then
+		AgentDot.SmoothedPos = targetPos
+	else
+		AgentDot.SmoothedPos = AgentDot.SmoothedPos:Lerp(targetPos, Config.DotSlideSpeed)
+	end
+
+	local rotCF = CFrame.new(AgentDot.SmoothedPos) * CFrame.Angles(0, 0, math.rad(90))
+	AgentDot.Outer.CFrame = rotCF
+	AgentDot.Inner.CFrame = rotCF
+
+	local recentlySwitched = (os.clock() - State.LastModeChange) < 1.8
+	local shouldShow = (not Config.SmartHideDot)
+		or recentlySwitched
+		or (State.BallPhase ~= "OUTGOING")
+
+	local innerT = shouldShow and 0.12 or 0.92
+	local outerT = shouldShow and 0.35 or 1.0
+
+	AgentDot.Inner.Transparency = innerT
+	AgentDot.Outer.Transparency = outerT
+end
+
+-- ============================================================
+-- AGENT 6: DUAL ORBIT CAMERA & CHARACTER LOCK + LIFECYCLE
+-- ============================================================
+local AgentLock = {}
+
+local function restoreAutoRotate(hum)
+	if hum and State.SavedAutoRotate ~= nil then
+		pcall(function()
+			hum.AutoRotate = State.SavedAutoRotate
+		end)
+		State.SavedAutoRotate = nil
+	end
+end
+
+function AgentLock.Apply(hrp, hum, targetPos)
+	local inAir = (hum.FloorMaterial == Enum.Material.Air)
+
+	-- 1. Khóa xoay quỹ đạo Camera quanh nhân vật (giữ nguyên pitch, khoảng cách & lệch vai Shift Lock)
+	if camera and camera.CameraType == Enum.CameraType.Custom then
+		local focusPos = hrp.Position + Vector3.new(0, 1.8, 0)
+		local camPos = camera.CFrame.Position
+		local camRot = camera.CFrame - camPos
+		local curLook = camera.CFrame.LookVector
+		local curFlat = Vector3.new(curLook.X, 0, curLook.Z)
+		local tarFlat = Vector3.new(targetPos.X - focusPos.X, 0, targetPos.Z - focusPos.Z)
+
+		if curFlat.Magnitude > 0.05 and tarFlat.Magnitude > 2.5 then
+			local curYaw = math.atan2(-curFlat.X, -curFlat.Z)
+			local tarYaw = math.atan2(-tarFlat.X, -tarFlat.Z)
+			local diff = math.atan2(math.sin(tarYaw - curYaw), math.cos(tarYaw - curYaw))
+
+			if math.abs(diff) > math.rad(0.4) then
+				local alpha = inAir and Config.AirAlpha or Config.GroundAlpha
+				local maxStep = math.rad(inAir and Config.AirMaxDegPerFrame or Config.GroundMaxDegPerFrame)
+				local stepYaw = math.clamp(diff * alpha, -maxStep, maxStep)
+
+				local rotY = CFrame.Angles(0, stepYaw, 0)
+				local newOffset = rotY:VectorToWorldSpace(camPos - focusPos)
+				camera.CFrame = CFrame.new(focusPos + newOffset) * (rotY * camRot)
+			end
+		end
+	end
+
+	-- 2. Khi bật nhảy chuẩn bị SPIKE: đồng bộ thẳng hướng HumanoidRootPart về chấm xanh
+	if inAir then
+		if State.SavedAutoRotate == nil then
+			State.SavedAutoRotate = hum.AutoRotate
+			hum.AutoRotate = false
+		end
+		local flatToTarget = Vector3.new(targetPos.X - hrp.Position.X, 0, targetPos.Z - hrp.Position.Z)
+		if flatToTarget.Magnitude > 2.0 then
+			local lookCF = CFrame.lookAt(hrp.Position, Vector3.new(targetPos.X, hrp.Position.Y, targetPos.Z))
+			hrp.CFrame = hrp.CFrame:Lerp(lookCF, Config.AirCharAlpha)
+		end
+	else
+		restoreAutoRotate(hum)
+	end
+end
+
+-- Khởi động các Agent
+AgentUI.Create()
+AgentDot.Init()
+AgentCourt.Calibrate(true)
+
+RunService:BindToRenderStep(STEP_NAME, Enum.RenderPriority.Camera.Value + 1, function()
+	local ok = pcall(function()
+		local char = player.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not hrp or not hum then return end
+
+		if not State.AimEnabled then
+			restoreAutoRotate(hum)
+			AgentDot.Update(hrp.Position)
+			return
+		end
+
+		AgentCourt.Calibrate(false)
+
+		local toEnemy, toRight = AgentCourt.GetBasis(hrp.Position)
+		AgentBall.Update(hrp.Position, toEnemy)
+
+		local ignoreList = { char, AgentDot.Folder }
+		if State.BallPart then table.insert(ignoreList, State.BallPart) end
+
+		local targetPos = AgentTarget.Compute(hrp.Position, toEnemy, toRight, ignoreList)
+		AgentDot.Update(targetPos)
+		AgentLock.Apply(hrp, hum, targetPos)
+	end)
+	if not ok and Config.PrintDebug then
+		warn("[CourtAimV2] Bỏ qua 1 frame lỗi nhỏ khi đổi trạng thái nhân vật.")
+	end
+end)
+
+-- Dọn sạch khi chạy lại script
+ENV.CourtAimV2_Cleanup = function()
+	pcall(function() RunService:UnbindFromRenderStep(STEP_NAME) end)
+	for _, conn in ipairs(Connections) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(Connections)
+
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	restoreAutoRotate(hum)
+
+	if AgentDot.Folder then AgentDot.Folder:Destroy() end
+	if AgentUI.ScreenGui then AgentUI.ScreenGui:Destroy() end
+end
