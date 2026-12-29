@@ -79,7 +79,7 @@ loadLoopState()
 ---------------- SCRIPT URL / QUEUE ON TELEPORT ----------------
 -- URL này sẽ được loader ghi đè bằng URL thật của mày
 -- Nếu chạy trực tiếp (không qua loader), để nguyên cũng được
-local SCRIPT_URL = "https://raw.githubusercontent.com/USERNAME/ikasama-roll/main/IkasamaRoll.lua"
+local SCRIPT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/IkasamaRoll.txt"
 
 local function queueAutoReload()
 	if queue_on_teleport then
