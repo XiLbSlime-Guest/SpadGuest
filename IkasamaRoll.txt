@@ -19,7 +19,8 @@ local maxRolls, running, runId = 3, false, 0
 local CONFIG_FILE = "IkasamaRoll_Config_v4.json"
 local LOOP_FILE   = "IkasamaRoll_LoopState_v4.json"
 local Config = { AutoDataBack = true, AutoLoop = true }
-local LoopState = { active = false }local function saveConfig()
+local LoopState = { active = false }
+local function saveConfig()
 	if not writefile then return end
 	pcall(function() writefile(CONFIG_FILE, HttpService:JSONEncode(Config)) end)
 end
@@ -87,7 +88,8 @@ local function refreshRemoteRefs()
 		end
 	end
 end
-refreshRemoteRefs()if pg:FindFirstChild("IkasamaRoll") then pg.IkasamaRoll:Destroy() end
+refreshRemoteRefs()
+if pg:FindFirstChild("IkasamaRoll") then pg.IkasamaRoll:Destroy() end
 
 local function make(class, parent, props)
 	local o = Instance.new(class)
@@ -176,7 +178,8 @@ for i, p in PICKS do
 		if running then return end
 		picking = p; picker.Text = "\n\n\n" .. p[3]; main.Visible, picker.Visible = false, true
 	end)
-endlocal cardsOpen = true
+end
+local cardsOpen = true
 local function layout()
 	if cardsOpen then
 		cardsContainer.Visible = true; targetToggle.Text = "^"
