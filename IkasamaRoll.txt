@@ -295,4 +295,33 @@ end)
 local function isTap(i) return i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch end
 local dragging,dragInput,dragStart,startPos
 main.InputBegan:Connect(function(input) if isTap(input) and (input.Target==title or input.Target==main) then dragging=true; dragStart=input.Position; startPos=main.Position; input.Changed:Connect(function() if input.UserInputState==Enum.UserInputState.End then dragging=false end end) end end)
-main.InputChanged:Connect(function(input) if
+main.InputChanged:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch then dragInput=input end end)
+UIS.InputChanged:Connect(function(input) if dragging and input==dragInput then local delta=input.Position-dragStart; main.Position=UDim2.new(startPos.X.Scale, startPos.X.Offset+delta.X, startPos.Y.Scale, startPos.Y.Offset+delta.Y) end end)
+
+task.spawn(function()
+	task.wait(5)
+	if not LoopState or not LoopState.active then status.Text="Sẵn sàng"; return end
+	if LoopState.savedAt and (os.time()-LoopState.savedAt)>300 then clearLoopState(); status.Text="Loop state cũ, đã xóa"; return end
+	status.Text="Đang tự động mở bảng Ikasama..."
+	local ok=autoOpenIkasamaUI()
+	if not ok then task.wait(3); ok=autoOpenIkasamaUI(); if not ok then status.Text="Không mở được bảng Ikasama. Cần chọn tay."; return end end
+	status.Text="Đang khôi phục trạng thái..."
+	if type(LoopState.wantedList)=="table" then
+		wanted={} for _,name in ipairs(LoopState.wantedList) do wanted[name]=true end
+		for _,c in cardsContainer:GetChildren() do if c:IsA("TextButton") then local nm=c.Text:gsub("✓ ",""); if wanted[nm]~=nil then c.Text=(wanted[nm] and "✓ " or "")..nm; c.BackgroundColor3=wanted[nm] and GREEN or ROW end end end
+	end
+	if LoopState.maxRolls then setMax(LoopState.maxRolls) end
+	local pickPaths=LoopState.pickPaths or {}
+	local pickCoords=LoopState.pickCoords or {}
+	local maxWait=30; local t0=os.clock()
+	local function allResolved() return resolve({path=pickPaths.roll}) and resolve({path=pickPaths.pass}) end
+	while os.clock()-t0<maxWait and not allResolved() do task.wait(0.5) end
+	if pickPaths.roll then picks.roll={path=pickPaths.roll, coord=pickCoords.roll} end
+	if pickPaths.pass then picks.pass={path=pickPaths.pass, coord=pickCoords.pass} end
+	for key,pick in pairs(picks) do if resolve(pick) then pickBtns[key].BackgroundColor3=GREEN end end
+	if not ((picks.roll and (picks.roll.path or picks.roll.coord)) and (picks.pass and (picks.pass.path or picks.pass.coord))) then status.Text="Không khôi phục được nút game"; clearLoopState(); return end
+	if not next(wanted) then status.Text="Không có lá target"; clearLoopState(); return end
+	status.Text="Đã khôi phục, tự roll tiếp..."
+	task.wait(1.5)
+	start.Activated:Fire()
+end)
