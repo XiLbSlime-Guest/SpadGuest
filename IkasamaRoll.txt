@@ -12,8 +12,8 @@ local wanted = {["Revenge"] = true, ["Spike Robbery"] = true, ["Encore"] = true}
 local picks, pickBtns, picking = {}, {}, nil
 local maxRolls, running, runId = 1, false, 0
 
-local CONFIG_FILE = "IkasamaRoll_Config_v15.json"
-local LOOP_FILE = "IkasamaRoll_LoopState_v15.json"
+local CONFIG_FILE = "IkasamaRoll_Config_v18.json"
+local LOOP_FILE = "IkasamaRoll_LoopState_v18.json"
 local Config = { AutoDataBack = true, AutoLoop = true }
 local LoopState = { active = false }
 local SCRIPT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/main/IkasamaRoll.txt"
@@ -36,107 +36,101 @@ local function round(o,r) make("UICorner", o, {CornerRadius=UDim.new(0,r or 10)}
 local function stroke(o,col,th,tr) local s=make("UIStroke",o,{Color=col or GOLD,Thickness=th or 1,Transparency=tr or 0}) s.ApplyStrokeMode=Enum.ApplyStrokeMode.Border return s end
 
 local gui = make("ScreenGui", pg, {Name="IkasamaRoll", ResetOnSpawn=false, IgnoreGuiInset=true, DisplayOrder=999, ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+local picker = make("TextButton", gui, {Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.new(), BackgroundTransparency=0.75, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=22, TextYAlignment=Enum.TextYAlignment.Top, ZIndex=30, Visible=false, AutoButtonColor=false})
 
-local main = round(make("Frame", gui, {AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5), Size=UDim2.fromOffset(440,320), BackgroundColor3=rgb(15,15,19), BackgroundTransparency=0.06, BorderSizePixel=0, Active=true}), 14)
-stroke(main, rgb(85,85,98), 1.2, 0.35)
-make("UIGradient", main, {Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(26,26,34)),ColorSequenceKeypoint.new(1,rgb(12,12,16))}), Rotation=90})
-make("UIScale", main, {Scale=math.clamp(workspace.CurrentCamera.ViewportSize.Y/800,0.72,1.05)})
+local main = round(make("Frame", gui, {AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5), Size=UDim2.fromOffset(640,520), BackgroundColor3=rgb(15,15,19), BackgroundTransparency=0.06, BorderSizePixel=0, Active=true, ZIndex=5}), 16)
+stroke(main, rgb(90,90,105), 1.5, 0.3)
+make("UIGradient", main, {Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(28,28,36)),ColorSequenceKeypoint.new(1,rgb(12,12,16))}), Rotation=90})
+make("UIScale", main, {Scale=math.clamp(workspace.CurrentCamera.ViewportSize.Y/800, 0.85, 1.15)})
 
-local topBar = make("Frame", main, {Size=UDim2.new(1,0,0,40), BackgroundTransparency=1})
-make("TextLabel", topBar, {Text="💎", Position=UDim2.fromOffset(14,6), Size=UDim2.fromOffset(24,28), BackgroundTransparency=1, TextColor3=GOLD, TextSize=20, Font=Enum.Font.GothamBold})
-local title = make("TextLabel", topBar, {Text="Auto Roll", Position=UDim2.fromOffset(44,5), Size=UDim2.fromOffset(200,30), BackgroundTransparency=1, TextColor3=TEXT, TextSize=16, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left})
+local topBar = make("Frame", main, {Size=UDim2.new(1,0,0,48), BackgroundTransparency=1, ZIndex=6})
+make("TextLabel", topBar, {Text="💎", Position=UDim2.fromOffset(16,8), Size=UDim2.fromOffset(30,32), BackgroundTransparency=1, TextColor3=GOLD, TextSize=24, Font=Enum.Font.GothamBold})
+local title = make("TextLabel", topBar, {Text="Auto Roll", Position=UDim2.fromOffset(52,6), Size=UDim2.fromOffset(240,36), BackgroundTransparency=1, TextColor3=TEXT, TextSize=19, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left})
 title.Active = true
 
 local function topCtrl(txt, xOff)
-	local b = round(make("TextButton", topBar, {Text=txt, Position=UDim2.new(1,xOff,0.5,-14), Size=UDim2.fromOffset(28,28), BackgroundColor3=rgb(32,32,40), TextColor3=GOLD, TextSize=15, Font=Enum.Font.GothamBold, BorderSizePixel=0}), 6)
-	return b
+	return round(make("TextButton", topBar, {Text=txt, Position=UDim2.new(1,xOff,0.5,-16), Size=UDim2.fromOffset(34,34), BackgroundColor3=rgb(34,34,44), TextColor3=GOLD, TextSize=18, Font=Enum.Font.GothamBold, BorderSizePixel=0}), 8)
 end
-local minBtn = topCtrl("–", -94)
-local maxBtn = topCtrl("⛶", -62)
-local closeBtn = topCtrl("×", -30)
+local minBtn = topCtrl("–", -112)
+local maxBtn = topCtrl("⛶", -74)
+local closeBtn = topCtrl("×", -36)
 
-local sidebar = make("Frame", main, {Position=UDim2.fromOffset(0,40), Size=UDim2.fromOffset(130,280), BackgroundTransparency=1})
-local tabCard = round(make("TextButton", sidebar, {Text="  🃏  Roll Card", Position=UDim2.fromOffset(6,6), Size=UDim2.fromOffset(120,34), BackgroundColor3=rgb(36,36,46), TextColor3=TEXT, TextSize=12, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left, BorderSizePixel=0}), 7)
-stroke(tabCard, GOLD, 1.2, 0.5)
+local sidebar = make("Frame", main, {Position=UDim2.fromOffset(0,48), Size=UDim2.fromOffset(180,460), BackgroundTransparency=1, ZIndex=6})
+local tabCard = round(make("TextButton", sidebar, {Text="  🃏  Roll Card", Position=UDim2.fromOffset(10,8), Size=UDim2.fromOffset(160,42), BackgroundColor3=rgb(38,38,48), TextColor3=TEXT, TextSize=15, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left, BorderSizePixel=0}), 8)
+stroke(tabCard, GOLD, 1.5, 0.45)
 
-local body = make("Frame", main, {Position=UDim2.fromOffset(136,40), Size=UDim2.fromOffset(296,274), BackgroundTransparency=1})
+local body = make("Frame", main, {Position=UDim2.fromOffset(190,48), Size=UDim2.fromOffset(436,460), BackgroundTransparency=1, ZIndex=6})
 local cardPage = make("Frame", body, {Size=UDim2.fromScale(1,1), BackgroundTransparency=1})
-local targetToggle = round(make("TextButton", cardPage, {Text="Target Cards  ^", Position=UDim2.fromOffset(0,0), Size=UDim2.fromOffset(292,26), BackgroundColor3=rgb(28,28,36), TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=12, TextXAlignment=Enum.TextXAlignment.Left, BorderSizePixel=0}), 6)
-stroke(targetToggle, rgb(70,70,85), 1, 0.5)
+local targetToggle = round(make("TextButton", cardPage, {Text="Target Cards  ^", Position=UDim2.fromOffset(0,0), Size=UDim2.fromOffset(430,34), BackgroundColor3=rgb(30,30,38), TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=15, TextXAlignment=Enum.TextXAlignment.Left, BorderSizePixel=0}), 8)
+stroke(targetToggle, rgb(75,75,90), 1.2, 0.45)
 
-local cardsContainer = make("Frame", cardPage, {Position=UDim2.fromOffset(0,30), Size=UDim2.fromOffset(292,140), BackgroundTransparency=1})
+local cardsContainer = make("Frame", cardPage, {Position=UDim2.fromOffset(0,40), Size=UDim2.fromOffset(430,176), BackgroundTransparency=1})
 local colCount = {0,0}
 local cardCol = {Switch=1,["Hang Time"]=1,["Over Your Head"]=1,Revenge=1,["Spike Robbery"]=1,["Head Start"]=2,["Try Me"]=2,Mirror=2,Encore=2}
 for _, name in ipairs(CARDS) do
 	local col = cardCol[name] or 1
-	local b = round(make("TextButton", cardsContainer, {Text="", Position=UDim2.fromOffset((col==1 and 0 or 148), colCount[col]*25), Size=UDim2.fromOffset(144,22), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=11, BorderSizePixel=0}),5)
+	local b = round(make("TextButton", cardsContainer, {Text="", Position=UDim2.fromOffset((col==1 and 0 or 218), colCount[col]*32), Size=UDim2.fromOffset(212,28), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=14, BorderSizePixel=0}),7)
 	colCount[col] += 1
 	local function paint() b.Text=(wanted[name] and "✓ " or "")..name; b.BackgroundColor3=wanted[name] and GREEN or ROW end
 	b.Activated:Connect(function() wanted[name]=not wanted[name] or nil; paint() end)
 	paint()
 end
 
-local minus = round(make("TextButton", cardPage, {Text="−", Position=UDim2.fromOffset(0,174), Size=UDim2.fromOffset(34,26), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold}),6)
-local maxLbl = make("TextLabel", cardPage, {Text="", Position=UDim2.fromOffset(40,174), Size=UDim2.fromOffset(210,26), BackgroundTransparency=1, TextColor3=TEXT, TextSize=12, Font=Enum.Font.Gotham})
-local plus = round(make("TextButton", cardPage, {Text="+", Position=UDim2.fromOffset(258,174), Size=UDim2.fromOffset(34,26), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold}),6)
+local minus = round(make("TextButton", cardPage, {Text="−", Position=UDim2.fromOffset(0,224), Size=UDim2.fromOffset(48,34), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=18}),8)
+local maxLbl = make("TextLabel", cardPage, {Text="", Position=UDim2.fromOffset(56,224), Size=UDim2.fromOffset(320,34), BackgroundTransparency=1, TextColor3=TEXT, TextSize=15, Font=Enum.Font.Gotham})
+local plus = round(make("TextButton", cardPage, {Text="+", Position=UDim2.fromOffset(382,224), Size=UDim2.fromOffset(48,34), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=18}),8)
 local function setMax(n) maxRolls=math.clamp(n,1,50); maxLbl.Text="Roll tối đa: "..maxRolls.." lượt" end
 minus.Activated:Connect(function() setMax(maxRolls-1) end); plus.Activated:Connect(function() setMax(maxRolls+1) end); setMax(maxRolls)
-local pickRow = make("Frame", cardPage, {Position=UDim2.fromOffset(0,204), Size=UDim2.fromOffset(292,28), BackgroundTransparency=1})
+
+local pickRow = make("Frame", cardPage, {Position=UDim2.fromOffset(0,266), Size=UDim2.fromOffset(430,36), BackgroundTransparency=1})
 for i,p in ipairs({{"roll","Nút Roll","Chạm vào nút ROLL của game"},{"pass","Nút Pass","Chạm vào nút PASS (BỎ lá)"}}) do
-	local b = round(make("TextButton", pickRow, {Text=p[2], Position=UDim2.fromOffset((i-1)*148,0), Size=UDim2.fromOffset(144,26), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=11}),6)
+	local b = round(make("TextButton", pickRow, {Text=p[2], Position=UDim2.fromOffset((i-1)*218,0), Size=UDim2.fromOffset(212,34), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=14}),8)
 	pickBtns[p[1]] = b
-	b.Activated:Connect(function() if running then return end; picking=p; picker.Text="\n\n\n"..p[3]; main.Visible=false; picker.Visible=true end)
+	b.Activated:Connect(function()
+		if running then return end
+		picking = p; picker.Text = "\n\n\n" .. p[3]; main.Visible = false; picker.Visible = true
+	end)
 end
+local savePosRow = make("Frame", cardPage, {Position=UDim2.fromOffset(0,310), Size=UDim2.fromOffset(430,32), BackgroundTransparency=1})
+local btnSaveStyles = round(make("TextButton", savePosRow, {Text="Lưu chỗ Styles", Position=UDim2.fromOffset(0,0), Size=UDim2.fromOffset(210,30), BackgroundColor3=rgb(70,70,82), TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=13}),8)
+local btnSaveView = round(make("TextButton", savePosRow, {Text="Lưu chỗ VIEW CARD", Position=UDim2.fromOffset(220,0), Size=UDim2.fromOffset(210,30), BackgroundColor3=rgb(70,70,82), TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=13}),8)
 
-local savePosRow = make("Frame", cardPage, {Position=UDim2.fromOffset(0,236), Size=UDim2.fromOffset(292,26), BackgroundTransparency=1})
-local btnSaveStyles = round(make("TextButton", savePosRow, {Text="Lưu chỗ Styles", Position=UDim2.fromOffset(0,0), Size=UDim2.fromOffset(142,24), BackgroundColor3=rgb(70,70,82), TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=10}),6)
-local btnSaveView = round(make("TextButton", savePosRow, {Text="Lưu chỗ VIEW CARD", Position=UDim2.fromOffset(150,0), Size=UDim2.fromOffset(142,24), BackgroundColor3=rgb(70,70,82), TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=10}),6)
+local ctrlRow = make("Frame", cardPage, {Position=UDim2.fromOffset(0,350), Size=UDim2.fromOffset(430,34), BackgroundTransparency=1})
+local autoDBBtn = round(make("TextButton", ctrlRow, {Text="", Position=UDim2.fromOffset(0,0), Size=UDim2.fromOffset(210,32), BackgroundColor3=BLUE, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=13}),8)
+local dbNowBtn = round(make("TextButton", ctrlRow, {Text="Data Back ngay", Position=UDim2.fromOffset(220,0), Size=UDim2.fromOffset(210,32), BackgroundColor3=BLUE, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=13}),8)
+local autoLoopBtn = round(make("TextButton", cardPage, {Text="", Position=UDim2.fromOffset(0,390), Size=UDim2.fromOffset(430,32), BackgroundColor3=GREEN, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=13}),8)
 
-local ctrlRow = make("Frame", cardPage, {Position=UDim2.fromOffset(0,266), Size=UDim2.fromOffset(292,28), BackgroundTransparency=1})
-local autoDBBtn = round(make("TextButton", ctrlRow, {Text="", Position=UDim2.fromOffset(0,0), Size=UDim2.fromOffset(142,26), BackgroundColor3=BLUE, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=11}),6)
-local dbNowBtn = round(make("TextButton", ctrlRow, {Text="Data Back ngay", Position=UDim2.fromOffset(150,0), Size=UDim2.fromOffset(142,26), BackgroundColor3=BLUE, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=11}),6)
-local autoLoopBtn = round(make("TextButton", cardPage, {Text="", Position=UDim2.fromOffset(0,298), Size=UDim2.fromOffset(292,26), BackgroundColor3=GREEN, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=11}),6)
-
-local start = round(make("TextButton", cardPage, {Text="Bắt đầu", Position=UDim2.fromOffset(0,328), Size=UDim2.fromOffset(292,30), BackgroundColor3=RED, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=13}),6)
-local status = make("TextLabel", cardPage, {Text="Chọn Nút Roll và Nút Pass", Position=UDim2.fromOffset(0,362), Size=UDim2.fromOffset(292,22), BackgroundTransparency=1, TextColor3=rgb(185,185,195), TextSize=11, Font=Enum.Font.Gotham, TextWrapped=true})
-
--- Mở rộng chiều cao cardPage để chứa đủ nút
-cardPage.Size = UDim2.fromOffset(296, 390)
-main.Size = UDim2.fromOffset(440, 430)
+local start = round(make("TextButton", cardPage, {Text="Bắt đầu", Position=UDim2.fromOffset(0,428), Size=UDim2.fromOffset(430,38), BackgroundColor3=RED, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=16}),8)
+local status = make("TextLabel", cardPage, {Text="Chọn Nút Roll và Nút Pass", Position=UDim2.fromOffset(0,472), Size=UDim2.fromOffset(430,26), BackgroundTransparency=1, TextColor3=rgb(185,185,195), TextSize=13, Font=Enum.Font.Gotham, TextWrapped=true})
 
 local function paintDB() autoDBBtn.Text="Auto Data Back: "..(Config.AutoDataBack and "ON" or "OFF"); autoDBBtn.BackgroundColor3=Config.AutoDataBack and BLUE or ROW end
 local function paintLoop() autoLoopBtn.Text="Auto Loop: "..(Config.AutoLoop and "ON" or "OFF"); autoLoopBtn.BackgroundColor3=Config.AutoLoop and GREEN or ROW end
 autoDBBtn.Activated:Connect(function() Config.AutoDataBack=not Config.AutoDataBack; saveConfig(); paintDB() end); paintDB()
 autoLoopBtn.Activated:Connect(function() Config.AutoLoop=not Config.AutoLoop; saveConfig(); paintLoop() end); paintLoop()
 
--- Nút phóng to maxBtn
 local maximized = false
 maxBtn.Activated:Connect(function()
 	maximized = not maximized
+	local sc = main:FindFirstChildOfClass("UIScale")
 	if maximized then
-		main.Size = UDim2.fromOffset(520, 460)
-		main.Position = UDim2.fromScale(0.5, 0.5)
-		body.Size = UDim2.fromOffset(376, 400)
-		cardPage.Size = UDim2.fromOffset(376, 400)
-		main:FindFirstChildOfClass("UIScale").Scale = 1.05
+		main.Size = UDim2.fromOffset(760, 600)
+		sc.Scale = 1.15
 	else
-		main.Size = UDim2.fromOffset(440, 430)
-		body.Size = UDim2.fromOffset(296, 380)
-		cardPage.Size = UDim2.fromOffset(296, 390)
-		main:FindFirstChildOfClass("UIScale").Scale = math.clamp(workspace.CurrentCamera.ViewportSize.Y/800, 0.72, 1.05)
+		main.Size = UDim2.fromOffset(640, 520)
+		sc.Scale = math.clamp(workspace.CurrentCamera.ViewportSize.Y/800, 0.85, 1.15)
 	end
 end)
 
 local minimized = false
-local floatContainer = make("Frame", gui, {AnchorPoint=Vector2.new(0,0), Position=UDim2.new(0,12,0.4,0), Size=UDim2.fromOffset(56,56), BackgroundTransparency=1, Visible=false, ZIndex=20})
-make("UIScale", floatContainer, {Scale=math.clamp(workspace.CurrentCamera.ViewportSize.Y/800,0.85,1.1)})
+local floatContainer = make("Frame", gui, {AnchorPoint=Vector2.new(0,0), Position=UDim2.new(0,12,0.4,0), Size=UDim2.fromOffset(64,64), BackgroundTransparency=1, Visible=false, ZIndex=20})
+make("UIScale", floatContainer, {Scale=math.clamp(workspace.CurrentCamera.ViewportSize.Y/800,0.9,1.15)})
 local glow = make("Frame", floatContainer, {Size=UDim2.fromScale(1,1), BackgroundColor3=GOLD, BackgroundTransparency=0.7, BorderSizePixel=0, ZIndex=20})
 make("UICorner", glow, {CornerRadius=UDim.new(1,0)})
 local floatBtn = make("TextButton", floatContainer, {Size=UDim2.fromScale(1,1), BackgroundColor3=rgb(18,18,22), BackgroundTransparency=0.05, Text="", AutoButtonColor=false, BorderSizePixel=0, ZIndex=21})
 make("UICorner", floatBtn, {CornerRadius=UDim.new(1,0)})
 stroke(floatBtn, GOLD, 2.5, 0)
 make("UIGradient", floatBtn, {Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(45,45,52)),ColorSequenceKeypoint.new(1,rgb(12,12,16))}), Rotation=90})
-make("TextLabel", floatBtn, {Text="🃏", Size=UDim2.fromScale(1,1), BackgroundTransparency=1, TextColor3=GOLD, TextSize=26, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Center, TextYAlignment=Enum.TextYAlignment.Center, ZIndex=22})
+make("TextLabel", floatBtn, {Text="🃏", Size=UDim2.fromScale(1,1), BackgroundTransparency=1, TextColor3=GOLD, TextSize=30, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Center, TextYAlignment=Enum.TextYAlignment.Center, ZIndex=22})
 task.spawn(function()
 	while floatContainer.Parent do
 		if floatContainer.Visible and running then
@@ -157,7 +151,7 @@ local fDragging,fDragStart,fStartPos=false,nil,nil
 floatBtn.InputBegan:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then fDragging=true; fDragStart=input.Position; fStartPos=floatContainer.Position; input.Changed:Connect(function() if input.UserInputState==Enum.UserInputState.End then fDragging=false end end) end end)
 UIS.InputChanged:Connect(function(input) if fDragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then local delta=input.Position-fDragStart; floatContainer.Position=UDim2.new(fStartPos.X.Scale, fStartPos.X.Offset+delta.X, fStartPos.Y.Scale, fStartPos.Y.Offset+delta.Y) end end)
 
-local clickPicker = make("TextButton", gui, {Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.new(), BackgroundTransparency=0.7, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=16, ZIndex=15, Visible=false, AutoButtonColor=false})
+local clickPicker = make("TextButton", gui, {Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.new(), BackgroundTransparency=0.7, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=18, ZIndex=25, Visible=false, AutoButtonColor=false})
 local savingCoordKey = nil
 local function startSaveCoord(key, promptText)
 	savingCoordKey = key; clickPicker.Text = "\n\n\n" .. promptText; main.Visible = false; clickPicker.Visible = true
@@ -174,7 +168,6 @@ clickPicker.Activated:Connect(function(input)
 	status.Text = "Đã lưu tọa độ " .. savingCoordKey; savingCoordKey = nil
 end)
 
-local picker = make("TextButton", gui, {Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.new(), BackgroundTransparency=0.75, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=18, TextYAlignment=Enum.TextYAlignment.Top, ZIndex=10, Visible=false, AutoButtonColor=false})
 local function stop(msg) running=false; start.Text, status.Text="Bắt đầu", msg end
 local function pathOf(o) local p={} while o~=pg do table.insert(p,1,o.Name); o=o.Parent end return p end
 local function resolve(pick) if not pick then return nil end if pick.obj and pick.obj:IsDescendantOf(pg) then return pick.obj end local o=pg if pick.path then for _,n in pick.path do o=o:FindFirstChild(n); if not o then return nil end end; pick.obj=o; return o end return nil end
