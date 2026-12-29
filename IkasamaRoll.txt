@@ -1,344 +1,352 @@
-local UIS = game:GetService("UserInputService")
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TeleportService = game:GetService("TeleportService")
-local HttpService = game:GetService("HttpService")
-local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
+local UIS, Plrs, RS, TS, HS = game:GetService("UserInputService"), game:GetService("Players"), game:GetService("ReplicatedStorage"), game:GetService("TeleportService"), game:GetService("HttpService")
+local pg = Plrs.LocalPlayer:WaitForChild("PlayerGui")
 local rgb = Color3.fromRGB
-
-local BG, ROW, RED, TEXT, GREEN, BLUE, GOLD = rgb(16,16,20), rgb(34,34,42), rgb(190,42,55), rgb(245,245,250), rgb(34,140,80), rgb(24,118,232), rgb(240,190,65)
+local BG, ROW, RED, TXT, GRN, BLU, GLD = rgb(16,16,20), rgb(34,34,44), rgb(190,42,55), rgb(245,245,250), rgb(34,140,80), rgb(24,118,232), rgb(240,190,65)
 local CARDS = {"Switch","Hang Time","Over Your Head","Revenge","Spike Robbery","Head Start","Try Me","Mirror","Encore"}
-local wanted = {["Revenge"] = true, ["Spike Robbery"] = true, ["Encore"] = true}
-local picks, pickBtns, picking = {}, {}, nil
-local maxRolls, running, runId = 1, false, 0
+local wanted = {["Revenge"]=true, ["Spike Robbery"]=true, ["Encore"]=true}
+local picks, picking, maxRolls, running, runId, DataBacking = {}, nil, 1, false, 0, false
+local CFG_F, LOOP_F = "IkasamaRoll_Config_v19.json", "IkasamaRoll_LoopState_v19.json"
+local Config, LoopState = {AutoDataBack=true, AutoLoop=true}, {active=false}
+local URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/main/IkasamaRoll.txt"
 
-local CONFIG_FILE = "IkasamaRoll_Config_v18.json"
-local LOOP_FILE = "IkasamaRoll_LoopState_v18.json"
-local Config = { AutoDataBack = true, AutoLoop = true }
-local LoopState = { active = false }
-local SCRIPT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/main/IkasamaRoll.txt"
+local function saveCfg() if writefile then pcall(function() writefile(CFG_F, HS:JSONEncode(Config)) end) end end
+local function loadCfg() if isfile and readfile and isfile(CFG_F) then pcall(function() local d=HS:JSONDecode(readfile(CFG_F)) if type(d)=="table" then Config.AutoDataBack=(d.AutoDataBack~=false); Config.AutoLoop=(d.AutoLoop~=false) end end) end end
+local function saveLoop() if writefile then pcall(function() writefile(LOOP_F, HS:JSONEncode(LoopState)) end) end end
+local function loadLoop() if isfile and readfile and isfile(LOOP_F) then pcall(function() local d=HS:JSONDecode(readfile(LOOP_F)) if type(d)=="table" then LoopState=d end end) end end
+local function clearLoop() LoopState={active=false}; if delfile then pcall(function() delfile(LOOP_F) end) end end
+loadCfg(); loadLoop()
 
-local function saveConfig() if writefile then pcall(function() writefile(CONFIG_FILE, HttpService:JSONEncode(Config)) end) end end
-local function loadConfig() if isfile and readfile and isfile(CONFIG_FILE) then pcall(function() local d = HttpService:JSONDecode(readfile(CONFIG_FILE)) if type(d)=="table" then if d.AutoDataBack~=nil then Config.AutoDataBack=(d.AutoDataBack==true) end if d.AutoLoop~=nil then Config.AutoLoop=(d.AutoLoop==true) end end end) end end
-local function saveLoopState() if writefile then pcall(function() writefile(LOOP_FILE, HttpService:JSONEncode(LoopState)) end) end end
-local function loadLoopState() if isfile and readfile and isfile(LOOP_FILE) then pcall(function() local d = HttpService:JSONDecode(readfile(LOOP_FILE)) if type(d)=="table" then LoopState=d end end) end end
-local function clearLoopState() LoopState = { active = false }; if delfile then pcall(function() delfile(LOOP_FILE) end) end end
-loadConfig(); loadLoopState()
+local function getKnit() local p=RS:FindFirstChild("Packages"); local i=p and p:FindFirstChild("_Index"); local k=i and i:FindFirstChild("sleitnick_knit@1.7.0"); local kn=k and k:FindFirstChild("knit"); return kn and kn:FindFirstChild("Services") end
+local UpdateKeybind = nil
+local function refreshRemote() local S=getKnit(); local SS=S and S:FindFirstChild("SettingsService"); UpdateKeybind=SS and SS:FindFirstChild("RF") and SS.RF:FindFirstChild("UpdateKeybind"); if not UpdateKeybind and RS:FindFirstChild("Packages") then for _,d in ipairs(RS.Packages:GetDescendants()) do if d:IsA("RemoteFunction") and d.Name=="UpdateKeybind" and d:GetFullName():find("SettingsService",1,true) then UpdateKeybind=d; break end end end end
+refreshRemote()
+local function queueReload() if queue_on_teleport then return pcall(function() queue_on_teleport(string.format("loadstring(game:HttpGet('%s'))()", URL)) end) end return false end
+local function mk(c,p,pr) local o=Instance.new(c) for k,v in pr do o[k]=v end o.Parent=p return o end
+local function rnd(o,r) mk("UICorner",o,{CornerRadius=UDim.new(0,r or 8)}) return o end
+local function strk(o,c,t,tr) local s=mk("UIStroke",o,{Color=c or GLD,Thickness=t or 1.2,Transparency=tr or 0}) s.ApplyStrokeMode=Enum.ApplyStrokeMode.Border return s end
 
-local function queueAutoReload() if queue_on_teleport then local ok = pcall(function() queue_on_teleport(string.format("loadstring(game:HttpGet('%s'))()", SCRIPT_URL)) end) if ok then return true end end return false end
-local function getKnitServices() local pkg=ReplicatedStorage:FindFirstChild("Packages"); local idx=pkg and pkg:FindFirstChild("_Index"); local kp=idx and idx:FindFirstChild("sleitnick_knit@1.7.0"); local k=kp and kp:FindFirstChild("knit"); return k and k:FindFirstChild("Services") end
-local UpdateKeybindRemote = nil
-local function refreshRemoteRefs() local S=getKnitServices(); local SS=S and S:FindFirstChild("SettingsService"); UpdateKeybindRemote=SS and SS:FindFirstChild("RF") and SS.RF:FindFirstChild("UpdateKeybind"); if not UpdateKeybindRemote and ReplicatedStorage:FindFirstChild("Packages") then for _,d in ipairs(ReplicatedStorage.Packages:GetDescendants()) do if d:IsA("RemoteFunction") and d.Name=="UpdateKeybind" and string.find(d:GetFullName(),"SettingsService",1,true) then UpdateKeybindRemote=d; break end end end end
-refreshRemoteRefs()
 if pg:FindFirstChild("IkasamaRoll") then pg.IkasamaRoll:Destroy() end
-local function make(c,p,props) local o=Instance.new(c) for k,v in props do o[k]=v end o.Parent=p return o end
-local function round(o,r) make("UICorner", o, {CornerRadius=UDim.new(0,r or 10)}) return o end
-local function stroke(o,col,th,tr) local s=make("UIStroke",o,{Color=col or GOLD,Thickness=th or 1,Transparency=tr or 0}) s.ApplyStrokeMode=Enum.ApplyStrokeMode.Border return s end
+if pg:FindFirstChild("IkasamaNotif") then pg.IkasamaNotif:Destroy() end
 
-local gui = make("ScreenGui", pg, {Name="IkasamaRoll", ResetOnSpawn=false, IgnoreGuiInset=true, DisplayOrder=999, ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
-local picker = make("TextButton", gui, {Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.new(), BackgroundTransparency=0.75, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=22, TextYAlignment=Enum.TextYAlignment.Top, ZIndex=30, Visible=false, AutoButtonColor=false})
+local notifGui = mk("ScreenGui", pg, {Name="IkasamaNotif", ResetOnSpawn=false, IgnoreGuiInset=true, DisplayOrder=1000})
+local notifFrame = rnd(mk("Frame", notifGui, {AnchorPoint=Vector2.new(0.5,0), Position=UDim2.new(0.5,0,0,64), Size=UDim2.fromOffset(280,44), BackgroundColor3=rgb(12,12,16), BackgroundTransparency=0.08, Visible=false}), 10)
+strk(notifFrame, GLD, 1.5, 0.1)
+local notifLbl = mk("TextLabel", notifFrame, {Size=UDim2.fromScale(1,1), BackgroundTransparency=1, Text="", TextColor3=TXT, Font=Enum.Font.GothamBold, TextSize=12, TextWrapped=true})
+local nTok = 0
+local function notify(txt, dur)
+	nTok += 1; local tok = nTok
+	notifLbl.Text = txt; notifFrame.Visible = true
+	task.delay(dur or 3, function() if tok == nTok then notifFrame.Visible = false end end)
+end
+local gui = mk("ScreenGui", pg, {Name="IkasamaRoll", ResetOnSpawn=false, IgnoreGuiInset=true, DisplayOrder=999, ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+local picker = mk("TextButton", gui, {Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.new(), BackgroundTransparency=0.72, TextColor3=TXT, Font=Enum.Font.GothamBold, TextSize=17, TextYAlignment=Enum.TextYAlignment.Top, ZIndex=30, Visible=false, AutoButtonColor=false})
 
-local main = round(make("Frame", gui, {AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5), Size=UDim2.fromOffset(640,520), BackgroundColor3=rgb(15,15,19), BackgroundTransparency=0.06, BorderSizePixel=0, Active=true, ZIndex=5}), 16)
-stroke(main, rgb(90,90,105), 1.5, 0.3)
-make("UIGradient", main, {Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(28,28,36)),ColorSequenceKeypoint.new(1,rgb(12,12,16))}), Rotation=90})
-make("UIScale", main, {Scale=math.clamp(workspace.CurrentCamera.ViewportSize.Y/800, 0.85, 1.15)})
+local main = rnd(mk("Frame", gui, {AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5), Size=UDim2.fromOffset(520,392), BackgroundColor3=rgb(15,15,19), BackgroundTransparency=0.05, BorderSizePixel=0, Active=true, ZIndex=5}), 14)
+strk(main, rgb(85,85,98), 1.2, 0.35)
+mk("UIGradient", main, {Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(26,26,34)), ColorSequenceKeypoint.new(1,rgb(12,12,16))}), Rotation=90})
+local uiScale = mk("UIScale", main, {Scale=math.clamp(workspace.CurrentCamera.ViewportSize.Y/800, 0.78, 1.05)})
 
-local topBar = make("Frame", main, {Size=UDim2.new(1,0,0,48), BackgroundTransparency=1, ZIndex=6})
-make("TextLabel", topBar, {Text="💎", Position=UDim2.fromOffset(16,8), Size=UDim2.fromOffset(30,32), BackgroundTransparency=1, TextColor3=GOLD, TextSize=24, Font=Enum.Font.GothamBold})
-local title = make("TextLabel", topBar, {Text="Auto Roll", Position=UDim2.fromOffset(52,6), Size=UDim2.fromOffset(240,36), BackgroundTransparency=1, TextColor3=TEXT, TextSize=19, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left})
+local topBar = mk("Frame", main, {Size=UDim2.new(1,0,0,42), BackgroundTransparency=1, ZIndex=6})
+mk("TextLabel", topBar, {Text="💎", Position=UDim2.fromOffset(14,7), Size=UDim2.fromOffset(26,28), BackgroundTransparency=1, TextColor3=GLD, TextSize=20, Font=Enum.Font.GothamBold})
+local title = mk("TextLabel", topBar, {Text="Auto Roll", Position=UDim2.fromOffset(44,6), Size=UDim2.fromOffset(220,30), BackgroundTransparency=1, TextColor3=TXT, TextSize=16, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left})
 title.Active = true
 
-local function topCtrl(txt, xOff)
-	return round(make("TextButton", topBar, {Text=txt, Position=UDim2.new(1,xOff,0.5,-16), Size=UDim2.fromOffset(34,34), BackgroundColor3=rgb(34,34,44), TextColor3=GOLD, TextSize=18, Font=Enum.Font.GothamBold, BorderSizePixel=0}), 8)
+local function topBtn(txt, xOff)
+	return rnd(mk("TextButton", topBar, {Text=txt, Position=UDim2.new(1,xOff,0.5,-14), Size=UDim2.fromOffset(28,28), BackgroundColor3=rgb(32,32,40), TextColor3=GLD, TextSize=15, Font=Enum.Font.GothamBold, BorderSizePixel=0, ZIndex=7}), 6)
 end
-local minBtn = topCtrl("–", -112)
-local maxBtn = topCtrl("⛶", -74)
-local closeBtn = topCtrl("×", -36)
+local minBtn, maxBtn, closeBtn = topBtn("–",-102), topBtn("⛶",-68), topBtn("×",-34)
 
-local sidebar = make("Frame", main, {Position=UDim2.fromOffset(0,48), Size=UDim2.fromOffset(180,460), BackgroundTransparency=1, ZIndex=6})
-local tabCard = round(make("TextButton", sidebar, {Text="  🃏  Roll Card", Position=UDim2.fromOffset(10,8), Size=UDim2.fromOffset(160,42), BackgroundColor3=rgb(38,38,48), TextColor3=TEXT, TextSize=15, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left, BorderSizePixel=0}), 8)
-stroke(tabCard, GOLD, 1.5, 0.45)
+local sidebar = mk("Frame", main, {Position=UDim2.fromOffset(0,42), Size=UDim2.fromOffset(140,350), BackgroundTransparency=1, ZIndex=6})
+local tabCard = rnd(mk("TextButton", sidebar, {Text="  🃏  Roll Card", Position=UDim2.fromOffset(8,8), Size=UDim2.fromOffset(124,36), BackgroundColor3=rgb(36,36,48), TextColor3=TXT, TextSize=13, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left, BorderSizePixel=0, ZIndex=7}), 7)
+strk(tabCard, GLD, 1.2, 0.45)
 
-local body = make("Frame", main, {Position=UDim2.fromOffset(190,48), Size=UDim2.fromOffset(436,460), BackgroundTransparency=1, ZIndex=6})
-local cardPage = make("Frame", body, {Size=UDim2.fromScale(1,1), BackgroundTransparency=1})
-local targetToggle = round(make("TextButton", cardPage, {Text="Target Cards  ^", Position=UDim2.fromOffset(0,0), Size=UDim2.fromOffset(430,34), BackgroundColor3=rgb(30,30,38), TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=15, TextXAlignment=Enum.TextXAlignment.Left, BorderSizePixel=0}), 8)
-stroke(targetToggle, rgb(75,75,90), 1.2, 0.45)
+local body = mk("Frame", main, {Position=UDim2.fromOffset(144,42), Size=UDim2.fromOffset(364,342), BackgroundTransparency=1, ZIndex=6})
+local tToggle = rnd(mk("TextButton", body, {Text="  ▼  Target Cards", Position=UDim2.fromOffset(0,0), Size=UDim2.fromOffset(360,28), BackgroundColor3=rgb(28,28,38), TextColor3=TXT, Font=Enum.Font.GothamBold, TextSize=12, TextXAlignment=Enum.TextXAlignment.Left, BorderSizePixel=0}), 6)
+strk(tToggle, rgb(70,70,85), 1, 0.5)
 
-local cardsContainer = make("Frame", cardPage, {Position=UDim2.fromOffset(0,40), Size=UDim2.fromOffset(430,176), BackgroundTransparency=1})
-local colCount = {0,0}
-local cardCol = {Switch=1,["Hang Time"]=1,["Over Your Head"]=1,Revenge=1,["Spike Robbery"]=1,["Head Start"]=2,["Try Me"]=2,Mirror=2,Encore=2}
-for _, name in ipairs(CARDS) do
-	local col = cardCol[name] or 1
-	local b = round(make("TextButton", cardsContainer, {Text="", Position=UDim2.fromOffset((col==1 and 0 or 218), colCount[col]*32), Size=UDim2.fromOffset(212,28), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=14, BorderSizePixel=0}),7)
-	colCount[col] += 1
-	local function paint() b.Text=(wanted[name] and "✓ " or "")..name; b.BackgroundColor3=wanted[name] and GREEN or ROW end
-	b.Activated:Connect(function() wanted[name]=not wanted[name] or nil; paint() end)
-	paint()
+local cardsBox = mk("Frame", body, {Position=UDim2.fromOffset(0,32), Size=UDim2.fromOffset(360,136), BackgroundTransparency=1, ClipsDescendants=true})
+local colN = {0,0}
+local cCol = {Switch=1,["Hang Time"]=1,["Over Your Head"]=1,Revenge=1,["Spike Robbery"]=1,["Head Start"]=2,["Try Me"]=2,Mirror=2,Encore=2}
+for _, nm in ipairs(CARDS) do
+	local col = cCol[nm] or 1
+	local b = rnd(mk("TextButton", cardsBox, {Text="", Position=UDim2.fromOffset((col==1 and 0 or 184), colN[col]*26), Size=UDim2.fromOffset(176,22), BackgroundColor3=ROW, TextColor3=TXT, Font=Enum.Font.GothamBold, TextSize=11, BorderSizePixel=0}), 5)
+	colN[col] += 1
+	local function paint() b.Text=(wanted[nm] and "✓ " or "")..nm; b.BackgroundColor3=wanted[nm] and GRN or ROW end
+	b.Activated:Connect(function() wanted[nm]=not wanted[nm] or nil; paint() end); paint()
 end
 
-local minus = round(make("TextButton", cardPage, {Text="−", Position=UDim2.fromOffset(0,224), Size=UDim2.fromOffset(48,34), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=18}),8)
-local maxLbl = make("TextLabel", cardPage, {Text="", Position=UDim2.fromOffset(56,224), Size=UDim2.fromOffset(320,34), BackgroundTransparency=1, TextColor3=TEXT, TextSize=15, Font=Enum.Font.Gotham})
-local plus = round(make("TextButton", cardPage, {Text="+", Position=UDim2.fromOffset(382,224), Size=UDim2.fromOffset(48,34), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=18}),8)
+local minus = rnd(mk("TextButton", body, {Text="−", Position=UDim2.fromOffset(0,172), Size=UDim2.fromOffset(38,28), BackgroundColor3=ROW, TextColor3=TXT, Font=Enum.Font.GothamBold, TextSize=16, BorderSizePixel=0}), 6)
+local maxLbl = mk("TextLabel", body, {Text="", Position=UDim2.fromOffset(44,172), Size=UDim2.fromOffset(272,28), BackgroundTransparency=1, TextColor3=TXT, TextSize=13, Font=Enum.Font.Gotham})
+local plus = rnd(mk("TextButton", body, {Text="+", Position=UDim2.fromOffset(322,172), Size=UDim2.fromOffset(38,28), BackgroundColor3=ROW, TextColor3=TXT, Font=Enum.Font.GothamBold, TextSize=16, BorderSizePixel=0}), 6)
 local function setMax(n) maxRolls=math.clamp(n,1,50); maxLbl.Text="Roll tối đa: "..maxRolls.." lượt" end
 minus.Activated:Connect(function() setMax(maxRolls-1) end); plus.Activated:Connect(function() setMax(maxRolls+1) end); setMax(maxRolls)
+local status = mk("TextLabel", body, {Text="Bấm Auto Roll để tự động mở bảng & Roll", Position=UDim2.fromOffset(0,284), Size=UDim2.fromOffset(360,24), BackgroundTransparency=1, TextColor3=rgb(185,185,195), TextSize=11, Font=Enum.Font.Gotham, TextWrapped=true})
+local dbRow = mk("Frame", body, {Position=UDim2.fromOffset(0,204), Size=UDim2.fromOffset(360,28), BackgroundTransparency=1})
+local autoDBBtn = rnd(mk("TextButton", dbRow, {Text="", Position=UDim2.fromOffset(0,0), Size=UDim2.fromOffset(176,26), BackgroundColor3=BLU, TextColor3=TXT, Font=Enum.Font.GothamBold, TextSize=11, BorderSizePixel=0}), 6)
+local dbNowBtn = rnd(mk("TextButton", dbRow, {Text="Data Back ngay", Position=UDim2.fromOffset(184,0), Size=UDim2.fromOffset(176,26), BackgroundColor3=BLU, TextColor3=TXT, Font=Enum.Font.GothamBold, TextSize=11, BorderSizePixel=0}), 6)
+local autoLoopBtn = rnd(mk("TextButton", body, {Text="", Position=UDim2.fromOffset(0,236), Size=UDim2.fromOffset(360,26), BackgroundColor3=GRN, TextColor3=TXT, Font=Enum.Font.GothamBold, TextSize=11, BorderSizePixel=0}), 6)
+local start = rnd(mk("TextButton", body, {Text="▶ Bắt đầu Auto Roll", Position=UDim2.fromOffset(0,312), Size=UDim2.fromOffset(360,32), BackgroundColor3=RED, TextColor3=TXT, Font=Enum.Font.GothamBold, TextSize=14, BorderSizePixel=0}), 6)
 
-local pickRow = make("Frame", cardPage, {Position=UDim2.fromOffset(0,266), Size=UDim2.fromOffset(430,36), BackgroundTransparency=1})
-for i,p in ipairs({{"roll","Nút Roll","Chạm vào nút ROLL của game"},{"pass","Nút Pass","Chạm vào nút PASS (BỎ lá)"}}) do
-	local b = round(make("TextButton", pickRow, {Text=p[2], Position=UDim2.fromOffset((i-1)*218,0), Size=UDim2.fromOffset(212,34), BackgroundColor3=ROW, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=14}),8)
-	pickBtns[p[1]] = b
-	b.Activated:Connect(function()
-		if running then return end
-		picking = p; picker.Text = "\n\n\n" .. p[3]; main.Visible = false; picker.Visible = true
-	end)
+local function paintCfg()
+	autoDBBtn.Text="Auto Data Back: "..(Config.AutoDataBack and "ON" or "OFF"); autoDBBtn.BackgroundColor3=Config.AutoDataBack and BLU or ROW
+	autoLoopBtn.Text="Auto Loop: "..(Config.AutoLoop and "ON" or "OFF"); autoLoopBtn.BackgroundColor3=Config.AutoLoop and GRN or ROW
 end
-local savePosRow = make("Frame", cardPage, {Position=UDim2.fromOffset(0,310), Size=UDim2.fromOffset(430,32), BackgroundTransparency=1})
-local btnSaveStyles = round(make("TextButton", savePosRow, {Text="Lưu chỗ Styles", Position=UDim2.fromOffset(0,0), Size=UDim2.fromOffset(210,30), BackgroundColor3=rgb(70,70,82), TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=13}),8)
-local btnSaveView = round(make("TextButton", savePosRow, {Text="Lưu chỗ VIEW CARD", Position=UDim2.fromOffset(220,0), Size=UDim2.fromOffset(210,30), BackgroundColor3=rgb(70,70,82), TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=13}),8)
-
-local ctrlRow = make("Frame", cardPage, {Position=UDim2.fromOffset(0,350), Size=UDim2.fromOffset(430,34), BackgroundTransparency=1})
-local autoDBBtn = round(make("TextButton", ctrlRow, {Text="", Position=UDim2.fromOffset(0,0), Size=UDim2.fromOffset(210,32), BackgroundColor3=BLUE, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=13}),8)
-local dbNowBtn = round(make("TextButton", ctrlRow, {Text="Data Back ngay", Position=UDim2.fromOffset(220,0), Size=UDim2.fromOffset(210,32), BackgroundColor3=BLUE, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=13}),8)
-local autoLoopBtn = round(make("TextButton", cardPage, {Text="", Position=UDim2.fromOffset(0,390), Size=UDim2.fromOffset(430,32), BackgroundColor3=GREEN, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=13}),8)
-
-local start = round(make("TextButton", cardPage, {Text="Bắt đầu", Position=UDim2.fromOffset(0,428), Size=UDim2.fromOffset(430,38), BackgroundColor3=RED, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=16}),8)
-local status = make("TextLabel", cardPage, {Text="Chọn Nút Roll và Nút Pass", Position=UDim2.fromOffset(0,472), Size=UDim2.fromOffset(430,26), BackgroundTransparency=1, TextColor3=rgb(185,185,195), TextSize=13, Font=Enum.Font.Gotham, TextWrapped=true})
-
-local function paintDB() autoDBBtn.Text="Auto Data Back: "..(Config.AutoDataBack and "ON" or "OFF"); autoDBBtn.BackgroundColor3=Config.AutoDataBack and BLUE or ROW end
-local function paintLoop() autoLoopBtn.Text="Auto Loop: "..(Config.AutoLoop and "ON" or "OFF"); autoLoopBtn.BackgroundColor3=Config.AutoLoop and GREEN or ROW end
-autoDBBtn.Activated:Connect(function() Config.AutoDataBack=not Config.AutoDataBack; saveConfig(); paintDB() end); paintDB()
-autoLoopBtn.Activated:Connect(function() Config.AutoLoop=not Config.AutoLoop; saveConfig(); paintLoop() end); paintLoop()
+autoDBBtn.Activated:Connect(function() Config.AutoDataBack=not Config.AutoDataBack; saveCfg(); paintCfg() end)
+autoLoopBtn.Activated:Connect(function() Config.AutoLoop=not Config.AutoLoop; saveCfg(); paintCfg() end)
+paintCfg()
+local tOpen = true
+tToggle.Activated:Connect(function()
+	tOpen = not tOpen
+	tToggle.Text = tOpen and "  ▼  Target Cards" or "  ▶  Target Cards"
+	cardsBox.Visible = tOpen
+	for _, ch in ipairs(body:GetChildren()) do
+		if ch ~= tToggle and ch ~= cardsBox then
+			if ch:IsA("GuiObject") then ch.Position = ch.Position + UDim2.fromOffset(0, tOpen and 136 or -136) end
+		end
+	end
+end)
 
 local maximized = false
 maxBtn.Activated:Connect(function()
 	maximized = not maximized
-	local sc = main:FindFirstChildOfClass("UIScale")
-	if maximized then
-		main.Size = UDim2.fromOffset(760, 600)
-		sc.Scale = 1.15
-	else
-		main.Size = UDim2.fromOffset(640, 520)
-		sc.Scale = math.clamp(workspace.CurrentCamera.ViewportSize.Y/800, 0.85, 1.15)
-	end
+	main.Size = maximized and UDim2.fromOffset(620,460) or UDim2.fromOffset(520,392)
+	uiScale.Scale = maximized and 1.12 or math.clamp(workspace.CurrentCamera.ViewportSize.Y/800, 0.78, 1.05)
 end)
 
 local minimized = false
-local floatContainer = make("Frame", gui, {AnchorPoint=Vector2.new(0,0), Position=UDim2.new(0,12,0.4,0), Size=UDim2.fromOffset(64,64), BackgroundTransparency=1, Visible=false, ZIndex=20})
-make("UIScale", floatContainer, {Scale=math.clamp(workspace.CurrentCamera.ViewportSize.Y/800,0.9,1.15)})
-local glow = make("Frame", floatContainer, {Size=UDim2.fromScale(1,1), BackgroundColor3=GOLD, BackgroundTransparency=0.7, BorderSizePixel=0, ZIndex=20})
-make("UICorner", glow, {CornerRadius=UDim.new(1,0)})
-local floatBtn = make("TextButton", floatContainer, {Size=UDim2.fromScale(1,1), BackgroundColor3=rgb(18,18,22), BackgroundTransparency=0.05, Text="", AutoButtonColor=false, BorderSizePixel=0, ZIndex=21})
-make("UICorner", floatBtn, {CornerRadius=UDim.new(1,0)})
-stroke(floatBtn, GOLD, 2.5, 0)
-make("UIGradient", floatBtn, {Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(45,45,52)),ColorSequenceKeypoint.new(1,rgb(12,12,16))}), Rotation=90})
-make("TextLabel", floatBtn, {Text="🃏", Size=UDim2.fromScale(1,1), BackgroundTransparency=1, TextColor3=GOLD, TextSize=30, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Center, TextYAlignment=Enum.TextYAlignment.Center, ZIndex=22})
-task.spawn(function()
-	while floatContainer.Parent do
-		if floatContainer.Visible and running then
-			for i=0,1,0.1 do glow.BackgroundTransparency=0.7+math.sin(os.clock()*4)*0.2; task.wait(0.05) end
-		else glow.BackgroundTransparency=0.7; task.wait(0.2) end
+local floatBox = mk("Frame", gui, {AnchorPoint=Vector2.new(0,0), Position=UDim2.new(0,12,0.4,0), Size=UDim2.fromOffset(54,54), BackgroundTransparency=1, Visible=false, ZIndex=20})
+mk("UIScale", floatBox, {Scale=math.clamp(workspace.CurrentCamera.ViewportSize.Y/800, 0.85, 1.1)})
+local glow = rnd(mk("Frame", floatBox, {Size=UDim2.fromScale(1,1), BackgroundColor3=GLD, BackgroundTransparency=0.72, BorderSizePixel=0, ZIndex=20}), 999)
+local fBtn = rnd(mk("TextButton", floatBox, {Size=UDim2.fromScale(1,1), BackgroundColor3=rgb(18,18,22), BackgroundTransparency=0.05, Text="🃏", TextColor3=GLD, TextSize=25, Font=Enum.Font.GothamBold, AutoButtonColor=false, BorderSizePixel=0, ZIndex=21}), 999)
+strk(fBtn, GLD, 2.2, 0)
+mk("UIGradient", fBtn, {Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(45,45,52)), ColorSequenceKeypoint.new(1,rgb(12,12,16))}), Rotation=90})
+local function applyMin()
+	main.Visible = not minimized; floatBox.Visible = minimized
+end
+minBtn.Activated:Connect(function() minimized=true; applyMin() end)
+fBtn.Activated:Connect(function() minimized=false; applyMin() end)
+closeBtn.Activated:Connect(function() gui:Destroy(); notifGui:Destroy() end)
+
+local fDrag, fStart, fPos = false, nil, nil
+fBtn.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then fDrag=true; fStart=i.Position; fPos=floatBox.Position; i.Changed:Connect(function() if i.UserInputState==Enum.UserInputState.End then fDrag=false end end) end end)
+UIS.InputChanged:Connect(function(i) if fDrag and (i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch) then local d=i.Position-fStart; floatBox.Position=UDim2.new(fPos.X.Scale, fPos.X.Offset+d.X, fPos.Y.Scale, fPos.Y.Offset+d.Y) end end)
+
+local function pathOf(o) local p={} while o and o~=pg do table.insert(p,1,o.Name); o=o.Parent end return p end
+local function resolve(p) if not p then return nil end if p.obj and p.obj:IsDescendantOf(pg) then return p.obj end local o=pg if p.path then for _,n in p.path do o=o:FindFirstChild(n); if not o then return nil end end; p.obj=o; return o end return nil end
+local function isShown(o) while o and o~=pg do if o:IsA("GuiObject") and not o.Visible then return false end; if o:IsA("LayerCollector") and not o.Enabled then return false end; o=o.Parent end return o==pg end
+local function press(btn) if not (btn and getconnections) then return false end for _,s in {btn.Activated, btn.MouseButton1Click} do local l=getconnections(s) if #l>0 then for _,c in l do c:Fire() end return true end end return false end
+local function normCard(txt)
+	if not txt then return nil end
+	local t = tostring(txt):lower():gsub("%A","")
+	for _, c in ipairs(CARDS) do
+		local k = c:lower():gsub("%A","")
+		if t==k or t=="j"..k or t=="t"..k or (t:find(k,1,true) and #t <= #k+2) then return c end
 	end
-end)
-
-local function applyMinimized()
-	if minimized then main.Visible=false; floatContainer.Visible=true
-	else main.Visible=true; floatContainer.Visible=false end
+	return nil
 end
-minBtn.Activated:Connect(function() minimized=true; applyMinimized() end)
-floatBtn.Activated:Connect(function() minimized=false; applyMinimized() end)
-closeBtn.Activated:Connect(function() gui:Destroy() end)
 
-local fDragging,fDragStart,fStartPos=false,nil,nil
-floatBtn.InputBegan:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then fDragging=true; fDragStart=input.Position; fStartPos=floatContainer.Position; input.Changed:Connect(function() if input.UserInputState==Enum.UserInputState.End then fDragging=false end end) end end)
-UIS.InputChanged:Connect(function(input) if fDragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then local delta=input.Position-fDragStart; floatContainer.Position=UDim2.new(fStartPos.X.Scale, fStartPos.X.Offset+delta.X, fStartPos.Y.Scale, fStartPos.Y.Offset+delta.Y) end end)
-
-local clickPicker = make("TextButton", gui, {Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.new(), BackgroundTransparency=0.7, TextColor3=TEXT, Font=Enum.Font.GothamBold, TextSize=18, ZIndex=25, Visible=false, AutoButtonColor=false})
-local savingCoordKey = nil
-local function startSaveCoord(key, promptText)
-	savingCoordKey = key; clickPicker.Text = "\n\n\n" .. promptText; main.Visible = false; clickPicker.Visible = true
-end
-btnSaveStyles.Activated:Connect(function() if running then return end; startSaveCoord("styles", "Chạm vào nút STYLES ngoài Lobby") end)
-btnSaveView.Activated:Connect(function() if running then return end; startSaveCoord("view", "Chạm vào nút VIEW CARDS trong bảng Style") end)
-
-clickPicker.Activated:Connect(function(input)
-	if not savingCoordKey then return end
+local function scan3Cards()
 	local vp = workspace.CurrentCamera.ViewportSize
-	LoopState.clickCoords = LoopState.clickCoords or {}
-	LoopState.clickCoords[savingCoordKey] = { x = input.Position.X / vp.X, y = input.Position.Y / vp.Y }
-	saveLoopState(); clickPicker.Visible = false; main.Visible = true
-	status.Text = "Đã lưu tọa độ " .. savingCoordKey; savingCoordKey = nil
-end)
-
-local function stop(msg) running=false; start.Text, status.Text="Bắt đầu", msg end
-local function pathOf(o) local p={} while o~=pg do table.insert(p,1,o.Name); o=o.Parent end return p end
-local function resolve(pick) if not pick then return nil end if pick.obj and pick.obj:IsDescendantOf(pg) then return pick.obj end local o=pg if pick.path then for _,n in pick.path do o=o:FindFirstChild(n); if not o then return nil end end; pick.obj=o; return o end return nil end
-local function shown(o) while o and o~=pg do if o:IsA("GuiObject") and not o.Visible then return false end; if o:IsA("LayerCollector") and not o.Enabled then return false end; o=o.Parent end return o==pg end
-local function press(btn) if not (btn and getconnections) then return false end for _,signal in {btn.Activated, btn.MouseButton1Click} do local list=getconnections(signal) if #list>0 then for _,c in list do c:Fire() end return true end end return false end
-local function cardOf(text) if not text then return nil end local t=tostring(text):lower():gsub("%A","") for _,c in ipairs(CARDS) do local key=c:lower():gsub("%A","") if t==key or t=="j"..key or t=="t"..key then return c end end return nil end
-local function findVisibleCards()
-	local found={}
-	local vpY=workspace.CurrentCamera.ViewportSize.Y
-	for _,o in pg:GetDescendants() do
+	local found, uniq = {}, {}
+	local yMin, yMax = vp.Y*0.10, vp.Y*0.52
+	for _, o in pg:GetDescendants() do
 		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then
-			local pos=o.AbsolutePosition; local sz=o.AbsoluteSize
-			if pos.Y>=vpY*0.10 and pos.Y<=vpY*0.42 and sz.X>60 and sz.Y>18 then
-				local c=cardOf(o.Text)
-				if c then table.insert(found,{card=c,obj=o}) end
+			local pos, sz = o.AbsolutePosition, o.AbsoluteSize
+			if pos.X > vp.X*0.12 and pos.X < vp.X*0.86 and pos.Y >= yMin and pos.Y <= yMax and sz.X > 48 and sz.Y > 15 then
+				local c = normCard(o.Text)
+				if c then table.insert(found, {card=c, obj=o}); uniq[c]=true end
 			end
 		end
 	end
-	return found
-end
-local function currentCards()
-	local list = findVisibleCards()
-	if #list < 3 then return nil end
-	local names = {}
-	for _, v in ipairs(list) do names[v.card] = true end
-	local cnt = 0
-	for _ in pairs(names) do cnt += 1 end
+	local cnt = 0; for _ in pairs(uniq) do cnt += 1 end
 	if cnt < 3 then return nil end
-	return names
+	return uniq
 end
-local function clickNormalized(nx, ny)
+local function findBtn(kw, zoneYMin, zoneYMax)
+	kw = kw:lower()
+	local best, bestArea = nil, 0
+	for _, o in pg:GetDescendants() do
+		if o.Visible and (o:IsA("TextButton") or o:IsA("ImageButton")) then
+			local txt = ((o:IsA("TextButton") and o.Text or "") .. " " .. (o.Name or "")):lower()
+			local pos, sz = o.AbsolutePosition, o.AbsoluteSize
+			local inY = (not zoneYMin) or (pos.Y >= zoneYMin and pos.Y <= zoneYMax)
+			if inY and sz.X > 24 and sz.Y > 16 and txt:find(kw, 1, true) then
+				local area = sz.X * sz.Y
+				if area > bestArea then best, bestArea = o, area end
+			end
+		end
+	end
+	return best
+end
+
+local function clickAt(nx, ny)
 	local vp = workspace.CurrentCamera.ViewportSize
-	UIS:SendMouseButtonEvent(nx * vp.X, ny * vp.Y, 0, true, nil, 0)
-	task.wait(0.1)
-	UIS:SendMouseButtonEvent(nx * vp.X, ny * vp.Y, 0, false, nil, 0)
-end
-local function findButtonByText(kw) kw=kw:lower() for _,o in pg:GetDescendants() do if o.Visible and o:IsA("TextButton") then local txt=(o.Text or "").." "..(o.Name or "") if txt:lower():find(kw,1,true) and o.AbsoluteSize.X>30 and o.AbsoluteSize.Y>20 then return o end end end return nil end
-local function autoOpenIkasamaUI()
-	if findButtonByText("pass") then return true end
-	if LoopState.clickCoords then
-		if LoopState.clickCoords.styles then clickNormalized(LoopState.clickCoords.styles.x, LoopState.clickCoords.styles.y); status.Text="Đã click Styles"; task.wait(1.5) end
-		if LoopState.clickCoords.view then clickNormalized(LoopState.clickCoords.view.x, LoopState.clickCoords.view.y); status.Text="Đã click VIEW CARDS"; task.wait(2) end
-	else
-		local stylesBtn=findButtonByText("styles") or findButtonByText("style")
-		if stylesBtn then press(stylesBtn); status.Text="Đã bấm Styles..."; task.wait(1.5) end
-		local viewCardsBtn=findButtonByText("view card") or findButtonByText("viewcard") or findButtonByText("card")
-		if viewCardsBtn then press(viewCardsBtn); status.Text="Đã bấm VIEW CARDS..."; task.wait(2) end
-	end
-	local t0=os.clock()
-	while os.clock()-t0<12 do
-		if findButtonByText("pass") then return true end
-		task.wait(0.5)
-	end
-	return false
+	UIS:SendMouseButtonEvent(nx*vp.X, ny*vp.Y, 0, true, nil, 0)
+	task.wait(0.08)
+	UIS:SendMouseButtonEvent(nx*vp.X, ny*vp.Y, 0, false, nil, 0)
 end
 
-local DataBacking=false
-local function triggerDataBack(reasonNote)
-	if DataBacking then return end refreshRemoteRefs() if not UpdateKeybindRemote then stop("Thiếu UpdateKeybindRemote") return end
-	DataBacking=true; running=false; start.Text="Bắt đầu"; status.Text="Data Back ("..tostring(reasonNote or "Xong")..") -> Rejoin..."
-	local wantedList={} for k in pairs(wanted) do table.insert(wantedList,k) end
-	LoopState.active = Config.AutoLoop
-	LoopState.wantedList = wantedList
-	LoopState.maxRolls = maxRolls
-	LoopState.pickPaths = {roll=picks.roll and pathOf(picks.roll.obj) or nil, pass=picks.pass and pathOf(picks.pass.obj) or nil}
-	LoopState.pickCoords = { roll = picks.roll and picks.roll.coord or nil, pass = picks.pass and picks.pass.coord or nil }
-	LoopState.savedAt = os.time()
-	saveLoopState()
-	if not queueAutoReload() then status.Text="Data Back... (không queue được)"; task.wait(0.5) end
-	local corruptKeybind="Spike"..string.char(255,254)
-	pcall(function() UpdateKeybindRemote:InvokeServer("MouseButton1", true, corruptKeybind) end)
-	task.wait(0.25) local okTp,errTp=pcall(function() TeleportService:Teleport(game.PlaceId, Players.LocalPlayer) end)
-	if not okTp then DataBacking=false; status.Text="Lỗi Teleport: "..tostring(errTp) end
+local function autoOpenRollUI()
+	if findBtn("pass") then return true, "in_roll_ui" end
+	local vp = workspace.CurrentCamera.ViewportSize
+	if not findBtn("view card") and not findBtn("viewcard") then
+		local sBtn = findBtn("styles") or findBtn("style")
+		if sBtn then press(sBtn) else
+			local c = LoopState.clickCoords and LoopState.clickCoords.styles
+			if c then clickAt(c.x, c.y) else return false, "no_styles" end
+		end
+		status.Text = "Đang mở bảng Styles..."; task.wait(1.4)
+	end
+	local vBtn = findBtn("view card") or findBtn("viewcard") or findBtn("card")
+	if vBtn then press(vBtn) else
+		local c = LoopState.clickCoords and LoopState.clickCoords.view
+		if c then clickAt(c.x, c.y) else return false, "no_viewcard" end
+	end
+	status.Text = "Đang mở bảng Roll 3 Cards..."; task.wait(1.5)
+	local t0 = os.clock()
+	while os.clock()-t0 < 8 do
+		if findBtn("pass") then return true, "opened" end
+		task.wait(0.4)
+	end
+	return false, "no_pass_btn"
 end
+local function stop(msg) running=false; start.Text="▶ Bắt đầu Auto Roll"; status.Text=msg end
+
+local function triggerDataBack(reason)
+	if DataBacking then return end
+	refreshRemote()
+	DataBacking = true; running = false
+	start.Text = "▶ Bắt đầu Auto Roll"
+	LoopState = {
+		active = Config.AutoLoop,
+		wantedList = (function() local l={} for k in pairs(wanted) do table.insert(l,k) end return l end)(),
+		maxRolls = maxRolls, savedAt = os.time()
+	}
+	saveLoop()
+	notify("🔄 Data Back ("..tostring(reason or "Xong")..")\nĐang chuyển Server tránh đen màn...", 5)
+	status.Text = "Data Back -> Chuyển server..."
+	if UpdateKeybind then
+		pcall(function() UpdateKeybind:InvokeServer("MouseButton1", true, "Spike"..string.char(255,254)) end)
+	end
+	if queue_on_teleport then pcall(function() queue_on_teleport(string.format("loadstring(game:HttpGet('%s'))()", URL)) end) end
+	task.wait(0.3)
+	local ok = pcall(function() TS:Teleport(game.PlaceId, Plrs.LocalPlayer) end)
+	if not ok then DataBacking=false; notify("Lỗi Teleport!", 3) end
+end
+
 dbNowBtn.Activated:Connect(function() if running then return stop("Đang roll, dừng trước") end; triggerDataBack("Thủ công") end)
-
 local function run(id)
 	local function alive() return running and id==runId and gui.Parent~=nil end
-	local used=0
-	while alive() and used<maxRolls do
-		local roll=resolve(picks.roll)
-		local okRoll = roll and shown(roll) and press(roll)
-		if not okRoll and picks.roll and picks.roll.coord then clickNormalized(picks.roll.coord.x, picks.roll.coord.y); okRoll = true end
-		if not okRoll then return stop("Không bấm được Roll") end
-		used+=1; status.Text="Lượt "..used..": chờ 3 lá..."
-		local t0=os.clock(); local cardSet,lastCount=nil,0
-		while alive() and os.clock()-t0<14 do
-			local names=currentCards()
-			if names and shown(resolve(picks.pass)) then
-				local n=0 for _ in pairs(names) do n+=1 end
-				if cardSet==nil or n~=lastCount then cardSet=names; lastCount=n; t0=os.clock()
-				elseif os.clock()-t0>2.5 then break end
-			else cardSet=nil; lastCount=0 end
+	local okOpen, why = autoOpenRollUI()
+	if not okOpen then return stop("Không mở được bảng Roll ("..tostring(why)..")") end
+	local used = 0
+	local vp = workspace.CurrentCamera.ViewportSize
+	while alive() and used < maxRolls do
+		local passBtn = findBtn("pass")
+		if not passBtn or not isShown(passBtn) then
+			local ok2 = autoOpenRollUI()
+			if not ok2 then stop("Mất bảng Roll Card"); return end
+			passBtn = findBtn("pass")
+		end
+		local rollBtn = findBtn("roll 3", vp.Y*0.05, vp.Y*0.55) or findBtn("spin", vp.Y*0.25, vp.Y*0.95) or findBtn("roll", vp.Y*0.25, vp.Y*0.95)
+		if rollBtn and isShown(rollBtn) then
+			press(rollBtn)
+		else
+			local r = resolve(picks.roll)
+			if r and isShown(r) then press(r) else return stop("Không tìm thấy nút Roll/Spin") end
+		end
+		used += 1
+		if used==1 or used==maxRolls or used%5==0 then
+			status.Text = string.format("Đang Roll %d/%d...", used, maxRolls)
+		end
+		local t0, cardSet = os.clock(), nil
+		while alive() and os.clock()-t0 < 12 do
+			local names = scan3Cards()
+			local pB = findBtn("pass")
+			if names and pB and isShown(pB) then
+				if not cardSet then cardSet = names; t0 = os.clock()
+				elseif os.clock()-t0 >= 2.0 then break end
+			else
+				cardSet = nil
+			end
 			task.wait(0.1)
 		end
 		if not alive() then return end
-		if not cardSet then stop("Không đọc được đủ 3 lá"); if Config.AutoDataBack and Config.AutoLoop then triggerDataBack("Không đọc được lá (hết lượt?)") end; return end
-		if not shown(resolve(picks.pass)) then stop("Bảng kết quả chưa hiện nút Pass"); return end
-		local hit=nil for name in pairs(cardSet) do if wanted[name] then hit=name; break end end
-		if hit then clearLoopState(); return stop("TRÚNG "..hit.."! Tự bấm giữ nhé") end
-		status.Text="Lượt "..used..": không trúng, bấm Pass"; task.wait(0.8)
-		if not alive() then return end
-		local pass=resolve(picks.pass)
-		local okPass = pass and shown(pass) and press(pass)
-		if not okPass and picks.pass and picks.pass.coord then clickNormalized(picks.pass.coord.x, picks.pass.coord.y); okPass = true end
-		if not okPass then stop("Không bấm được Pass"); return end
-		local t1=os.clock(); while shown(resolve(picks.pass)) do if os.clock()-t1>6 then break end; task.wait(0.1) end
-		task.wait(1)
+		if not cardSet then
+			stop("Không đọc được đủ 3 lá")
+			if Config.AutoDataBack and Config.AutoLoop then triggerDataBack("Hết lượt / Lỗi đọc lá") end
+			return
+		end
+		local hit = nil
+		for nm in pairs(cardSet) do if wanted[nm] then hit = nm; break end end
+		if hit then
+			clearLoop()
+			notify("🎉 TRÚNG "..hit.."!\nTự bấm giữ lá nhé!", 6)
+			return stop("TRÚNG "..hit.."! Tự bấm giữ nhé")
+		end
+		local pB = findBtn("pass")
+		if pB and isShown(pB) then press(pB) else return stop("Không bấm được Pass") end
+		if used==1 or used==maxRolls or used%5==0 then
+			status.Text = string.format("Roll %d/%d: không trúng -> Pass", used, maxRolls)
+		end
+		local t1 = os.clock()
+		while alive() and isShown(findBtn("pass")) do
+			if os.clock()-t1 > 5 then break end
+			task.wait(0.1)
+		end
+		task.wait(0.6)
 	end
-	if alive() then stop("Đã roll đủ "..used.." lượt"); if Config.AutoDataBack and Config.AutoLoop and used>=maxRolls then triggerDataBack("Hết "..used.."/"..maxRolls.." lượt") end end
-end
-
-start.Activated:Connect(function()
-	if running then return stop("Đã dừng") end
-	if not ((picks.roll and (picks.roll.path or picks.roll.coord)) and (picks.pass and (picks.pass.path or picks.pass.coord))) then return stop("Chọn đủ Nút Roll và Nút Pass") end
-	if not next(wanted) then return stop("Tick ít nhất 1 lá muốn lấy") end
-	if not getconnections then return stop("Môi trường này không có getconnections") end
-	running, runId = true, runId+1; start.Text="Dừng"
-	local id=runId
-	task.spawn(function() local ok,err=pcall(run,id); if not ok then stop("Lỗi: "..tostring(err)) end end)
-end)
-
-picker.Activated:Connect(function(input)
-	local key,found=picking[1],false
-	local vp = workspace.CurrentCamera.ViewportSize
-	for _,o in pg:GetGuiObjectsAtPosition(input.Position.X, input.Position.Y) do
-		if not o:IsDescendantOf(gui) then
-			local target=o:IsA("GuiButton") and o or o:FindFirstAncestorWhichIsA("GuiButton")
-			if target then
-				picks[key] = { obj=target, path=pathOf(target), coord={ x=input.Position.X/vp.X, y=input.Position.Y/vp.Y } }
-				found = true; break
-			end
+	if alive() then
+		stop("Đã roll đủ "..used.."/"..maxRolls.." lượt")
+		if Config.AutoDataBack and Config.AutoLoop and used >= maxRolls then
+			triggerDataBack("Hết "..used.."/"..maxRolls.." lượt")
 		end
 	end
-	if found then pickBtns[key].BackgroundColor3=GREEN end
-	main.Visible, picker.Visible = true, false
-	status.Text=found and ("Đã chọn & lưu tọa độ "..picking[2]) or "Không thấy, chạm lại đúng chỗ"
+end
+start.Activated:Connect(function()
+	if running then return stop("Đã dừng") end
+	if not next(wanted) then return stop("Tick ít nhất 1 lá muốn lấy") end
+	if not getconnections then return stop("Thiếu getconnections") end
+	running, runId = true, runId+1
+	start.Text = "■ Dừng Auto Roll"
+	local id = runId
+	task.spawn(function()
+		local ok, err = pcall(run, id)
+		if not ok then stop("Lỗi: "..tostring(err)) end
+	end)
 end)
 
-local function isTap(i) return i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch end
-local dragging,dragInput,dragStart,startPos
-main.InputBegan:Connect(function(input) if isTap(input) and (input.Target==title or input.Target==main) then dragging=true; dragStart=input.Position; startPos=main.Position; input.Changed:Connect(function() if input.UserInputState==Enum.UserInputState.End then dragging=false end end) end end)
-main.InputChanged:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch then dragInput=input end end)
-UIS.InputChanged:Connect(function(input) if dragging and input==dragInput then local delta=input.Position-dragStart; main.Position=UDim2.new(startPos.X.Scale, startPos.X.Offset+delta.X, startPos.Y.Scale, startPos.Y.Offset+delta.Y) end end)
+local drag, dIn, dStart, sPos = false, nil, nil, nil
+main.InputBegan:Connect(function(i)
+	if (i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch) and (i.Target==title or i.Target==topBar or i.Target==main) then
+		drag=true; dStart=i.Position; sPos=main.Position
+		i.Changed:Connect(function() if i.UserInputState==Enum.UserInputState.End then drag=false end end)
+	end
+end)
+main.InputChanged:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch then dIn=i end end)
+UIS.InputChanged:Connect(function(i) if drag and i==dIn then local d=i.Position-dStart; main.Position=UDim2.new(sPos.X.Scale, sPos.X.Offset+d.X, sPos.Y.Scale, sPos.Y.Offset+d.Y) end end)
 
 task.spawn(function()
 	task.wait(5)
-	if not LoopState or not LoopState.active then status.Text="Sẵn sàng"; return end
-	if LoopState.savedAt and (os.time()-LoopState.savedAt)>300 then clearLoopState(); status.Text="Loop state cũ, đã xóa"; return end
-	status.Text="Đang tự động mở bảng Ikasama..."
-	local ok=autoOpenIkasamaUI()
-	if not ok then task.wait(3); ok=autoOpenIkasamaUI(); if not ok then status.Text="Không mở được bảng Ikasama. Cần chọn tay."; return end end
-	status.Text="Đang khôi phục trạng thái..."
+	if not LoopState or not LoopState.active then status.Text="Sẵn sàng (Bấm Auto Roll)"; return end
+	if LoopState.savedAt and (os.time()-LoopState.savedAt) > 300 then clearLoop(); return end
+	notify("✅ Đã vào Server mới!\nĐang tự động khôi phục Roll...", 4)
+	status.Text = "Đang tự khôi phục..."
 	if type(LoopState.wantedList)=="table" then
-		wanted={} for _,name in ipairs(LoopState.wantedList) do wanted[name]=true end
-		for _,c in cardsContainer:GetChildren() do if c:IsA("TextButton") then local nm=c.Text:gsub("✓ ",""); if wanted[nm]~=nil then c.Text=(wanted[nm] and "✓ " or "")..nm; c.BackgroundColor3=wanted[nm] and GREEN or ROW end end end
+		wanted={}; for _,nm in ipairs(LoopState.wantedList) do wanted[nm]=true end
+		for _,b in ipairs(cardsBox:GetChildren()) do
+			if b:IsA("TextButton") then
+				local nm = b.Text:gsub("✓ ","")
+				if wanted[nm]~=nil then b.Text=(wanted[nm] and "✓ " or "")..nm; b.BackgroundColor3=wanted[nm] and GRN or ROW end
+			end
+		end
 	end
 	if LoopState.maxRolls then setMax(LoopState.maxRolls) end
-	local pickPaths=LoopState.pickPaths or {}
-	local pickCoords=LoopState.pickCoords or {}
-	local maxWait=30; local t0=os.clock()
-	local function allResolved() return resolve({path=pickPaths.roll}) and resolve({path=pickPaths.pass}) end
-	while os.clock()-t0<maxWait and not allResolved() do task.wait(0.5) end
-	if pickPaths.roll then picks.roll={path=pickPaths.roll, coord=pickCoords.roll} end
-	if pickPaths.pass then picks.pass={path=pickPaths.pass, coord=pickCoords.pass} end
-	for key,pick in pairs(picks) do if resolve(pick) then pickBtns[key].BackgroundColor3=GREEN end end
-	if not ((picks.roll and (picks.roll.path or picks.roll.coord)) and (picks.pass and (picks.pass.path or picks.pass.coord))) then status.Text="Không khôi phục được nút game"; clearLoopState(); return end
-	if not next(wanted) then status.Text="Không có lá target"; clearLoopState(); return end
-	status.Text="Đã khôi phục, tự roll tiếp..."
-	task.wait(1.5)
+	task.wait(1)
 	start.Activated:Fire()
 end)
+
+
+
 
 
