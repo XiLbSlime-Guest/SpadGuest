@@ -12,8 +12,8 @@ local wanted = {["Revenge"] = true, ["Spike Robbery"] = true, ["Encore"] = true}
 local picks, pickBtns, picking = {}, {}, nil
 local maxRolls, running, runId = 1, false, 0
 
-local CONFIG_FILE = "IkasamaRoll_Config_v8.json"
-local LOOP_FILE = "IkasamaRoll_LoopState_v8.json"
+local CONFIG_FILE = "IkasamaRoll_Config_v10.json"
+local LOOP_FILE = "IkasamaRoll_LoopState_v10.json"
 local Config = { AutoDataBack = true, AutoLoop = true }
 local LoopState = { active = false }
 local SCRIPT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/main/IkasamaRoll.txt"
@@ -106,14 +106,21 @@ end
 targetToggle.Activated:Connect(function() cardsOpen = not cardsOpen; layout() end); layout()
 
 local minimized = false
+local floatContainer = make("Frame", gui, {AnchorPoint=Vector2.new(0.5,0), Position=UDim2.new(0.5,0,0,52), Size=UDim2.fromOffset(150,36), BackgroundTransparency=1, Visible=false, ZIndex=20})
+make("UIScale", floatContainer, {Scale=math.clamp(workspace.CurrentCamera.ViewportSize.Y/800,0.85,1.15)})
+local floatBtn = round(make("TextButton", floatContainer, {Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.fromRGB(0,0,0), BackgroundTransparency=0.08, TextColor3=Color3.fromRGB(255,255,255), Font=Enum.Font.GothamBold, TextSize=14, Text="◈  Auto Roll", Visible=true, Active=true, BorderSizePixel=0, ZIndex=21}))
+make("UIStroke", floatBtn, {Color=Color3.fromRGB(235,185,55), Thickness=2, Transparency=0, ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+
 local function applyMinimized()
-	if minimized then body.Visible = false; minBtn.Text = ""; main.Size = UDim2.fromOffset(300, 36)
-	else body.Visible = true; minBtn.Text = "–"; main.Size = cardsOpen and UDim2.fromOffset(300, 440) or UDim2.fromOffset(300, 280) end
+	if minimized then main.Visible = false; floatContainer.Visible = true
+	else main.Visible = true; floatContainer.Visible = false; main.Size = cardsOpen and UDim2.fromOffset(300, 440) or UDim2.fromOffset(300, 280) end
 end
 minBtn.Activated:Connect(function() minimized = true; applyMinimized() end)
-local titleTapStart = nil
-title.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then titleTapStart = os.clock() end end)
-title.InputEnded:Connect(function(i) if minimized and titleTapStart and (os.clock() - titleTapStart) < 0.3 then minimized = false; applyMinimized() end; titleTapStart = nil end)
+floatBtn.Activated:Connect(function() minimized = false; applyMinimized() end)
+
+local fDragging, fDragStart, fStartPos = false, nil, nil
+floatBtn.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then fDragging = true; fDragStart = input.Position; fStartPos = floatContainer.Position; input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then fDragging = false end end) end end)
+UIS.InputChanged:Connect(function(input) if fDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then local delta = input.Position - fDragStart; floatContainer.Position = UDim2.new(fStartPos.X.Scale, fStartPos.X.Offset + delta.X, fStartPos.Y.Scale, fStartPos.Y.Offset + delta.Y) end end)
 closeBtn.Activated:Connect(function() gui:Destroy() end)
 local function stop(msg) running = false; start.Text, status.Text = "Bắt đầu", msg end
 local function pathOf(o) local p = {} while o ~= pg do table.insert(p, 1, o.Name); o = o.Parent end return p end
@@ -121,7 +128,21 @@ local function resolve(pick) if not pick then return nil end if pick.obj and pic
 local function shown(o) while o and o ~= pg do if o:IsA("GuiObject") and not o.Visible then return false end; if o:IsA("LayerCollector") and not o.Enabled then return false end; o = o.Parent end return o == pg end
 local function press(btn) if not (btn and getconnections) then return false end for _, signal in {btn.Activated, btn.MouseButton1Click} do local list = getconnections(signal) if #list > 0 then for _, c in list do c:Fire() end return true end end return false end
 local function cardOf(text) if not text then return nil end local t = tostring(text):lower():gsub("%A", "") for _, c in ipairs(CARDS) do local key = c:lower():gsub("%A", "") if t == key or t == "j"..key or t == "t"..key then return c end end return nil end
-local function findVisibleCards() local found = {} for _, o in pg:GetDescendants() do if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then local txt = o.Text if txt and #txt > 0 then local c = cardOf(txt) if c and o.AbsoluteSize.X > 40 and o.AbsoluteSize.Y > 15 then table.insert(found, {card = c, obj = o}) end end end end return found end
+
+local function findVisibleCards()
+	local found = {}
+	for _, o in pg:GetDescendants() do
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then
+			local pos = o.AbsolutePosition
+			local sz = o.AbsoluteSize
+			if pos.Y < 450 and sz.X > 50 and sz.Y > 15 then
+				local c = cardOf(o.Text)
+				if c then table.insert(found, {card = c, obj = o}) end
+			end
+		end
+	end
+	return found
+end
 local function currentCards() local names = {} for _, v in ipairs(findVisibleCards()) do names[v.card] = true end return names end
 
 local function findButtonByText(kw) kw = kw:lower() for _, o in pg:GetDescendants() do if o.Visible and o:IsA("TextButton") then local txt = (o.Text or "") .. " " .. (o.Name or "") if txt:lower():find(kw, 1, true) and o.AbsoluteSize.X > 30 and o.AbsoluteSize.Y > 20 then return o end end end return nil end
@@ -133,6 +154,7 @@ local function autoOpenIkasamaUI()
 	if viewCardsBtn then press(viewCardsBtn); status.Text = "Đã bấm VIEW CARDS..."; task.wait(2) else return false end
 	local t0 = os.clock(); while os.clock() - t0 < 12 do if findButtonByText("pass") then return true end task.wait(0.5) end return false
 end
+
 local DataBacking = false
 local function triggerDataBack(reasonNote)
 	if DataBacking then return end refreshRemoteRefs() if not UpdateKeybindRemote then stop("Thiếu UpdateKeybindRemote") return end
