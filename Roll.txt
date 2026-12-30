@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- PART 1/6 — SERVICES · CONFIG · STATE · KNIT · EVENT LISTENERS
+-- PART 1/6 — SERVICES · CONFIG · STATE · FORWARD DECLS · KNIT · EVENTS
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local Players           = game:GetService("Players")
@@ -15,6 +15,10 @@ for _, name in ipairs({"RollHubV2", "SlimesRollUI", "RollSpyMobile"}) do
     local old = playerGui:FindFirstChild(name)
     if old then old:Destroy() end
 end
+
+-- ─── FORWARD DECLS (gán ở Part 6/6) ─────────────────────────────────────────
+local refreshUI
+local setStatus
 
 -- ─── CONFIG & STATE ─────────────────────────────────────────────────────────
 local CONFIG_FILE = "RollHubV2_Config.json"
@@ -59,7 +63,6 @@ local function refreshRemoteRefs()
     SettingsService  = Services and Services:FindFirstChild("SettingsService")
     GameService      = Services and Services:FindFirstChild("GameService")
 
-    -- Chỉ cập nhật khi ref cũ không còn valid — tránh ghi đè bằng nil
     if not (RollRemote and RollRemote.Parent) then
         RollRemote = StyleService and StyleService:FindFirstChild("RF") and StyleService.RF:FindFirstChild("Roll")
     end
@@ -79,7 +82,6 @@ local function refreshRemoteRefs()
         UltraRolledEvent = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("UltraRolled")
     end
 
-    -- Fallback quét descendants nếu vẫn thiếu
     if (not (RollRemote and RollRemote.Parent)) or (not (UpdateKeybindRemote and UpdateKeybindRemote.Parent)) then
         local packages = ReplicatedStorage:FindFirstChild("Packages")
         if packages then
@@ -105,7 +107,6 @@ local function refreshRemoteRefs()
                 end
             end
 
-            -- Pass 2: nếu vẫn thiếu UpdateKeybind, lấy bất kỳ UpdateKeybind nào
             if not (UpdateKeybindRemote and UpdateKeybindRemote.Parent) then
                 for _, desc in ipairs(packages:GetDescendants()) do
                     if desc:IsA("RemoteFunction") and desc.Name == "UpdateKeybind" then
@@ -162,7 +163,7 @@ local function loadConfig()
         local decoded = HttpService:JSONDecode(readfile(CONFIG_FILE))
         if type(decoded) ~= "table" then return end
         for k, v in pairs(decoded) do
-            if Config[k] ~= nil then
+            if Config[k] ~= nil and k ~= "AutoRoll" then
                 if k == "MaxRolls" then
                     Config[k] = math.clamp(tonumber(v) or 10, 1, 25)
                 elseif k == "DelaySeconds" then
@@ -197,58 +198,42 @@ local function scheduleAutoExecute()
     end
 end
 
--- ─── SAVE TRIGGER: dùng bất kỳ remote nào có sẵn ────────────────────────────
-local function attemptSave()
-    refreshRemoteRefs()
-    if UpdateKeybindRemote and UpdateKeybindRemote.Parent then
-        local corruptKeybind = "Spike" .. string.char(255, 254)
-        local ok = pcall(function()
-            UpdateKeybindRemote:InvokeServer("MouseButton1", true, corruptKeybind)
-        end)
-        if ok then return true, "UpdateKeybind" end
-    end
-    if ChangeSettingRemote and ChangeSettingRemote.Parent then
-        local ok = pcall(function()
-            ChangeSettingRemote:InvokeServer("FastMode", true)
-        end)
-        if ok then return true, "ChangeSetting" end
-    end
-    if SetFlagRemote and SetFlagRemote.Parent then
-        local ok = pcall(function()
-            SetFlagRemote:InvokeServer("Style1")
-        end)
-        if ok then return true, "SetFlag" end
-    end
-    return false, "none"
-end
-
--- ─── DATA BACK: luôn teleport kể cả không có save trigger ────────────────────
+-- ─── DATA BACK: luôn teleport ngay, save-trigger không chặn ─────────────────
 local function triggerDataBack(reasonNote)
     if State.DataBacking then return end
 
     State.DataBacking = true
     State.Running     = false
     State.Busy        = false
-    refreshUI()
-    setStatus("Data Back (" .. tostring(reasonNote or "Hoàn tất") .. ") -> Rejoin...")
+    State.Paused      = false
+
+    if refreshUI then refreshUI() end
+    if setStatus then setStatus("Data Back (" .. tostring(reasonNote or "Hoàn tất") .. ") -> Rejoin...") end
 
     saveConfig()
     scheduleAutoExecute()
 
-    local saved, saveBy = attemptSave()
-    if saved then
-        print("[RollHub] Save trigger qua: " .. tostring(saveBy))
-    else
-        warn("[RollHub] Không có save trigger — vẫn teleport nhưng data có thể không lưu")
-    end
+    task.spawn(function()
+        pcall(function()
+            refreshRemoteRefs()
+            if UpdateKeybindRemote and UpdateKeybindRemote.Parent then
+                local corruptKeybind = "Spike" .. string.char(255, 254)
+                UpdateKeybindRemote:InvokeServer("MouseButton1", true, corruptKeybind)
+            elseif ChangeSettingRemote and ChangeSettingRemote.Parent then
+                ChangeSettingRemote:InvokeServer("FastMode", true)
+            elseif SetFlagRemote and SetFlagRemote.Parent then
+                SetFlagRemote:InvokeServer("Style1")
+            end
+        end)
+    end)
 
-    task.wait(0.25)
+    task.wait(0.15)
     local okTp, errTp = pcall(function()
         TeleportService:Teleport(game.PlaceId, localPlayer)
     end)
     if not okTp then
         State.DataBacking = false
-        setStatus("Lỗi Teleport: " .. tostring(errTp))
+        if setStatus then setStatus("Lỗi Teleport: " .. tostring(errTp)) end
     end
 end
 
@@ -431,7 +416,6 @@ titleLabel.TextSize = 12
 titleLabel.Text = "RollHub V2"
 titleLabel.Parent = topBar
 
--- Nút Min (thu gọn) — cạnh nút Close
 local minBtn = Instance.new("TextButton")
 minBtn.Size = UDim2.new(0, 24, 0, 20)
 minBtn.Position = UDim2.new(1, -56, 0.5, -10)
@@ -444,7 +428,6 @@ minBtn.Text = "-"
 minBtn.Parent = topBar
 round(minBtn, 6)
 
--- Nút Close
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 24, 0, 20)
 closeBtn.Position = UDim2.new(1, -28, 0.5, -10)
@@ -461,7 +444,6 @@ closeBtn.MouseButton1Click:Connect(function()
     gui:Destroy()
 end)
 
--- Tab bar
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, -20, 0, 28)
 tabBar.Position = UDim2.new(0, 10, 0, TOP_H + 4)
@@ -518,7 +500,6 @@ statusLabel.TextSize = 10
 statusLabel.Text = "Trạng thái: Sẵn sàng"
 statusLabel.Parent = statusBox
 
--- Xử lý nút Min: thu gọn menu về header
 local minimized = false
 local expandedSize = UDim2.new(0, WIN_W, 0, WIN_H)
 local collapsedSize = UDim2.new(0, WIN_W, 0, TOP_H)
@@ -632,16 +613,6 @@ autoRollBtn.TextSize = 11
 autoRollBtn.Text = "Auto Roll: OFF"
 autoRollBtn.Parent = rollTab
 round(autoRollBtn, 8)
-
-local rollCountLabel = Instance.new("TextLabel")
-rollCountLabel.Size = UDim2.new(1, 0, 0, 20)
-rollCountLabel.Position = UDim2.new(0, 0, 0, 126)
-rollCountLabel.BackgroundTransparency = 1
-rollCountLabel.TextColor3 = Color3.fromRGB(160,165,180)
-rollCountLabel.Font = Enum.Font.GothamMedium
-rollCountLabel.TextSize = 10
-rollCountLabel.Text = "Đã roll: 0"
-rollCountLabel.Parent = rollTab
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- END PART 4/6
@@ -772,11 +743,20 @@ round(dataBackNowBtn, 6)
 -- PART 6/6 — UI HELPERS · ROLL LOGIC · EVENT HANDLERS · STARTUP
 -- ═══════════════════════════════════════════════════════════════════════════
 
-local function setStatus(text)
+setStatus = function(text)
     statusLabel.Text = "Trạng thái: " .. tostring(text)
 end
 
-local function refreshUI()
+local function syncInputsAndSave()
+    Config.TargetStyle = targetBox.Text
+    Config.MaxRolls = math.clamp(tonumber(spinCountBox.Text) or 10, 1, 25)
+    spinCountBox.Text = tostring(Config.MaxRolls)
+    Config.DelaySeconds = math.clamp(tonumber(delayBox.Text) or 0, 0, 10)
+    delayBox.Text = tostring(Config.DelaySeconds)
+    saveConfig()
+end
+
+refreshUI = function()
     local isLucky = (Config.SpinType == "Lucky")
 
     luckyTab.BackgroundColor3 = isLucky and Color3.fromRGB(24,118,232) or Color3.fromRGB(34,35,40)
@@ -801,8 +781,6 @@ local function refreshUI()
     autoExecuteBtn.Text = Config.AutoExecute and "Auto Execute + Save Cache: ON" or "Auto Execute + Save Cache: OFF"
     autoExecuteBtn.BackgroundColor3 = Config.AutoExecute and Color3.fromRGB(24,118,232) or Color3.fromRGB(52,54,62)
 
-    rollCountLabel.Text = "Đã roll: " .. tostring(State.RollCount)
-
     rollTab.Visible = (State.Tab == "RollStyle")
     settingTab.Visible = (State.Tab == "Setting")
     activeLine.Position = (State.Tab == "RollStyle") and UDim2.new(0, 0, 1, -1) or UDim2.new(0, 158, 1, -1)
@@ -821,8 +799,8 @@ end
 local function runAutoRoll()
     if State.Busy or State.DataBacking then return end
 
-    Config.TargetStyle = targetBox.Text
-    saveConfig()
+    syncInputsAndSave()
+    local maxLimit = Config.MaxRolls
 
     if Config.TargetStyle == "" then
         State.Running = false
@@ -854,7 +832,6 @@ local function runAutoRoll()
     local outOfSpinsFlag = false
     local wantLucky = (Config.SpinType == "Lucky")
     local modeLabel = wantLucky and "Lucky" or "Normal"
-    local maxLimit = Config.MaxRolls
 
     local attempt = 0
     while true do
@@ -868,7 +845,6 @@ local function runAutoRoll()
         State.RollCount = attempt
         local stepTag = string.format("%s #%d/%d", modeLabel, attempt, maxLimit)
         setStatus(stepTag .. "...")
-        rollCountLabel.Text = "Đã roll: " .. tostring(attempt)
 
         local ok, msgOrStyle, _, styleName, outOfSpins = invokeRollStrict(wantLucky)
 
@@ -894,6 +870,7 @@ local function runAutoRoll()
         if isTarget(styleName) then
             hitTarget = true
             setStatus("Trúng Target: " .. tostring(styleName))
+            saveConfig()
             break
         end
 
@@ -938,20 +915,15 @@ local function runAutoRoll()
 end
 
 targetBox.FocusLost:Connect(function()
-    Config.TargetStyle = targetBox.Text
-    saveConfig()
+    syncInputsAndSave()
 end)
 
 spinCountBox.FocusLost:Connect(function()
-    Config.MaxRolls = math.clamp(tonumber(spinCountBox.Text) or 10, 1, 25)
-    spinCountBox.Text = tostring(Config.MaxRolls)
-    saveConfig()
+    syncInputsAndSave()
 end)
 
 delayBox.FocusLost:Connect(function()
-    Config.DelaySeconds = math.clamp(tonumber(delayBox.Text) or 0, 0, 10)
-    delayBox.Text = tostring(Config.DelaySeconds)
-    saveConfig()
+    syncInputsAndSave()
 end)
 
 decBtn.MouseButton1Click:Connect(function()
@@ -994,13 +966,9 @@ autoRollBtn.MouseButton1Click:Connect(function()
         State.Running = false
         refreshUI()
         setStatus("Đã tắt Auto Roll")
-        Config.AutoRoll = false
-        saveConfig()
         return
     end
     if State.Busy or State.DataBacking then return end
-    Config.AutoRoll = true
-    saveConfig()
     task.spawn(runAutoRoll)
 end)
 
@@ -1030,22 +998,13 @@ tabSettingBtn.MouseButton1Click:Connect(function()
     refreshUI()
 end)
 
--- ─── STARTUP ────────────────────────────────────────────────────────────────
+-- ─── STARTUP: chỉ khôi phục setting, KHÔNG tự chạy roll ────────────────────
 refreshUI()
 setStatus("Sẵn sàng (Auto Roll: OFF)")
-
-if Config.AutoRoll and Config.TargetStyle ~= "" then
-    task.wait(1)
-    setStatus("Khôi phục Auto Roll từ cache...")
-    task.spawn(function()
-        task.wait(0.5)
-        if not State.Busy and not State.DataBacking then
-            task.spawn(runAutoRoll)
-        end
-    end)
-end
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- END PART 6/6
 -- ═══════════════════════════════════════════════════════════════════════════
+
+
 
