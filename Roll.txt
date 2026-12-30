@@ -16,21 +16,21 @@ for _, name in ipairs({"RollHubV2", "SlimesRollUI", "RollSpyMobile"}) do
     if old then old:Destroy() end
 end
 
--- ─── FORWARD DECLS (gán ở Part 6/6) ─────────────────────────────────────────
 local refreshUI
 local setStatus
+local showNotification
 
--- ─── CONFIG & STATE ─────────────────────────────────────────────────────────
 local CONFIG_FILE = "RollHubV2_Config.json"
 
 local Config = {
-    TargetStyle  = "",
-    SpinType     = "Lucky",
-    AutoRoll     = false,
-    MaxRolls     = 10,
-    DelaySeconds = 0,
-    AutoDataBack = true,
-    AutoExecute  = true,
+    TargetStyle      = "",
+    SpinType         = "Lucky",
+    AutoRoll         = false,
+    MaxRolls         = 10,
+    DelaySeconds     = 0,
+    AutoDataBack     = true,
+    AutoExecute      = true,
+    PersistedAttempt = 0,
 }
 
 local State = {
@@ -44,7 +44,6 @@ local State = {
     Tab         = "RollStyle",
 }
 
--- ─── KNIT SERVICES ──────────────────────────────────────────────────────────
 local Services, StyleService, SettingsService, GameService
 local RollRemote, ChangeSettingRemote, UpdateKeybindRemote, SetFlagRemote
 local RefreshStylesEvent, UltraRolledEvent
@@ -121,7 +120,6 @@ end
 
 refreshRemoteRefs()
 
--- ─── EVENT LISTENERS ────────────────────────────────────────────────────────
 if RefreshStylesEvent then
     RefreshStylesEvent.OnClientEvent:Connect(function(data)
         if type(data) == "table" then
@@ -163,13 +161,15 @@ local function loadConfig()
         local decoded = HttpService:JSONDecode(readfile(CONFIG_FILE))
         if type(decoded) ~= "table" then return end
         for k, v in pairs(decoded) do
-            if Config[k] ~= nil and k ~= "AutoRoll" then
+            if Config[k] ~= nil then
                 if k == "MaxRolls" then
                     Config[k] = math.clamp(tonumber(v) or 10, 1, 25)
                 elseif k == "DelaySeconds" then
                     Config[k] = math.clamp(tonumber(v) or 0, 0, 10)
                 elseif k == "SpinType" then
                     Config[k] = (v == "Lucky" or v == "Normal") and v or "Lucky"
+                elseif k == "PersistedAttempt" then
+                    Config[k] = math.max(0, math.floor(tonumber(v) or 0))
                 elseif type(Config[k]) == "boolean" then
                     Config[k] = (v == true)
                 else
@@ -198,7 +198,6 @@ local function scheduleAutoExecute()
     end
 end
 
--- ─── DATA BACK: luôn teleport ngay, save-trigger không chặn ─────────────────
 local function triggerDataBack(reasonNote)
     if State.DataBacking then return end
 
@@ -209,6 +208,9 @@ local function triggerDataBack(reasonNote)
 
     if refreshUI then refreshUI() end
     if setStatus then setStatus("Data Back (" .. tostring(reasonNote or "Hoàn tất") .. ") -> Rejoin...") end
+    if showNotification then
+        showNotification("Data Back + Rejoin", tostring(reasonNote or "Hoàn tất"), Color3.fromRGB(255, 165, 0), "🔄", 2.5)
+    end
 
     saveConfig()
     scheduleAutoExecute()
@@ -237,7 +239,6 @@ local function triggerDataBack(reasonNote)
     end
 end
 
--- ─── ROLL HELPERS ───────────────────────────────────────────────────────────
 local function isOutOfSpinsMessage(reasonText)
     local lower = string.lower(tostring(reasonText or ""))
     return string.find(lower, "no spin", 1, true)
@@ -327,7 +328,7 @@ end
 -- END PART 2/6
 -- ═══════════════════════════════════════════════════════════════════════════
 -- ═══════════════════════════════════════════════════════════════════════════
--- PART 3/6 — GUI FOUNDATION (ScreenGui · Window · Header + Min button · Tab Bar)
+-- PART 3/6 — GUI FOUNDATION + NOTIFICATION TOAST
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local WIN_W, WIN_H = 360, 420
@@ -441,6 +442,10 @@ closeBtn.Parent = topBar
 round(closeBtn, 6)
 closeBtn.MouseButton1Click:Connect(function()
     State.Running = false
+    State.Paused = true
+    Config.AutoRoll = false
+    Config.PersistedAttempt = 0
+    saveConfig()
     gui:Destroy()
 end)
 
@@ -518,11 +523,110 @@ minBtn.MouseButton1Click:Connect(function()
     end
 end)
 
+local TweenService = game:GetService("TweenService")
+
+local notifGui = Instance.new("ScreenGui")
+notifGui.Name = "RollHubNotif"
+notifGui.ResetOnSpawn = false
+notifGui.IgnoreGuiInset = true
+notifGui.DisplayOrder = 1000000
+notifGui.Parent = playerGui
+
+local notifFrame = Instance.new("Frame")
+notifFrame.Name = "Toast"
+notifFrame.Size = UDim2.new(0, 340, 0, 48)
+notifFrame.Position = UDim2.new(0.5, -170, 0, 60)
+notifFrame.BackgroundColor3 = Color3.fromRGB(22, 23, 27)
+notifFrame.BackgroundTransparency = 1
+notifFrame.BorderSizePixel = 0
+notifFrame.Visible = false
+notifFrame.Parent = notifGui
+round(notifFrame, 12)
+
+local notifStroke = Instance.new("UIStroke")
+notifStroke.Color = Color3.fromRGB(24, 118, 232)
+notifStroke.Thickness = 2
+notifStroke.Transparency = 1
+notifStroke.Parent = notifFrame
+
+local notifIcon = Instance.new("TextLabel")
+notifIcon.Size = UDim2.new(0, 48, 1, 0)
+notifIcon.Position = UDim2.new(0, 0, 0, 0)
+notifIcon.BackgroundTransparency = 1
+notifIcon.Text = "🎲"
+notifIcon.TextColor3 = Color3.fromRGB(255,255,255)
+notifIcon.Font = Enum.Font.GothamBold
+notifIcon.TextSize = 22
+notifIcon.TextTransparency = 1
+notifIcon.Parent = notifFrame
+
+local notifTitle = Instance.new("TextLabel")
+notifTitle.Size = UDim2.new(1, -56, 0, 22)
+notifTitle.Position = UDim2.new(0, 48, 0, 4)
+notifTitle.BackgroundTransparency = 1
+notifTitle.TextColor3 = Color3.fromRGB(240, 242, 248)
+notifTitle.Font = Enum.Font.GothamBold
+notifTitle.TextSize = 13
+notifTitle.TextXAlignment = Enum.TextXAlignment.Left
+notifTitle.Text = "Roll 5/10"
+notifTitle.TextTransparency = 1
+notifTitle.Parent = notifFrame
+
+local notifSub = Instance.new("TextLabel")
+notifSub.Size = UDim2.new(1, -56, 0, 16)
+notifSub.Position = UDim2.new(0, 48, 0, 24)
+notifSub.BackgroundTransparency = 1
+notifSub.TextColor3 = Color3.fromRGB(160, 165, 180)
+notifSub.Font = Enum.Font.GothamMedium
+notifSub.TextSize = 11
+notifSub.TextXAlignment = Enum.TextXAlignment.Left
+notifSub.Text = "Lucky • StyleName"
+notifSub.TextTransparency = 1
+notifSub.Parent = notifFrame
+
+local notifTimer = 0
+
+showNotification = function(title, subtitle, color, icon, duration)
+    duration = duration or 1.5
+
+    notifTitle.Text = title or ""
+    notifSub.Text = subtitle or ""
+    notifIcon.Text = icon or "🎲"
+    notifStroke.Color = color or Color3.fromRGB(24, 118, 232)
+
+    if notifFrame.BackgroundTransparency > 0.5 then
+        notifFrame.Visible = true
+        local infoIn = TweenInfo.new(0.15)
+        TweenService:Create(notifFrame, infoIn, {BackgroundTransparency = 0.05}):Play()
+        TweenService:Create(notifStroke, infoIn, {Transparency = 0}):Play()
+        TweenService:Create(notifTitle, infoIn, {TextTransparency = 0}):Play()
+        TweenService:Create(notifSub, infoIn, {TextTransparency = 0}):Play()
+        TweenService:Create(notifIcon, infoIn, {TextTransparency = 0}):Play()
+    end
+
+    notifTimer += 1
+    local myTimer = notifTimer
+
+    task.delay(duration, function()
+        if myTimer ~= notifTimer then return end
+        local infoOut = TweenInfo.new(0.3)
+        TweenService:Create(notifFrame, infoOut, {BackgroundTransparency = 1}):Play()
+        TweenService:Create(notifStroke, infoOut, {Transparency = 1}):Play()
+        TweenService:Create(notifTitle, infoOut, {TextTransparency = 1}):Play()
+        TweenService:Create(notifSub, infoOut, {TextTransparency = 1}):Play()
+        TweenService:Create(notifIcon, infoOut, {TextTransparency = 1}):Play()
+        task.wait(0.3)
+        if myTimer == notifTimer then
+            notifFrame.Visible = false
+        end
+    end)
+end
+
 -- ═══════════════════════════════════════════════════════════════════════════
 -- END PART 3/6
 -- ═══════════════════════════════════════════════════════════════════════════
 -- ═══════════════════════════════════════════════════════════════════════════
--- PART 4/6 — TAB 1: ROLL STYLE (target · Lucky/Normal · Auto Roll)
+-- PART 4/6 — TAB 1: ROLL STYLE
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local rollTab = Instance.new("Frame")
@@ -748,16 +852,25 @@ setStatus = function(text)
 end
 
 local function syncInputsAndSave()
-    Config.TargetStyle = targetBox.Text
-    Config.MaxRolls = math.clamp(tonumber(spinCountBox.Text) or 10, 1, 25)
-    spinCountBox.Text = tostring(Config.MaxRolls)
+    local prevTarget   = Config.TargetStyle
+    local prevMaxRolls = Config.MaxRolls
+
+    Config.TargetStyle  = targetBox.Text
+    Config.MaxRolls     = math.clamp(tonumber(spinCountBox.Text) or 10, 1, 25)
+    spinCountBox.Text   = tostring(Config.MaxRolls)
     Config.DelaySeconds = math.clamp(tonumber(delayBox.Text) or 0, 0, 10)
-    delayBox.Text = tostring(Config.DelaySeconds)
+    delayBox.Text       = tostring(Config.DelaySeconds)
+
+    if Config.TargetStyle ~= prevTarget or Config.MaxRolls ~= prevMaxRolls then
+        Config.PersistedAttempt = 0
+    end
+
     saveConfig()
 end
 
 refreshUI = function()
     local isLucky = (Config.SpinType == "Lucky")
+    local autoOn  = State.Running or (Config.AutoRoll and not State.DataBacking)
 
     luckyTab.BackgroundColor3 = isLucky and Color3.fromRGB(24,118,232) or Color3.fromRGB(34,35,40)
     luckyTab.BackgroundTransparency = isLucky and 0 or 1
@@ -772,8 +885,8 @@ refreshUI = function()
     spinCountBox.Text = tostring(Config.MaxRolls)
     delayBox.Text = tostring(Config.DelaySeconds)
 
-    autoRollBtn.Text = State.Running and "Auto Roll: ON" or "Auto Roll: OFF"
-    autoRollBtn.BackgroundColor3 = State.Running and Color3.fromRGB(22,168,86) or Color3.fromRGB(18,138,72)
+    autoRollBtn.Text = autoOn and "Auto Roll: ON" or "Auto Roll: OFF"
+    autoRollBtn.BackgroundColor3 = autoOn and Color3.fromRGB(22,168,86) or Color3.fromRGB(18,138,72)
 
     autoDataBackBtn.Text = Config.AutoDataBack and "Auto Data Back + Rejoin: ON" or "Auto Data Back + Rejoin: OFF"
     autoDataBackBtn.BackgroundColor3 = Config.AutoDataBack and Color3.fromRGB(24,118,232) or Color3.fromRGB(52,54,62)
@@ -801,9 +914,12 @@ local function runAutoRoll()
 
     syncInputsAndSave()
     local maxLimit = Config.MaxRolls
+    local attempt  = Config.PersistedAttempt or 0
 
     if Config.TargetStyle == "" then
         State.Running = false
+        Config.AutoRoll = false
+        saveConfig()
         setStatus("Chưa nhập Target Style")
         refreshUI()
         return
@@ -812,28 +928,44 @@ local function runAutoRoll()
     refreshRemoteRefs()
     if not RollRemote then
         State.Running = false
+        Config.AutoRoll = false
+        saveConfig()
         setStatus("Không tìm thấy RollRemote")
         refreshUI()
         return
     end
 
+    if attempt >= maxLimit then
+        Config.PersistedAttempt = 0
+        saveConfig()
+        if Config.AutoDataBack then
+            triggerDataBack("Đủ " .. maxLimit .. " lượt")
+        else
+            Config.AutoRoll = false
+            saveConfig()
+            setStatus("Đã đủ " .. maxLimit .. " lượt")
+            refreshUI()
+        end
+        return
+    end
+
     prepareGameBeforeRoll()
 
-    State.Busy = true
+    State.Busy  = true
     State.Paused = false
     State.Running = true
-    State.RollCount = 0
+    State.RollCount = attempt
     refreshUI()
 
-    local hitTarget = false
-    local stoppedByUser = false
+    local hitTarget         = false
+    local stoppedByUser     = false
     local rolledAtLeastOnce = false
-    local fatalErrorText = nil
-    local outOfSpinsFlag = false
-    local wantLucky = (Config.SpinType == "Lucky")
-    local modeLabel = wantLucky and "Lucky" or "Normal"
+    local fatalErrorText    = nil
+    local outOfSpinsFlag    = false
+    local tempFailCount     = 0
+    local wantLucky         = (Config.SpinType == "Lucky")
+    local modeLabel         = wantLucky and "Lucky" or "Normal"
 
-    local attempt = 0
     while true do
         if (not State.Running) or State.Paused then
             stoppedByUser = true
@@ -850,91 +982,169 @@ local function runAutoRoll()
 
         if (not ok) and (not outOfSpins) and State.Running and not State.Paused then
             local retries = 0
-            while (not ok) and (not outOfSpins) and retries < 2 and State.Running and not State.Paused do
+            while (not ok) and (not outOfSpins) and retries < 8 and State.Running and not State.Paused do
                 retries += 1
-                setStatus(string.format("%s thử lại %d/2", stepTag, retries))
-                task.wait(0.1)
+                setStatus(string.format("%s thử lại %d/8", stepTag, retries))
+                task.wait(0.15 + retries * 0.05)
                 ok, msgOrStyle, _, styleName, outOfSpins = invokeRollStrict(wantLucky)
             end
         end
 
         if not ok then
-            outOfSpinsFlag = outOfSpins
-            fatalErrorText = tostring(msgOrStyle)
-            break
+            -- Roll thất bại → giảm attempt để phản ánh đúng số lần thành công
+            attempt -= 1
+            State.RollCount = attempt
+
+            if outOfSpins then
+                outOfSpinsFlag = true
+                fatalErrorText = tostring(msgOrStyle)
+                break
+            else
+                tempFailCount += 1
+                if tempFailCount >= 5 then
+                    outOfSpinsFlag = true
+                    fatalErrorText = "Nhiều lần lỗi liên tiếp: " .. tostring(msgOrStyle)
+                    break
+                end
+                setStatus(string.format("Lỗi tạm, chờ 0.5s... (%s)", tostring(msgOrStyle)))
+                task.wait(0.5)
+                if (not State.Running) or State.Paused then
+                    stoppedByUser = true
+                    break
+                end
+                continue
+            end
         end
 
+        tempFailCount = 0
         rolledAtLeastOnce = true
+        Config.PersistedAttempt = attempt
+        saveConfig()
+
         setStatus(string.format("%s: %s", stepTag, tostring(styleName)))
+        showNotification(
+            string.format("Roll %d/%d", attempt, maxLimit),
+            string.format("%s • %s", modeLabel, tostring(styleName)),
+            Color3.fromRGB(24, 118, 232),
+            "🎲",
+            1.5
+        )
 
         if isTarget(styleName) then
             hitTarget = true
-            setStatus("Trúng Target: " .. tostring(styleName))
+            Config.AutoRoll = false
+            Config.PersistedAttempt = 0
             saveConfig()
+            setStatus("Trúng Target: " .. tostring(styleName))
+            showNotification(
+                "🎯 Trúng Target!",
+                tostring(styleName),
+                Color3.fromRGB(40, 200, 80),
+                "🎯",
+                3
+            )
             break
         end
 
-        local waitTime = math.max(Config.DelaySeconds, 0)
-        if waitTime > 0 and State.Running and not State.Paused and attempt < maxLimit then
+        local waitTime = math.max(Config.DelaySeconds, 0.05)
+        if State.Running and not State.Paused and attempt < maxLimit then
             task.wait(waitTime)
         end
     end
 
-    local reachedLimitWithoutHit = (not hitTarget)
-        and (not stoppedByUser)
-        and (not State.Paused)
-        and ((attempt >= maxLimit) or outOfSpinsFlag)
-
-    local canRollbackRejoin = rolledAtLeastOnce
-        and reachedLimitWithoutHit
-        and Config.AutoDataBack
-
     State.Running = false
-    State.Busy = false
+    State.Busy    = false
     refreshUI()
 
     if stoppedByUser then
+        Config.AutoRoll = false
+        Config.PersistedAttempt = 0
+        saveConfig()
         setStatus(string.format("Đã dừng tại %d/%d", attempt, maxLimit))
+        showNotification(
+            "Đã dừng",
+            string.format("Tại %d/%d", attempt, maxLimit),
+            Color3.fromRGB(200, 60, 60),
+            "⏸",
+            2
+        )
         return
     end
 
-    if canRollbackRejoin then
-        local note = outOfSpinsFlag and ("Hết lượt ở " .. tostring(attempt) .. "/" .. tostring(maxLimit)) or (tostring(attempt) .. "/" .. tostring(maxLimit))
-        triggerDataBack(note)
+    if hitTarget then
+        return
+    end
+
+    if outOfSpinsFlag and attempt < maxLimit then
+        showNotification(
+            "Hết spin",
+            string.format("%d/%d — Khôi phục...", attempt, maxLimit),
+            Color3.fromRGB(255, 165, 0),
+            "⚠",
+            2
+        )
+        if Config.AutoDataBack then
+            triggerDataBack(string.format("Hết spin (%d/%d), khôi phục...", attempt, maxLimit))
+        else
+            Config.AutoRoll = false
+            saveConfig()
+            setStatus(string.format("Hết spin tại %d/%d", attempt, maxLimit))
+        end
+        return
+    end
+
+    if rolledAtLeastOnce and attempt >= maxLimit then
+        Config.PersistedAttempt = 0
+        saveConfig()
+        showNotification(
+            string.format("Hoàn tất %d/%d", maxLimit, maxLimit),
+            "Đang khôi phục...",
+            Color3.fromRGB(24, 118, 232),
+            "✅",
+            2
+        )
+        if Config.AutoDataBack then
+            triggerDataBack(string.format("Đủ %d lượt", maxLimit))
+        else
+            Config.AutoRoll = false
+            saveConfig()
+            setStatus(string.format("Xong %d/%d (%s)", attempt, maxLimit, modeLabel))
+        end
         return
     end
 
     if fatalErrorText then
+        Config.AutoRoll = false
+        saveConfig()
         setStatus(string.format("Dừng (%d/%d): %s", attempt, maxLimit, fatalErrorText))
+        showNotification(
+            "Lỗi",
+            fatalErrorText,
+            Color3.fromRGB(200, 60, 60),
+            "❌",
+            3
+        )
         return
     end
 
-    if not hitTarget then
-        setStatus(string.format("Xong %d/%d (%s)", attempt, maxLimit, modeLabel))
-    end
+    setStatus(string.format("Xong %d/%d (%s)", attempt, maxLimit, modeLabel))
 end
 
-targetBox.FocusLost:Connect(function()
-    syncInputsAndSave()
-end)
-
-spinCountBox.FocusLost:Connect(function()
-    syncInputsAndSave()
-end)
-
-delayBox.FocusLost:Connect(function()
-    syncInputsAndSave()
-end)
+targetBox.FocusLost:Connect(function() syncInputsAndSave() end)
+spinCountBox.FocusLost:Connect(function() syncInputsAndSave() end)
+delayBox.FocusLost:Connect(function() syncInputsAndSave() end)
 
 decBtn.MouseButton1Click:Connect(function()
     Config.MaxRolls = math.clamp(Config.MaxRolls - 1, 1, 25)
     spinCountBox.Text = tostring(Config.MaxRolls)
+    Config.PersistedAttempt = 0
     saveConfig()
 end)
 
 incBtn.MouseButton1Click:Connect(function()
     Config.MaxRolls = math.clamp(Config.MaxRolls + 1, 1, 25)
     spinCountBox.Text = tostring(Config.MaxRolls)
+    Config.PersistedAttempt = 0
     saveConfig()
 end)
 
@@ -961,14 +1171,19 @@ normalTab.MouseButton1Click:Connect(function()
 end)
 
 autoRollBtn.MouseButton1Click:Connect(function()
-    if State.Running then
+    if State.Running or (Config.AutoRoll and not State.DataBacking) then
         State.Paused = true
         State.Running = false
+        Config.AutoRoll = false
+        Config.PersistedAttempt = 0
+        saveConfig()
         refreshUI()
         setStatus("Đã tắt Auto Roll")
         return
     end
     if State.Busy or State.DataBacking then return end
+    Config.AutoRoll = true
+    saveConfig()
     task.spawn(runAutoRoll)
 end)
 
@@ -985,6 +1200,8 @@ autoExecuteBtn.MouseButton1Click:Connect(function()
 end)
 
 dataBackNowBtn.MouseButton1Click:Connect(function()
+    Config.PersistedAttempt = 0
+    saveConfig()
     triggerDataBack("Thủ công")
 end)
 
@@ -998,13 +1215,33 @@ tabSettingBtn.MouseButton1Click:Connect(function()
     refreshUI()
 end)
 
--- ─── STARTUP: chỉ khôi phục setting, KHÔNG tự chạy roll ────────────────────
+-- ─── STARTUP: tự resume nếu AutoRoll đang ON ────────────────────────────────
 refreshUI()
-setStatus("Sẵn sàng (Auto Roll: OFF)")
+
+if Config.AutoRoll and Config.TargetStyle ~= "" then
+    setStatus("Tự động tiếp tục Auto Roll...")
+    task.spawn(function()
+        task.wait(1.5)
+        local waitCount = 0
+        while (not RollRemote) and waitCount < 60 do
+            waitCount += 1
+            refreshRemoteRefs()
+            task.wait(0.25)
+        end
+        if RollRemote and not State.Busy and not State.DataBacking then
+            setStatus("Auto Roll đang chạy...")
+            task.spawn(runAutoRoll)
+        else
+            Config.AutoRoll = false
+            saveConfig()
+            refreshUI()
+            setStatus("Không tìm thấy RollRemote")
+        end
+    end)
+else
+    setStatus("Sẵn sàng (Auto Roll: OFF)")
+end
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- END PART 6/6
 -- ═══════════════════════════════════════════════════════════════════════════
-
-
-
