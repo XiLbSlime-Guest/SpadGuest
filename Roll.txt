@@ -1,8 +1,6 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- PART 1/6 — SERVICES · CONFIG · STATE · STYLE LIST · KNIT · EVENT LISTENERS
+-- PART 1/6 — SERVICES · CONFIG · STATE · KNIT · EVENT LISTENERS
 -- ═══════════════════════════════════════════════════════════════════════════
--- Volleyball Legends | RollHub V2
--- 2 Tab: Roll Style + Setting | Rollback databack | Auto Execute + Save Cache
 
 local Players           = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,8 +23,8 @@ local Config = {
     TargetStyle  = "",
     SpinType     = "Lucky",
     AutoRoll     = false,
-    MaxRolls     = 10,       -- 1-25, mặc định 10
-    DelaySeconds = 0,        -- mặc định 0 (roll nhanh nhất)
+    MaxRolls     = 10,
+    DelaySeconds = 0,
     AutoDataBack = true,
     AutoExecute  = true,
 }
@@ -40,31 +38,6 @@ local State = {
     LastRarity  = nil,
     RollCount   = 0,
     Tab         = "RollStyle",
-}
-
--- ─── STYLE SUGGESTIONS (46 style, cập nhật 12/2026) ─────────────────────────
-local STYLE_SUGGESTIONS = {
-    -- Common
-    "Hakochi","Hinto","Kishoti","Sagumi","Tonkura","Yachikusai",
-    "Hinoto","Saguwuru","Yamegushi","Tonoko","Haibo","Kito",
-    -- Rare
-    "Ninyoku","Tsuchiro","Oyatsu","Imaezi","Nichinoya","Tsuzichiwa",
-    "Ojiri","Iwaezeni",
-    -- Legendary
-    "Uchisima","Sagafura","Yabu","Kuzee","Yomomute","Kosumi",
-    "Azamena","Yokai","Kyoshin","Sazuroku","Azmei","Yomosuke",
-    "Kozei","Uchikai",
-    -- Godly
-    "Kyamo","Bakuri","Hirakumi","Kageyomo","Oigawa","Butoku",
-    -- Secret
-    "Sanju","Kisuki","Hidari","Jinko","Kumo","Shiro","Feiko",
-    "Taichou","The Twins","Ibara","Kazana","Kijo","Koruto",
-    "Mikage","Riku","Roketto","Timeskip Hinto","Timeskip Kyamo",
-    "Yogan","Okazu","Timeskip Okazu",
-    -- Ultra
-    "Akari","Hakka","Mamori","Ronin",
-    -- Evo
-    "Encho",
 }
 
 -- ─── KNIT SERVICES ──────────────────────────────────────────────────────────
@@ -86,33 +59,59 @@ local function refreshRemoteRefs()
     SettingsService  = Services and Services:FindFirstChild("SettingsService")
     GameService      = Services and Services:FindFirstChild("GameService")
 
-    RollRemote          = StyleService and StyleService:FindFirstChild("RF") and StyleService.RF:FindFirstChild("Roll")
-    ChangeSettingRemote = SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("ChangeSetting")
-    UpdateKeybindRemote = SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("UpdateKeybind")
-    SetFlagRemote       = GameService and GameService:FindFirstChild("RF") and GameService.RF:FindFirstChild("SetFlag")
+    -- Chỉ cập nhật khi ref cũ không còn valid — tránh ghi đè bằng nil
+    if not (RollRemote and RollRemote.Parent) then
+        RollRemote = StyleService and StyleService:FindFirstChild("RF") and StyleService.RF:FindFirstChild("Roll")
+    end
+    if not (ChangeSettingRemote and ChangeSettingRemote.Parent) then
+        ChangeSettingRemote = SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("ChangeSetting")
+    end
+    if not (UpdateKeybindRemote and UpdateKeybindRemote.Parent) then
+        UpdateKeybindRemote = SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("UpdateKeybind")
+    end
+    if not (SetFlagRemote and SetFlagRemote.Parent) then
+        SetFlagRemote = GameService and GameService:FindFirstChild("RF") and GameService.RF:FindFirstChild("SetFlag")
+    end
+    if not (RefreshStylesEvent and RefreshStylesEvent.Parent) then
+        RefreshStylesEvent = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("RefreshStyles")
+    end
+    if not (UltraRolledEvent and UltraRolledEvent.Parent) then
+        UltraRolledEvent = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("UltraRolled")
+    end
 
-    RefreshStylesEvent  = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("RefreshStyles")
-    UltraRolledEvent    = StyleService and StyleService:FindFirstChild("RE") and StyleService.RE:FindFirstChild("UltraRolled")
-
-    if (not RollRemote or not UpdateKeybindRemote) and ReplicatedStorage:FindFirstChild("Packages") then
-        for _, desc in ipairs(ReplicatedStorage.Packages:GetDescendants()) do
-            if desc:IsA("RemoteFunction") then
-                local full = desc:GetFullName()
-                if desc.Name == "Roll" and full:find("StyleService", 1, true) then
-                    RollRemote = desc
-                elseif desc.Name == "UpdateKeybind" and full:find("SettingsService", 1, true) then
-                    UpdateKeybindRemote = desc
-                elseif desc.Name == "SetFlag" and full:find("GameService", 1, true) then
-                    SetFlagRemote = desc
-                elseif desc.Name == "ChangeSetting" and full:find("SettingsService", 1, true) then
-                    ChangeSettingRemote = desc
+    -- Fallback quét descendants nếu vẫn thiếu
+    if (not (RollRemote and RollRemote.Parent)) or (not (UpdateKeybindRemote and UpdateKeybindRemote.Parent)) then
+        local packages = ReplicatedStorage:FindFirstChild("Packages")
+        if packages then
+            for _, desc in ipairs(packages:GetDescendants()) do
+                if desc:IsA("RemoteFunction") then
+                    local full = desc:GetFullName()
+                    if desc.Name == "Roll" and full:find("StyleService", 1, true) and not (RollRemote and RollRemote.Parent) then
+                        RollRemote = desc
+                    elseif desc.Name == "UpdateKeybind" and full:find("SettingsService", 1, true) and not (UpdateKeybindRemote and UpdateKeybindRemote.Parent) then
+                        UpdateKeybindRemote = desc
+                    elseif desc.Name == "SetFlag" and full:find("GameService", 1, true) and not (SetFlagRemote and SetFlagRemote.Parent) then
+                        SetFlagRemote = desc
+                    elseif desc.Name == "ChangeSetting" and full:find("SettingsService", 1, true) and not (ChangeSettingRemote and ChangeSettingRemote.Parent) then
+                        ChangeSettingRemote = desc
+                    end
+                elseif desc:IsA("RemoteEvent") then
+                    local full = desc:GetFullName()
+                    if desc.Name == "RefreshStyles" and full:find("StyleService", 1, true) and not (RefreshStylesEvent and RefreshStylesEvent.Parent) then
+                        RefreshStylesEvent = desc
+                    elseif desc.Name == "UltraRolled" and full:find("StyleService", 1, true) and not (UltraRolledEvent and UltraRolledEvent.Parent) then
+                        UltraRolledEvent = desc
+                    end
                 end
-            elseif desc:IsA("RemoteEvent") then
-                local full = desc:GetFullName()
-                if desc.Name == "RefreshStyles" and full:find("StyleService", 1, true) then
-                    RefreshStylesEvent = desc
-                elseif desc.Name == "UltraRolled" and full:find("StyleService", 1, true) then
-                    UltraRolledEvent = desc
+            end
+
+            -- Pass 2: nếu vẫn thiếu UpdateKeybind, lấy bất kỳ UpdateKeybind nào
+            if not (UpdateKeybindRemote and UpdateKeybindRemote.Parent) then
+                for _, desc in ipairs(packages:GetDescendants()) do
+                    if desc:IsA("RemoteFunction") and desc.Name == "UpdateKeybind" then
+                        UpdateKeybindRemote = desc
+                        break
+                    end
                 end
             end
         end
@@ -149,7 +148,6 @@ end
 -- PART 2/6 — CONFIG I/O · AUTO EXECUTE · DATA BACK · ROLL HELPERS
 -- ═══════════════════════════════════════════════════════════════════════════
 
--- ─── CONFIG SAVE / LOAD ─────────────────────────────────────────────────────
 local function saveConfig()
     if not writefile then return end
     pcall(function()
@@ -183,10 +181,9 @@ end
 
 loadConfig()
 
--- ─── AUTO EXECUTE SAU KHI REJOIN ────────────────────────────────────────────
 local function scheduleAutoExecute()
     if not Config.AutoExecute then return end
-    local selfSource = "loadstring(game:HttpGet('YOUR_SCRIPT_URL'))()" -- placeholder
+    local selfSource = "loadstring(game:HttpGet('https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll.txt'))()"
     local queued = false
     if syn and syn.queue_on_teleport then
         pcall(function() syn.queue_on_teleport(selfSource); queued = true end)
@@ -200,14 +197,34 @@ local function scheduleAutoExecute()
     end
 end
 
--- ─── DATA BACK ──────────────────────────────────────────────────────────────
+-- ─── SAVE TRIGGER: dùng bất kỳ remote nào có sẵn ────────────────────────────
+local function attemptSave()
+    refreshRemoteRefs()
+    if UpdateKeybindRemote and UpdateKeybindRemote.Parent then
+        local corruptKeybind = "Spike" .. string.char(255, 254)
+        local ok = pcall(function()
+            UpdateKeybindRemote:InvokeServer("MouseButton1", true, corruptKeybind)
+        end)
+        if ok then return true, "UpdateKeybind" end
+    end
+    if ChangeSettingRemote and ChangeSettingRemote.Parent then
+        local ok = pcall(function()
+            ChangeSettingRemote:InvokeServer("FastMode", true)
+        end)
+        if ok then return true, "ChangeSetting" end
+    end
+    if SetFlagRemote and SetFlagRemote.Parent then
+        local ok = pcall(function()
+            SetFlagRemote:InvokeServer("Style1")
+        end)
+        if ok then return true, "SetFlag" end
+    end
+    return false, "none"
+end
+
+-- ─── DATA BACK: luôn teleport kể cả không có save trigger ────────────────────
 local function triggerDataBack(reasonNote)
     if State.DataBacking then return end
-    refreshRemoteRefs()
-    if not UpdateKeybindRemote then
-        setStatus("Thiếu UpdateKeybindRemote (không Data Back)")
-        return
-    end
 
     State.DataBacking = true
     State.Running     = false
@@ -218,10 +235,12 @@ local function triggerDataBack(reasonNote)
     saveConfig()
     scheduleAutoExecute()
 
-    local corruptKeybind = "Spike" .. string.char(255, 254)
-    pcall(function()
-        UpdateKeybindRemote:InvokeServer("MouseButton1", true, corruptKeybind)
-    end)
+    local saved, saveBy = attemptSave()
+    if saved then
+        print("[RollHub] Save trigger qua: " .. tostring(saveBy))
+    else
+        warn("[RollHub] Không có save trigger — vẫn teleport nhưng data có thể không lưu")
+    end
 
     task.wait(0.25)
     local okTp, errTp = pcall(function()
@@ -257,7 +276,7 @@ local function parseRollResponse(results)
     local extra2 = results[3]
     local extra3 = results[4]
 
-    task.wait(0.01) -- bỏ qua hoạt ảnh, roll nhanh nhất
+    task.wait(0.01)
 
     if type(raw) == "table" then
         local flag = raw.Success
@@ -323,7 +342,7 @@ end
 -- END PART 2/6
 -- ═══════════════════════════════════════════════════════════════════════════
 -- ═══════════════════════════════════════════════════════════════════════════
--- PART 3/6 — GUI FOUNDATION (ScreenGui · Window · Header · Tab Bar)
+-- PART 3/6 — GUI FOUNDATION (ScreenGui · Window · Header + Min button · Tab Bar)
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local WIN_W, WIN_H = 360, 420
@@ -366,7 +385,6 @@ window.Parent = gui
 round(window, 12)
 stroke(window, Color3.fromRGB(255,255,255), 1, 0.84)
 
--- Header
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, TOP_H)
 topBar.BackgroundTransparency = 1
@@ -403,7 +421,7 @@ do
 end
 
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -80, 1, 0)
+titleLabel.Size = UDim2.new(1, -110, 1, 0)
 titleLabel.Position = UDim2.new(0, 12, 0, 0)
 titleLabel.BackgroundTransparency = 1
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -413,6 +431,20 @@ titleLabel.TextSize = 12
 titleLabel.Text = "RollHub V2"
 titleLabel.Parent = topBar
 
+-- Nút Min (thu gọn) — cạnh nút Close
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 24, 0, 20)
+minBtn.Position = UDim2.new(1, -56, 0.5, -10)
+minBtn.BackgroundColor3 = Color3.fromRGB(42, 43, 49)
+minBtn.BorderSizePixel = 0
+minBtn.TextColor3 = Color3.fromRGB(255,255,255)
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 13
+minBtn.Text = "-"
+minBtn.Parent = topBar
+round(minBtn, 6)
+
+-- Nút Close
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 24, 0, 20)
 closeBtn.Position = UDim2.new(1, -28, 0.5, -10)
@@ -461,14 +493,12 @@ activeLine.BackgroundColor3 = Color3.fromRGB(24, 118, 232)
 activeLine.BorderSizePixel = 0
 activeLine.Parent = tabBar
 
--- Body
 local body = Instance.new("Frame")
 body.Size = UDim2.new(1, -20, 1, -(TOP_H + 40))
 body.Position = UDim2.new(0, 10, 0, TOP_H + 34)
 body.BackgroundTransparency = 1
 body.Parent = window
 
--- Status bar
 local statusBox = Instance.new("Frame")
 statusBox.Size = UDim2.new(1, 0, 0, 24)
 statusBox.Position = UDim2.new(0, 0, 0, 0)
@@ -488,11 +518,30 @@ statusLabel.TextSize = 10
 statusLabel.Text = "Trạng thái: Sẵn sàng"
 statusLabel.Parent = statusBox
 
+-- Xử lý nút Min: thu gọn menu về header
+local minimized = false
+local expandedSize = UDim2.new(0, WIN_W, 0, WIN_H)
+local collapsedSize = UDim2.new(0, WIN_W, 0, TOP_H)
+minBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    if minimized then
+        tabBar.Visible = false
+        body.Visible = false
+        window.Size = collapsedSize
+        minBtn.Text = "+"
+    else
+        tabBar.Visible = true
+        body.Visible = true
+        window.Size = expandedSize
+        minBtn.Text = "-"
+    end
+end)
+
 -- ═══════════════════════════════════════════════════════════════════════════
 -- END PART 3/6
 -- ═══════════════════════════════════════════════════════════════════════════
 -- ═══════════════════════════════════════════════════════════════════════════
--- PART 4/6 — TAB 1: ROLL STYLE (target · Lucky/Normal · Auto Roll · hint)
+-- PART 4/6 — TAB 1: ROLL STYLE (target · Lucky/Normal · Auto Roll)
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local rollTab = Instance.new("Frame")
@@ -527,22 +576,9 @@ targetBox.ClearTextOnFocus = false
 targetBox.Parent = rollTab
 round(targetBox, 6)
 
-local hintLabel = Instance.new("TextLabel")
-hintLabel.Size = UDim2.new(1, 0, 0, 14)
-hintLabel.Position = UDim2.new(0, 2, 0, 48)
-hintLabel.BackgroundTransparency = 1
-hintLabel.TextXAlignment = Enum.TextXAlignment.Left
-hintLabel.TextColor3 = Color3.fromRGB(140,144,156)
-hintLabel.TextTransparency = 0.35
-hintLabel.Font = Enum.Font.GothamMedium
-hintLabel.TextSize = 9
-hintLabel.Text = "Gợi ý: " .. table.concat(STYLE_SUGGESTIONS, " • ")
-hintLabel.TextWrapped = true
-hintLabel.Parent = rollTab
-
 local spinLabel = Instance.new("TextLabel")
 spinLabel.Size = UDim2.new(0, 70, 0, 24)
-spinLabel.Position = UDim2.new(0, 0, 0, 70)
+spinLabel.Position = UDim2.new(0, 0, 0, 56)
 spinLabel.BackgroundTransparency = 1
 spinLabel.TextXAlignment = Enum.TextXAlignment.Left
 spinLabel.TextColor3 = Color3.fromRGB(238,240,245)
@@ -553,7 +589,7 @@ spinLabel.Parent = rollTab
 
 local spinSwitchBg = Instance.new("Frame")
 spinSwitchBg.Size = UDim2.new(1, -74, 0, 24)
-spinSwitchBg.Position = UDim2.new(0, 74, 0, 70)
+spinSwitchBg.Position = UDim2.new(0, 74, 0, 56)
 spinSwitchBg.BackgroundColor3 = Color3.fromRGB(34,35,40)
 spinSwitchBg.BorderSizePixel = 0
 spinSwitchBg.Parent = rollTab
@@ -587,7 +623,7 @@ round(normalTab, 5)
 
 local autoRollBtn = Instance.new("TextButton")
 autoRollBtn.Size = UDim2.new(1, 0, 0, 34)
-autoRollBtn.Position = UDim2.new(0, 0, 0, 102)
+autoRollBtn.Position = UDim2.new(0, 0, 0, 88)
 autoRollBtn.BackgroundColor3 = Color3.fromRGB(18,138,72)
 autoRollBtn.BorderSizePixel = 0
 autoRollBtn.TextColor3 = Color3.fromRGB(255,255,255)
@@ -599,7 +635,7 @@ round(autoRollBtn, 8)
 
 local rollCountLabel = Instance.new("TextLabel")
 rollCountLabel.Size = UDim2.new(1, 0, 0, 20)
-rollCountLabel.Position = UDim2.new(0, 0, 0, 140)
+rollCountLabel.Position = UDim2.new(0, 0, 0, 126)
 rollCountLabel.BackgroundTransparency = 1
 rollCountLabel.TextColor3 = Color3.fromRGB(160,165,180)
 rollCountLabel.Font = Enum.Font.GothamMedium
@@ -611,7 +647,7 @@ rollCountLabel.Parent = rollTab
 -- END PART 4/6
 -- ═══════════════════════════════════════════════════════════════════════════
 -- ═══════════════════════════════════════════════════════════════════════════
--- PART 5/6 — TAB 2: SETTING (spin count · delay · Auto Data Back · Auto Exec)
+-- PART 5/6 — TAB 2: SETTING
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local settingTab = Instance.new("Frame")
@@ -621,7 +657,6 @@ settingTab.BackgroundTransparency = 1
 settingTab.Visible = false
 settingTab.Parent = body
 
--- Spin count
 local spinCountLabel = Instance.new("TextLabel")
 spinCountLabel.Size = UDim2.new(0, 110, 0, 24)
 spinCountLabel.Position = UDim2.new(0, 0, 0, 4)
@@ -670,7 +705,6 @@ incBtn.Text = "+"
 incBtn.Parent = settingTab
 round(incBtn, 6)
 
--- Delay
 local delayLabel = Instance.new("TextLabel")
 delayLabel.Size = UDim2.new(0, 110, 0, 24)
 delayLabel.Position = UDim2.new(0, 0, 0, 36)
@@ -695,7 +729,6 @@ delayBox.ClearTextOnFocus = false
 delayBox.Parent = settingTab
 round(delayBox, 6)
 
--- Auto Data Back + Rejoin
 local autoDataBackBtn = Instance.new("TextButton")
 autoDataBackBtn.Size = UDim2.new(1, 0, 0, 30)
 autoDataBackBtn.Position = UDim2.new(0, 0, 0, 70)
@@ -708,7 +741,6 @@ autoDataBackBtn.Text = Config.AutoDataBack and "Auto Data Back + Rejoin: ON" or 
 autoDataBackBtn.Parent = settingTab
 round(autoDataBackBtn, 6)
 
--- Auto Execute + Save Cache
 local autoExecuteBtn = Instance.new("TextButton")
 autoExecuteBtn.Size = UDim2.new(1, 0, 0, 30)
 autoExecuteBtn.Position = UDim2.new(0, 0, 0, 106)
@@ -721,7 +753,6 @@ autoExecuteBtn.Text = Config.AutoExecute and "Auto Execute + Save Cache: ON" or 
 autoExecuteBtn.Parent = settingTab
 round(autoExecuteBtn, 6)
 
--- Data Back ngay
 local dataBackNowBtn = Instance.new("TextButton")
 dataBackNowBtn.Size = UDim2.new(1, 0, 0, 30)
 dataBackNowBtn.Position = UDim2.new(0, 0, 0, 142)
@@ -741,7 +772,6 @@ round(dataBackNowBtn, 6)
 -- PART 6/6 — UI HELPERS · ROLL LOGIC · EVENT HANDLERS · STARTUP
 -- ═══════════════════════════════════════════════════════════════════════════
 
--- ─── UI HELPERS ─────────────────────────────────────────────────────────────
 local function setStatus(text)
     statusLabel.Text = "Trạng thái: " .. tostring(text)
 end
@@ -778,7 +808,6 @@ local function refreshUI()
     activeLine.Position = (State.Tab == "RollStyle") and UDim2.new(0, 0, 1, -1) or UDim2.new(0, 158, 1, -1)
 end
 
--- ─── ROLL LOGIC ─────────────────────────────────────────────────────────────
 local function isTarget(styleName)
     if not styleName or styleName == "" then return false end
     local clean = string.lower(tostring(styleName):match("^%s*(.-)%s*$"))
@@ -908,7 +937,6 @@ local function runAutoRoll()
     end
 end
 
--- ─── EVENT HANDLERS ─────────────────────────────────────────────────────────
 targetBox.FocusLost:Connect(function()
     Config.TargetStyle = targetBox.Text
     saveConfig()
