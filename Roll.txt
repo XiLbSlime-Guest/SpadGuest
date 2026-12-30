@@ -239,16 +239,52 @@ local function triggerDataBack(reasonNote)
     end
 end
 
+-- Chỉ match cụm từ RÕ RÀNG về hết spin. Bỏ "not enough" / "out of" đơn lẻ
+-- vì có thể match nhầm cooldown ("not enough time", "out of sync"...).
 local function isOutOfSpinsMessage(reasonText)
     local lower = string.lower(tostring(reasonText or ""))
-    return string.find(lower, "no spin", 1, true)
-        or string.find(lower, "out of", 1, true)
-        or string.find(lower, "hết", 1, true)
-        or string.find(lower, "empty", 1, true)
-        or string.find(lower, "0 lucky", 1, true)
-        or string.find(lower, "no lucky", 1, true)
-        or string.find(lower, "not enough", 1, true)
+
+    -- Direct
+    if string.find(lower, "no spin", 1, true) then return true end
+    if string.find(lower, "out of spin", 1, true) then return true end
+    if string.find(lower, "empty spin", 1, true) then return true end
+    if string.find(lower, "hết spin", 1, true) then return true end
+    if string.find(lower, "hết lượt", 1, true) then return true end
+    if string.find(lower, "hết lần", 1, true) then return true end
+    if string.find(lower, "0 lucky", 1, true) then return true end
+    if string.find(lower, "0 normal", 1, true) then return true end
+    if string.find(lower, "no lucky", 1, true) then return true end
+    if string.find(lower, "no normal", 1, true) then return true end
+    if string.find(lower, "không đủ spin", 1, true) then return true end
+    if string.find(lower, "không có spin", 1, true) then return true end
+    if string.find(lower, "không còn spin", 1, true) then return true end
+
+    -- Compound: "not enough"/"insufficient" PHẢI đi kèm từ spin/lucky/normal
+    local hasShortage = string.find(lower, "not enough", 1, true)
         or string.find(lower, "insufficient", 1, true)
+        or string.find(lower, "don't have", 1, true)
+        or string.find(lower, "do not have", 1, true)
+    local hasSpinWord = string.find(lower, "spin", 1, true)
+        or string.find(lower, "lucky", 1, true)
+        or string.find(lower, "normal", 1, true)
+    if hasShortage and hasSpinWord then return true end
+
+    return false
+end
+
+local function isCooldownMessage(reasonText)
+    local lower = string.lower(tostring(reasonText or ""))
+    if string.find(lower, "please wait", 1, true) then return true end
+    if string.find(lower, "too fast", 1, true) then return true end
+    if string.find(lower, "too quick", 1, true) then return true end
+    if string.find(lower, "slow down", 1, true) then return true end
+    if string.find(lower, "cooldown", 1, true) then return true end
+    if string.find(lower, "not enough time", 1, true) then return true end
+    if string.find(lower, "in progress", 1, true) then return true end
+    if string.find(lower, "busy", 1, true) then return true end
+    if string.find(lower, "rolling", 1, true) then return true end
+    if string.find(lower, "chờ", 1, true) then return true end
+    return false
 end
 
 local function parseRollResponse(results)
@@ -980,12 +1016,16 @@ local function runAutoRoll()
 
         local ok, msgOrStyle, _, styleName, outOfSpins = invokeRollStrict(wantLucky)
 
+        -- Retry nhiều lần với backoff cho mọi lỗi KHÔNG phải out-of-spins
+        -- (bao gồm cooldown, rate-limit, server busy...)
         if (not ok) and (not outOfSpins) and State.Running and not State.Paused then
             local retries = 0
             while (not ok) and (not outOfSpins) and retries < 8 and State.Running and not State.Paused do
                 retries += 1
-                setStatus(string.format("%s thử lại %d/8", stepTag, retries))
-                task.wait(0.15 + retries * 0.05)
+                local waitSec = 0.15 + retries * 0.05
+                local cooldownTag = isCooldownMessage(msgOrStyle) and "chờ server" or "thử lại"
+                setStatus(string.format("%s %s %d/8 (%.2fs)", stepTag, cooldownTag, retries, waitSec))
+                task.wait(waitSec)
                 ok, msgOrStyle, _, styleName, outOfSpins = invokeRollStrict(wantLucky)
             end
         end
@@ -996,11 +1036,13 @@ local function runAutoRoll()
             State.RollCount = attempt
 
             if outOfSpins then
+                warn(string.format("[RollHub] Roll failed (out of spins): %s | attempt=%d/%d", tostring(msgOrStyle), attempt, maxLimit))
                 outOfSpinsFlag = true
                 fatalErrorText = tostring(msgOrStyle)
                 break
             else
                 tempFailCount += 1
+                warn(string.format("[RollHub] Roll failed (temp): %s | tempFail=%d | attempt=%d/%d", tostring(msgOrStyle), tempFailCount, attempt, maxLimit))
                 if tempFailCount >= 5 then
                     outOfSpinsFlag = true
                     fatalErrorText = "Nhiều lần lỗi liên tiếp: " .. tostring(msgOrStyle)
@@ -1215,7 +1257,7 @@ tabSettingBtn.MouseButton1Click:Connect(function()
     refreshUI()
 end)
 
--- ─── STARTUP: tự resume nếu AutoRoll đang ON ────────────────────────────────
+-- ─── STARTUP ────────────────────────────────────────────────────────────────
 refreshUI()
 
 if Config.AutoRoll and Config.TargetStyle ~= "" then
