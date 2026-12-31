@@ -1,9 +1,3 @@
---[[
-    RollStylesUI_5Tabs - Volleyball Legends (Roblox)
-    Tab 1 (Styles): target + roll control
-    Tab 5 (Setting): MaxRoll, Delay, Data Back + Rejoin, Auto Exec + Save Cache
-    Đặt script này là LocalScript trong StarterPlayer > StarterPlayerScripts.
-]]
 --[[ PART 1: HEADER + HELPERS + SCREEN GUI ]]
 
 local Players            = game:GetService("Players")
@@ -15,11 +9,14 @@ local RunService         = game:GetService("RunService")
 local GuiService         = game:GetService("GuiService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 
-local player    = Players.LocalPlayer
+local player = Players.LocalPlayer
+while not player do
+    task.wait(0.1)
+    player = Players.LocalPlayer
+end
 local playerGui = player:WaitForChild("PlayerGui")
 local genv      = (type(getgenv) == "function" and getgenv()) or _G
 
--- KÍCH THƯỚC
 local WINDOW_WIDTH   = 300
 local TITLE_HEIGHT   = 36
 local CONTENT_HEIGHT = 220
@@ -30,7 +27,6 @@ local TAB_GAP   = 4
 local TAB_COUNT = 5
 local TAB_WIDTH = math.floor((276 - TAB_GAP * (TAB_COUNT - 1)) / TAB_COUNT)
 
--- MÀU
 local COLORS = {
     background  = Color3.fromRGB(16, 27, 38),
     panel       = Color3.fromRGB(26, 41, 58),
