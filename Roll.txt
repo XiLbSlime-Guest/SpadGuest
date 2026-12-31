@@ -28,7 +28,6 @@ local TAB_GAP   = 4
 local TAB_COUNT = 5
 local TAB_WIDTH = math.floor((276 - TAB_GAP * (TAB_COUNT - 1)) / TAB_COUNT)
 
--- Sovereign Theme Palette
 local COLORS = {
     outerEdge   = Color3.fromRGB(8, 8, 10),
     outerCrest  = Color3.fromRGB(26, 26, 33),
@@ -263,7 +262,6 @@ for i, tabName in ipairs(TAB_DEFS) do
     pages[tabName] = page
 end
 
--- ================= TOAST NOTIFY (Sovereign style) =================
 local toastGui = new("ScreenGui", playerGui, {
     Name = "RollStylesToasts",
     ResetOnSpawn = false,
@@ -385,7 +383,7 @@ local function notify(title, content, duration)
 end
 
 local UI = { notify = notify, refresh = nil, destroy = nil }
---[[ PART 2: CONFIG + PERSISTENCE + STATE + HELPERS ]]
+--[[ PART 2: CONFIG + PERSISTENCE + STATS + HELPERS (source structure) ]]
 
 local CFG_FOLDER  = "StargonHub"
 local CFG_FILE    = CFG_FOLDER .. "/AutoRollAll.json"
@@ -395,25 +393,27 @@ local DELAYS      = { 0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 }
 local MAX_ROLL_MIN, MAX_ROLL_MAX = 1, 999999999
 
 local CFG = {
-    target      = "",
-    lucky       = false,
+    style       = { target = "", lucky = false, on = false },
+    ability     = { target = "", lucky = false, on = false },
     max         = 10,
     delay       = 0,
     rollback    = true,
     autoExecute = true,
     autoCache   = true,
-    running     = false,
 }
+
+local stats = {}
 
 pcall(function()
     if type(isfile) ~= "function" or not isfile(CFG_FILE) then return end
     local data = HttpService:JSONDecode(readfile(CFG_FILE))
     if type(data) ~= "table" then return end
-    if type(data.style) == "table" then
-        if type(data.style.target) == "string" then
-            CFG.target = data.style.target
+    for _, k in ipairs({ "style", "ability" }) do
+        if type(data[k]) == "table" then
+            if type(data[k].target) == "string" then CFG[k].target = data[k].target end
+            CFG[k].lucky = data[k].lucky == true
+            CFG[k].on = data[k].on == true
         end
-        CFG.lucky = data.style.lucky == true
     end
     if tonumber(data.max) then
         CFG.max = math.clamp(math.floor(tonumber(data.max)), MAX_ROLL_MIN, MAX_ROLL_MAX)
@@ -427,7 +427,6 @@ pcall(function()
     if data.rollback    == false then CFG.rollback    = false end
     if data.autoExecute == false then CFG.autoExecute = false end
     if data.autoCache   == false then CFG.autoCache   = false end
-    if data.running     == true  then CFG.running     = true  end
 end)
 
 local function saveCfg(force)
@@ -442,38 +441,40 @@ local function saveCfg(force)
             local ok, d = pcall(function() return HttpService:JSONDecode(readfile(CFG_FILE)) end)
             if ok and type(d) == "table" then data = d end
         end
-        data.style = { target = CFG.target, lucky = CFG.lucky }
+        data.style = { target = CFG.style.target, lucky = CFG.style.lucky, on = CFG.style.on }
+        data.ability = { target = CFG.ability.target, lucky = CFG.ability.lucky, on = CFG.ability.on }
         data.max         = CFG.max
         data.delay       = CFG.delay
         data.rollback    = CFG.rollback
         data.autoExecute = CFG.autoExecute
         data.autoCache   = CFG.autoCache
-        data.running     = CFG.running
         writefile(CFG_FILE, HttpService:JSONEncode(data))
     end)
 end
 
-local run = { token = 0, active = false }
+local run = { token = 0, kind = nil }
 local rejoinInProgress = false
 local styleUI = {
     targetBox      = nil,
     autoRollSwitch = nil,
     updateSpinUI   = nil,
 }
+local abilityUI = {
+    targetBox      = nil,
+    autoRollSwitch = nil,
+    updateSpinUI   = nil,
+}
 
 local function alive(my)
-    return run.active and run.token == my
+    return run.token == my and run.kind ~= nil
 end
 
 local function refreshStartBtn()
     if styleUI.autoRollSwitch then
-        pcall(styleUI.autoRollSwitch, run.active)
+        pcall(styleUI.autoRollSwitch, run.kind == "style")
     end
-end
-
-local function refreshLuckyUI()
-    if styleUI.updateSpinUI then
-        pcall(styleUI.updateSpinUI)
+    if abilityUI.autoRollSwitch then
+        pcall(abilityUI.autoRollSwitch, run.kind == "ability")
     end
 end
 
@@ -497,23 +498,102 @@ local function isMatch(value, targets)
     return false
 end
 
+local function knitService(name)
+    local ok, svc = pcall(function()
+        return ReplicatedStorage:WaitForChild("Packages", 10):WaitForChild("_Index", 10):WaitForChild("sleitnick_knit@1.7.0", 10)
+            :WaitForChild("knit", 10):WaitForChild("Services", 10):WaitForChild(name, 10)
+    end)
+    if ok and svc then return svc end
+
+    local ok2, svc2 = pcall(function()
+        local packages = ReplicatedStorage:FindFirstChild("Packages")
+        local index = packages and packages:FindFirstChild("_Index")
+        if not index then return nil end
+        for _, folder in ipairs(index:GetChildren()) do
+            if folder.Name:find("knit") then
+                local k = folder:FindFirstChild("knit")
+                local s = k and k:FindFirstChild("Services") and k.Services:FindFirstChild(name)
+                if s then return s end
+            end
+        end
+        return nil
+    end)
+    return ok2 and svc2 or nil
+end
+
+local function knitRF(serviceName, rfName)
+    local svc = knitService(serviceName)
+    if not svc then return nil end
+    local ok, rf = pcall(function() return svc:WaitForChild("RF", 10):WaitForChild(rfName, 10) end)
+    return ok and rf or nil
+end
+
 local function quickRF(serviceName, rfName)
     local ok, rf = pcall(function()
         return ReplicatedStorage.Packages._Index["sleitnick_knit@1.7.0"].knit.Services[serviceName].RF[rfName]
     end)
     if ok and rf then return rf end
-    return nil
+    local ok2, rf2 = pcall(function()
+        local packages = ReplicatedStorage:FindFirstChild("Packages")
+        local index = packages and packages:FindFirstChild("_Index")
+        if not index then return nil end
+        for _, folder in ipairs(index:GetChildren()) do
+            if folder.Name:find("knit") then
+                local k = folder:FindFirstChild("knit")
+                local s = k and k:FindFirstChild("Services") and k.Services:FindFirstChild(serviceName)
+                local f = s and s:FindFirstChild("RF")
+                if f then return f:FindFirstChild(rfName) end
+            end
+        end
+        return nil
+    end)
+    return ok2 and rf2 or nil
 end
 
 local function waitForRF(serviceName, rfName, aliveFn)
-    local rf = quickRF(serviceName, rfName)
+    local rf = quickRF(serviceName, rfName) or knitRF(serviceName, rfName)
     while not rf and (not aliveFn or aliveFn()) do
         task.wait(0.4)
-        rf = quickRF(serviceName, rfName)
+        rf = quickRF(serviceName, rfName) or knitRF(serviceName, rfName)
     end
     return rf
 end
---[[ PART 3: PANEL DETECTION + DATA BACK + REJOIN + NOTIFY HOOKS ]]
+
+local KIND = {
+    style = {
+        title = "Style",
+        service = "StyleService",
+        panel = "Styles",
+        luckyKey = "StyleLuckySpins",
+        keywords = { "style", "styles" },
+    },
+    ability = {
+        title = "Ability",
+        service = "AbilityService",
+        panel = "Abilities",
+        luckyKey = "AbilityLuckySpins",
+        keywords = { "ability", "abilities" },
+    },
+}
+
+do
+    task.spawn(function()
+        local svc = knitService("DataService")
+        while not svc do
+            task.wait(1)
+            svc = knitService("DataService")
+        end
+        pcall(function()
+            local ev = svc:WaitForChild("RE", 15):WaitForChild("ProfileUpdated", 15)
+            ev.OnClientEvent:Connect(function(key, value)
+                if type(value) ~= "table" then return end
+                if key == "Statistics" then
+                    for k, v in pairs(value) do stats[k] = v end
+                end
+            end)
+        end)
+    end)
+end--[[ PART 3: PANEL DETECTION + DATA BACK + REJOIN (source mechanism) ]]
 
 local function isPanelOpen(panelName)
     local ok, res = pcall(function()
@@ -602,37 +682,26 @@ local function readCurrent(panel)
     return (ok and type(text) == "string" and text ~= "") and text or nil
 end
 
-local function nameFromResult(...)
-    for i = 1, select("#", ...) do
-        local v = select(i, ...)
-        if type(v) == "string" and v ~= "" then return v end
-        if type(v) == "table" then
-            for _, key in ipairs({ "Style", "style", "Name", "name", "Result", "result" }) do
-                if type(v[key]) == "string" and v[key] ~= "" then return v[key] end
-            end
-        end
-    end
-    return nil
-end
-
-local function ensurePanelOpenLoop(my)
+local function ensurePanelOpenLoop(kind, my)
+    local K = KIND[kind]
     local lastHint = 0
     while alive(my) do
-        if isPanelOpen("Styles") then
-            local cur = readCurrent("Styles")
+        if isPanelOpen(K.panel) then
+            local cur = readCurrent(K.panel)
             if cur ~= nil then return cur end
         end
-        local btn = findPanelButton("Styles", { "style", "styles" })
+
+        local btn = findPanelButton(K.panel, K.keywords)
         if btn then
-            clickButtonForPanel(btn, "Styles")
-            if isPanelOpen("Styles") then
-                local cur = readCurrent("Styles")
+            clickButtonForPanel(btn, K.panel)
+            if isPanelOpen(K.panel) then
+                local cur = readCurrent(K.panel)
                 if cur ~= nil then return cur end
             end
         else
             if os.clock() - lastHint >= 10 then
                 lastHint = os.clock()
-                notify("Style", "Waiting for black screen to clear & loading Style UI...", 3)
+                notify(K.title, "Waiting for black screen to clear & loading " .. K.title .. " UI...", 3)
             end
             task.wait(0.4)
         end
@@ -650,13 +719,26 @@ local function waitChange(panel, before, timeout, aliveFn)
     return cur
 end
 
+local function nameFromResult(...)
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        if type(v) == "string" and v ~= "" then return v end
+        if type(v) == "table" then
+            for _, key in ipairs({ "Style", "style", "Ability", "ability", "Name", "name", "Result", "result" }) do
+                if type(v[key]) == "string" and v[key] ~= "" then return v[key] end
+            end
+        end
+    end
+    return nil
+end
+
 local queueFn = queue_on_teleport or queueonteleport
     or (type(syn) == "table" and syn.queue_on_teleport)
     or (type(fluxus) == "table" and fluxus.queue_on_teleport)
 
 local function dataBack()
     return (pcall(function()
-        local rf = quickRF("SettingsService", "UpdateKeybind")
+        local rf = quickRF("SettingsService", "UpdateKeybind") or knitRF("SettingsService", "UpdateKeybind")
         assert(rf, "no UpdateKeybind")
         rf:InvokeServer("MouseButton1", true, "Spike\226\128\139\143")
     end))
@@ -685,14 +767,16 @@ local function queueSelf()
     pcall(queueFn, payload)
 end
 
-local function rejoinStyle(my)
-    if rejoinInProgress then return end
-    rejoinInProgress = true
-    saveCfg()
+local userStopped = false
+local isRejoining = false
+local function rejoin()
+    if isRejoining or userStopped then return end
+    isRejoining = true
     queueSelf()
+
     task.spawn(function()
         local attempt = 0
-        while alive(my) do
+        while not userStopped do
             attempt = attempt + 1
             local ok1 = pcall(function()
                 TeleportService:Teleport(game.PlaceId, player)
@@ -703,22 +787,23 @@ local function rejoinStyle(my)
                 end)
             end
             task.wait(3)
-            if attempt >= 2 and alive(my) then
+            if attempt >= 2 and not userStopped then
                 pcall(function()
                     TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
                 end)
-                task.wait(3)
             end
         end
-        rejoinInProgress = false
+        isRejoining = false
     end)
 end
 
 local function forceDataBackNow()
-    local wasRunning = run.active or CFG.running
-    run.active = false
+    local prevKind = run.kind
     run.token = run.token + 1
-    CFG.running = wasRunning
+    run.kind = nil
+    if prevKind then
+        CFG[prevKind].on = true
+    end
     saveCfg(true)
     refreshStartBtn()
     notify("Data Back", "Rolling back data and rejoining...", 4)
@@ -747,80 +832,65 @@ local function forceDataBackNow()
             end
         end
     end)
-end
---[[ PART 4: STOP / START + ROLL LOOP + UI HELPERS + DROPDOWN ANIMATION ]]
+end--[[ PART 4: SOURCE ROLL CONTROLLER (STYLE + ABILITY) + UI HELPERS ]]
 
-local function stopStyle(msg, toastTitle, toastDuration)
-    run.active = false
+local function stopAll(message)
+    run.kind = nil
     run.token = run.token + 1
-    CFG.running = false
+    CFG.style.on, CFG.ability.on = false, false
     saveCfg()
     refreshStartBtn()
-    if msg then
-        if toastTitle then
-            notify(toastTitle, msg, toastDuration or 4)
-        else
-            notify("Auto Roll", msg, toastDuration or 6)
-        end
+    if message then notify("Auto Roll", message, 6) end
+end
+
+local function foundIt(kind, text, rolls)
+    stopAll()
+    notify("Obtained " .. (KIND[kind] and KIND[kind].title or "Style"), tostring(text) .. "  (after " .. rolls .. " rolls)", 8)
+end
+
+local function endCycle(my, label, rolls, reason)
+    if not alive(my) then return end
+    if not CFG.rollback then
+        stopAll(label .. ": " .. reason .. ". Stopped (auto rollback is disabled).")
+        return
     end
-end
-
-local function foundStyleTarget(text, rolls)
-    stopStyle(nil)
-    notify("Obtained Style", tostring(text) .. "  (after " .. rolls .. " rolls)", 8)
-end
-
-local function startStyle()
-    run.active = true
-    run.token  = run.token + 1
-    CFG.running = true
-    local my = run.token
+    notify(label, reason .. ". Rolling back data and rejoining...", 4)
+    while alive(my) and not dataBack() do
+        task.wait(0.5)
+    end
+    if not alive(my) then return end
     saveCfg()
-    refreshStartBtn()
-    task.spawn(function()
-        local ok, err = pcall(runStyle, my)
-        if not ok then
-            warn("[Style Roll]", err)
-            if alive(my) then stopStyle("Error: " .. tostring(err)) end
-        end
-    end)
+    rejoin()
 end
 
-function runStyle(my)
-    local targets = parseTargets(CFG.target)
-    if #targets == 0 then
-        stopStyle("No target entered for Style")
-        return
-    end
+local function runSpin(kind, my)
+    local K, C = KIND[kind], CFG[kind]
+    local targets = parseTargets(C.target)
+    if #targets == 0 then stopAll("No target entered for " .. K.title) return end
 
-    local cur = ensurePanelOpenLoop(my)
+    local cur = ensurePanelOpenLoop(kind, my)
     if not alive(my) or cur == nil then return end
 
-    local Roll = waitForRF("StyleService", "Roll", function() return alive(my) end)
-    if not alive(my) or not Roll then
-        if alive(my) then stopStyle("StyleService.Roll not found") end
-        return
-    end
+    local Roll = waitForRF(K.service, "Roll", function() return alive(my) end)
+    if not alive(my) or not Roll then return end
 
-    cur = ensurePanelOpenLoop(my)
+    cur = ensurePanelOpenLoop(kind, my)
     if not alive(my) or cur == nil then return end
-    if isMatch(cur, targets) then
-        stopStyle("Already equipped: " .. cur)
-        return
-    end
+    if isMatch(cur, targets) then stopAll("Already equipped: " .. cur) return end
 
     local rolls, fails, stale, outOfSpins = 0, 0, 0, false
     while alive(my) and rolls < CFG.max do
-        if not isPanelOpen("Styles") or readCurrent("Styles") == nil then
-            cur = ensurePanelOpenLoop(my)
+        if not isPanelOpen(K.panel) or readCurrent(K.panel) == nil then
+            cur = ensurePanelOpenLoop(kind, my)
             if not alive(my) or cur == nil then return end
             if isMatch(cur, targets) then
-                foundStyleTarget(cur, rolls)
+                foundIt(kind, cur, rolls)
                 return
             end
         end
 
-        local ok, a, b = pcall(function() return Roll:InvokeServer(CFG.lucky) end)
+        if C.lucky and tonumber(stats[K.luckyKey]) == 0 then outOfSpins = true break end
+        local ok, a, b = pcall(function() return Roll:InvokeServer(C.lucky) end)
         if not alive(my) then return end
         if not ok or a == false then
             fails = fails + 1
@@ -830,7 +900,7 @@ function runStyle(my)
             fails, rolls = 0, rolls + 1
             local hint = nameFromResult(a, b)
             if hint and isMatch(hint, targets) then
-                foundStyleTarget(hint, rolls)
+                foundIt(kind, hint, rolls)
                 return
             end
 
@@ -838,38 +908,35 @@ function runStyle(my)
             if hint and normalize(hint) == normalize(cur) then
                 after = cur
             else
-                after = waitChange("Styles", cur, 0.5, function() return alive(my) end)
+                after = waitChange(K.panel, cur, 0.5, function() return alive(my) end)
             end
 
             if isMatch(after, targets) then
-                foundStyleTarget(after, rolls)
+                foundIt(kind, after, rolls)
                 return
             end
             if after == cur and (a == false or a == nil) then stale = stale + 1 else stale = 0 end
             if stale >= 8 then outOfSpins = true break end
             cur = after or cur
-            if rolls % 5 == 0 then
-                notify("Style", "Roll " .. rolls .. "/" .. CFG.max .. ": " .. tostring(after or "?"), 1.5)
-            end
+            if rolls % 5 == 0 then notify(K.title, "Roll " .. rolls .. "/" .. CFG.max .. ": " .. tostring(after or "?"), 1.5) end
         end
         if CFG.delay > 0 then task.wait(CFG.delay) end
     end
+    endCycle(my, K.title, rolls, outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match"))
+end
 
-    if not alive(my) then return end
-
-    local reason = outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match")
-    if not CFG.rollback then
-        stopStyle("Style: " .. reason .. " (rollback disabled)")
-        return
-    end
-
-    notify("Style", reason .. ". Rolling back data and rejoining...", 4)
-    while alive(my) and not dataBack() do
-        task.wait(0.5)
-    end
-    if not alive(my) then return end
+local function startKind(kind)
+    userStopped = false
+    stopAll()
+    run.token = run.token + 1
+    run.kind = kind
+    local my = run.token
+    CFG[kind].on = true
     saveCfg()
-    rejoinStyle(my)
+    refreshStartBtn()
+    task.spawn(function()
+        runSpin(kind, my)
+    end)
 end
 
 local function makeInputBox(parent, x, y, w, h, text, placeholder, center)
@@ -924,39 +991,6 @@ local function makeButton(parent, x, y, w, h, text, opts)
         TweenService:Create(btn, TweenInfo.new(0.12), {BackgroundColor3 = bg}):Play()
     end)
     return btn
-end
-
-local function makeStepperBtn(parent, x, y, w, h, iconId, isPrimary)
-    local bg = isPrimary and COLORS.accent or COLORS.elevated
-    local fg = isPrimary and COLORS.accentText or COLORS.text
-    local b = new("TextButton", parent, {
-        Position = UDim2.fromOffset(x, y),
-        Size = UDim2.fromOffset(w, h),
-        BackgroundColor3 = bg,
-        AutoButtonColor = false,
-        Text = "",
-    })
-    addCorner(b, 6)
-    if not isPrimary then
-        addRimStroke(b, 0.55)
-    end
-    local ico = new("ImageLabel", b, {
-        Size = UDim2.fromOffset(14, 14),
-        Position = UDim2.fromScale(0.5, 0.5),
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        BackgroundTransparency = 1,
-        Image = iconId,
-        ImageColor3 = fg,
-        ScaleType = Enum.ScaleType.Fit,
-    })
-    b.MouseEnter:Connect(function()
-        local hov = isPrimary and COLORS.hoverLight or COLORS.hoverDark
-        TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = hov}):Play()
-    end)
-    b.MouseLeave:Connect(function()
-        TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = bg}):Play()
-    end)
-    return b, ico
 end
 
 local function makeSwitch(parent, x, y, initial, onChange)
@@ -1015,7 +1049,6 @@ local function makeSwitch(parent, x, y, initial, onChange)
     return track, setState
 end
 
--- Dropdown chung có hoạt ảnh xoay mũi tên + hiện menu
 local function makeDropdown(parent, x, y, width, options, initialValue, onChange)
     local selector = new("TextButton", parent, {
         Position = UDim2.fromOffset(x, y),
@@ -1192,100 +1225,118 @@ local function makeDropdown(parent, x, y, width, options, initialValue, onChange
     updateUI()
     return selector, updateUI
 end
---[[ PART 5: BUILD TAB 1 - STYLES (Sovereign Dropdown Layout) ]]
+--[[ PART 5: BUILD TAB 1 (STYLES) + TAB 2 (ABILITY) ]]
 
-local stylePage = pages["Styles"]
-for _, child in ipairs(stylePage:GetChildren()) do
-    if child:IsA("TextLabel") and child.Text == "[ Styles ]" then
-        child:Destroy()
-        break
+local function buildRollTab(page, kind)
+    local tabName = kind == "style" and "Styles" or "Ability"
+    for _, child in ipairs(page:GetChildren()) do
+        if child:IsA("TextLabel") and child.Text == "[ " .. tabName .. " ]" then
+            child:Destroy()
+            break
+        end
     end
+
+    local C = CFG[kind]
+    local K = KIND[kind]
+
+    new("TextLabel", page, {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.fromOffset(276, 14),
+        Font = Enum.Font.GothamMedium,
+        Text = "Target " .. K.title,
+        TextColor3 = COLORS.muted,
+        TextSize = 10,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+
+    local targetBox = makeInputBox(page, 0, 16, 276, 26, C.target, "Sanju , Kisuki")
+    targetBox.FocusLost:Connect(function()
+        C.target = targetBox.Text
+        saveCfg()
+    end)
+
+    new("TextLabel", page, {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 48),
+        Size = UDim2.fromOffset(276, 14),
+        Font = Enum.Font.GothamMedium,
+        Text = "Spin Type",
+        TextColor3 = COLORS.muted,
+        TextSize = 10,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+
+    local spinOptions = {
+        { label = "Normal", value = false },
+        { label = "Lucky", value = true },
+    }
+    local _, updateSpinUI = makeDropdown(page, 0, 64, 276, spinOptions, C.lucky, function(val)
+        C.lucky = val
+        saveCfg()
+    end)
+
+    new("TextLabel", page, {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 102),
+        Size = UDim2.fromOffset(210, 24),
+        Font = Enum.Font.GothamMedium,
+        Text = "Auto Roll " .. K.title,
+        TextColor3 = COLORS.text,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+    })
+
+    local _, setAutoRollSwitch = makeSwitch(page, 230, 102, run.kind == kind, function(state)
+        if state then
+            startKind(kind)
+        else
+            stopAll("Stopped by user")
+        end
+    end)
+
+    local stopNowBtn = makeButton(page, 0, 136, 276, 32, "Stop immediately", {
+        bold = true,
+        size = 13,
+        primary = true,
+    })
+    stopNowBtn.MouseButton1Click:Connect(function()
+        closeDropdown()
+        stopAll("Stopped immediately")
+    end)
+
+    local checkCurrentBtn = makeButton(page, 0, 174, 276, 30, "Check Current " .. K.title, {
+        bold = false,
+        size = 12,
+        color = COLORS.text,
+    })
+    checkCurrentBtn.MouseButton1Click:Connect(function()
+        closeDropdown()
+        local cur = readCurrent(K.panel)
+        if cur then
+            notify("Current " .. K.title, cur, 4)
+        else
+            notify("Current " .. K.title, K.title .. " panel is not open or not loaded.", 3)
+        end
+    end)
+
+    return {
+        targetBox      = targetBox,
+        autoRollSwitch = setAutoRollSwitch,
+        updateSpinUI   = updateSpinUI,
+    }
 end
 
-new("TextLabel", stylePage, {
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 0),
-    Size = UDim2.fromOffset(276, 14),
-    Font = Enum.Font.GothamMedium,
-    Text = "Target Style",
-    TextColor3 = COLORS.muted,
-    TextSize = 10,
-    TextXAlignment = Enum.TextXAlignment.Left,
-})
+local sUI = buildRollTab(pages["Styles"], "style")
+styleUI.targetBox      = sUI.targetBox
+styleUI.autoRollSwitch = sUI.autoRollSwitch
+styleUI.updateSpinUI   = sUI.updateSpinUI
 
-local targetBox = makeInputBox(stylePage, 0, 16, 276, 26, CFG.target, "Sanju , Kisuki")
-styleUI.targetBox = targetBox
-targetBox.FocusLost:Connect(function()
-    CFG.target = targetBox.Text
-    saveCfg()
-end)
-
-new("TextLabel", stylePage, {
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 48),
-    Size = UDim2.fromOffset(276, 14),
-    Font = Enum.Font.GothamMedium,
-    Text = "Spin Type",
-    TextColor3 = COLORS.muted,
-    TextSize = 10,
-    TextXAlignment = Enum.TextXAlignment.Left,
-})
-
-local spinOptions = {
-    { label = "Normal", value = false },
-    { label = "Lucky", value = true },
-}
-local _, updateSpinUI = makeDropdown(stylePage, 0, 64, 276, spinOptions, CFG.lucky, function(val)
-    CFG.lucky = val
-    saveCfg()
-end)
-styleUI.updateSpinUI = updateSpinUI
-
-new("TextLabel", stylePage, {
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 102),
-    Size = UDim2.fromOffset(210, 24),
-    Font = Enum.Font.GothamMedium,
-    Text = "Auto Roll Style",
-    TextColor3 = COLORS.text,
-    TextSize = 12,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Center,
-})
-
-local _, setAutoRollSwitch = makeSwitch(stylePage, 230, 102, run.active, function(state)
-    if state then
-        startStyle()
-    else
-        stopStyle("Stopped by user")
-    end
-end)
-styleUI.autoRollSwitch = setAutoRollSwitch
-
-local stopNowBtn = makeButton(stylePage, 0, 136, 276, 32, "Stop immediately", {
-    bold = true,
-    size = 13,
-    primary = true,
-})
-stopNowBtn.MouseButton1Click:Connect(function()
-    closeDropdown()
-    stopStyle("Stopped immediately")
-end)
-
-local checkCurrentBtn = makeButton(stylePage, 0, 174, 276, 30, "Check Current Style", {
-    bold = false,
-    size = 12,
-    color = COLORS.text,
-})
-checkCurrentBtn.MouseButton1Click:Connect(function()
-    closeDropdown()
-    local cur = readCurrent("Styles")
-    if cur then
-        notify("Current Style", cur, 4)
-    else
-        notify("Current Style", "Style panel is not open or not loaded.", 3)
-    end
-end)
+local aUI = buildRollTab(pages["Ability"], "ability")
+abilityUI.targetBox      = aUI.targetBox
+abilityUI.autoRollSwitch = aUI.autoRollSwitch
+abilityUI.updateSpinUI   = aUI.updateSpinUI
 
 refreshStartBtn()
 --[[ PART 6: BUILD TAB 5 - SETTING + AUTO-START + WINDOW CONTROLS + INIT ]]
@@ -1302,17 +1353,6 @@ new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(0, 0),
     Size = UDim2.fromOffset(276, 14),
-    Font = Enum.Font.GothamBold,
-    Text = "Roll Limits",
-    TextColor3 = COLORS.text,
-    TextSize = 11,
-    TextXAlignment = Enum.TextXAlignment.Left,
-})
-
-new("TextLabel", settingPage, {
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 18),
-    Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
     Text = "Max Rolls (type any number)",
     TextColor3 = COLORS.muted,
@@ -1320,7 +1360,7 @@ new("TextLabel", settingPage, {
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local maxBox = makeInputBox(settingPage, 0, 34, 276, 26, tostring(CFG.max), "10", false)
+local maxBox = makeInputBox(settingPage, 0, 16, 276, 26, tostring(CFG.max), "10", false)
 maxBox.Font = Enum.Font.GothamBold
 maxBox.TextSize = 13
 
@@ -1339,7 +1379,7 @@ end)
 
 new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 66),
+    Position = UDim2.fromOffset(0, 48),
     Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
     Text = "Delay Between Rolls (seconds)",
@@ -1353,14 +1393,14 @@ for i, d in ipairs(DELAYS) do
     delayOptions[i] = { label = tostring(d), value = d }
 end
 
-makeDropdown(settingPage, 0, 82, 276, delayOptions, CFG.delay, function(val)
+makeDropdown(settingPage, 0, 64, 276, delayOptions, CFG.delay, function(val)
     CFG.delay = val
     saveCfg()
 end)
 
 new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 118),
+    Position = UDim2.fromOffset(0, 98),
     Size = UDim2.fromOffset(220, 26),
     Font = Enum.Font.GothamMedium,
     Text = "Data Back + Rejoin",
@@ -1370,14 +1410,14 @@ new("TextLabel", settingPage, {
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-makeSwitch(settingPage, 230, 119, CFG.rollback, function(state)
+makeSwitch(settingPage, 230, 99, CFG.rollback, function(state)
     CFG.rollback = state
     saveCfg()
 end)
 
 new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 150),
+    Position = UDim2.fromOffset(0, 130),
     Size = UDim2.fromOffset(220, 26),
     Font = Enum.Font.GothamMedium,
     Text = "Auto Executor + Save Cache",
@@ -1387,13 +1427,24 @@ new("TextLabel", settingPage, {
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-makeSwitch(settingPage, 230, 151, CFG.autoExecute and CFG.autoCache, function(state)
+makeSwitch(settingPage, 230, 131, CFG.autoExecute and CFG.autoCache, function(state)
     CFG.autoExecute = state
     CFG.autoCache = state
     saveCfg(true)
 end)
 
-local dataBackNowBtn = makeButton(settingPage, 0, 184, 276, 28, "Data Back Ngay", {
+new("TextLabel", settingPage, {
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(0, 162),
+    Size = UDim2.fromOffset(276, 14),
+    Font = Enum.Font.GothamMedium,
+    Text = "Data Back Ngay",
+    TextColor3 = COLORS.muted,
+    TextSize = 10,
+    TextXAlignment = Enum.TextXAlignment.Left,
+})
+
+local dataBackNowBtn = makeButton(settingPage, 0, 178, 276, 28, "Data Back Ngay", {
     bold = true,
     size = 12,
     primary = true,
@@ -1403,13 +1454,22 @@ dataBackNowBtn.MouseButton1Click:Connect(function()
     forceDataBackNow()
 end)
 
-if CFG.running and CFG.autoExecute and CFG.target ~= "" then
-    task.spawn(function()
-        task.wait(3)
-        if not run.active and CFG.running and CFG.target ~= "" then
-            startStyle()
-        end
-    end)
+if CFG.autoExecute then
+    if CFG.style.on and CFG.style.target ~= "" then
+        task.spawn(function()
+            task.wait(3)
+            if run.kind == nil and CFG.style.on and CFG.style.target ~= "" then
+                startKind("style")
+            end
+        end)
+    elseif CFG.ability.on and CFG.ability.target ~= "" then
+        task.spawn(function()
+            task.wait(3)
+            if run.kind == nil and CFG.ability.on and CFG.ability.target ~= "" then
+                startKind("ability")
+            end
+        end)
+    end
 end
 
 local function showTab(tabName)
@@ -1505,8 +1565,8 @@ end)
 local function closeMenu()
     closed = true
     closeDropdown()
-    if run.active then
-        stopStyle("Window closed")
+    if run.kind ~= nil then
+        stopAll("Window closed")
     end
     for _, connection in ipairs(connections) do
         connection:Disconnect()
