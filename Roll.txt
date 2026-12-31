@@ -1,4 +1,4 @@
---[[ PART 1: HEADER + HELPERS + SCREEN GUI + TOAST NOTIFY ]]
+--[[ PART 1: HEADER + HELPERS + SCREEN GUI + TOAST NOTIFY (Sovereign Theme) ]]
 
 local Players            = game:GetService("Players")
 local UserInputService   = game:GetService("UserInputService")
@@ -28,16 +28,27 @@ local TAB_GAP   = 4
 local TAB_COUNT = 5
 local TAB_WIDTH = math.floor((276 - TAB_GAP * (TAB_COUNT - 1)) / TAB_COUNT)
 
+-- Sovereign Theme Palette
 local COLORS = {
-    background  = Color3.fromRGB(16, 27, 38),
-    panel       = Color3.fromRGB(26, 41, 58),
-    field       = Color3.fromRGB(35, 54, 75),
-    stroke      = Color3.fromRGB(52, 74, 98),
-    text        = Color3.fromRGB(236, 240, 245),
-    muted       = Color3.fromRGB(143, 163, 186),
-    accent      = Color3.fromRGB(255, 138, 61),
-    accentText  = Color3.fromRGB(24, 20, 18),
+    outerEdge   = Color3.fromRGB(8, 8, 10),
+    outerCrest  = Color3.fromRGB(26, 26, 33),
+    background  = Color3.fromRGB(13, 13, 17),
+    panel       = Color3.fromRGB(19, 19, 23),
+    field       = Color3.fromRGB(27, 27, 32),
+    elevated    = Color3.fromRGB(40, 41, 49),
+    control     = Color3.fromRGB(14, 14, 17),
+    switchOff   = Color3.fromRGB(34, 35, 42),
+    stroke      = Color3.fromRGB(54, 56, 64),
+    rimBright   = Color3.fromRGB(118, 120, 134),
+    rimDim      = Color3.fromRGB(26, 26, 32),
+    text        = Color3.fromRGB(248, 248, 252),
+    muted       = Color3.fromRGB(146, 148, 160),
+    iconIdle    = Color3.fromRGB(160, 164, 178),
+    accent      = Color3.fromRGB(248, 248, 252),
+    accentText  = Color3.fromRGB(11, 11, 14),
     danger      = Color3.fromRGB(168, 44, 54),
+    hoverLight  = Color3.fromRGB(220, 222, 232),
+    hoverDark   = Color3.fromRGB(58, 60, 72),
 }
 
 local STEP_ICONS = {
@@ -64,15 +75,50 @@ local function addCorner(parent, radius)
     new("UICorner", parent, {CornerRadius = UDim.new(0, radius)})
 end
 
+local function addRimStroke(inst, transparency)
+    local s = new("UIStroke", inst, {
+        Thickness = 1,
+        Color = Color3.fromRGB(255, 255, 255),
+        Transparency = transparency or 0.5,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    })
+    local g = new("UIGradient", s, {
+        Rotation = 90,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, COLORS.rimBright),
+            ColorSequenceKeypoint.new(0.5, COLORS.stroke),
+            ColorSequenceKeypoint.new(1, COLORS.rimDim),
+        }),
+    })
+    return s, g
+end
+
 local function setSelected(button, selected)
-    button.BackgroundColor3 = selected and COLORS.accent or COLORS.field
-    button.TextColor3 = selected and COLORS.accentText or COLORS.muted
+    local stroke = button:FindFirstChildOfClass("UIStroke")
+    if selected then
+        button.BackgroundColor3 = COLORS.accent
+        button.TextColor3 = COLORS.accentText
+        if stroke then stroke.Transparency = 1 end
+    else
+        button.BackgroundColor3 = COLORS.control
+        button.TextColor3 = COLORS.muted
+        if stroke then stroke.Transparency = 0.55 end
+    end
 end
 
 local closed    = false
 local minimized = false
 local dragging  = false
 local connections = {}
+
+local openDropdown = nil
+local function closeDropdown()
+    local d = openDropdown
+    openDropdown = nil
+    if d and d.close then
+        pcall(d.close)
+    end
+end
 
 local oldGui = playerGui:FindFirstChild("RollStyles5Tabs")
 if oldGui then oldGui:Destroy() end
@@ -93,7 +139,7 @@ local main = new("Frame", screenGui, {
     BackgroundColor3 = COLORS.background,
 })
 addCorner(main, 12)
-new("UIStroke", main, {Color = COLORS.stroke, Thickness = 1})
+addRimStroke(main, 0.25)
 
 local titleBar = new("Frame", main, {
     Name = "TitleBar",
@@ -105,10 +151,10 @@ new("TextLabel", titleBar, {
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(12, 0),
     Size = UDim2.fromOffset(110, TITLE_HEIGHT),
-    Font = Enum.Font.Bangers,
+    Font = Enum.Font.GothamBold,
     Text = "Roll Styles",
     TextColor3 = COLORS.text,
-    TextSize = 20,
+    TextSize = 16,
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
@@ -134,9 +180,10 @@ local function makeTitleButton(text, x)
         Font = Enum.Font.GothamBold,
         Text = text,
         TextColor3 = COLORS.text,
-        TextSize = 16,
+        TextSize = 14,
     })
-    addCorner(button, 7)
+    addCorner(button, 6)
+    addRimStroke(button, 0.55)
     return button
 end
 
@@ -145,7 +192,8 @@ local closeButton    = makeTitleButton("×", WINDOW_WIDTH - 34)
 
 new("Frame", main, {
     Name = "Divider",
-    BackgroundColor3 = COLORS.stroke,
+    BackgroundColor3 = COLORS.rimBright,
+    BackgroundTransparency = 0.72,
     Position = UDim2.fromOffset(0, TITLE_HEIGHT - 1),
     Size = UDim2.fromOffset(WINDOW_WIDTH, 1),
 })
@@ -183,12 +231,15 @@ for i, tabName in ipairs(TAB_DEFS) do
         Name = "Tab_" .. tabName,
         Position = UDim2.fromOffset(x, 0),
         Size = UDim2.fromOffset(TAB_WIDTH, 28),
+        BackgroundColor3 = COLORS.control,
         AutoButtonColor = false,
         Font = Enum.Font.GothamBold,
         Text = tabName,
+        TextColor3 = COLORS.muted,
         TextSize = 11,
     })
-    addCorner(btn, 8)
+    addCorner(btn, 7)
+    addRimStroke(btn, 0.55)
     tabs[tabName] = btn
 
     local page = new("Frame", content, {
@@ -205,7 +256,7 @@ for i, tabName in ipairs(TAB_DEFS) do
         Size = UDim2.fromOffset(200, 20),
         Font = Enum.Font.GothamMedium,
         Text = "[ " .. tabName .. " ]",
-        TextColor3 = COLORS.stroke,
+        TextColor3 = COLORS.rimBright,
         TextSize = 12,
     })
 
@@ -261,14 +312,14 @@ local function notify(title, content, duration)
         LayoutOrder = toastOrder,
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = Color3.fromRGB(19, 19, 23),
+        BackgroundColor3 = COLORS.panel,
         BackgroundTransparency = 1,
         ClipsDescendants = false,
     })
     addCorner(card, 8)
 
     local stroke = new("UIStroke", card, {
-        Color = Color3.fromRGB(118, 120, 134),
+        Color = COLORS.rimBright,
         Thickness = 1,
         Transparency = 1,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -287,22 +338,13 @@ local function notify(title, content, duration)
         Padding = UDim.new(0, 2),
     })
 
-    local accent = new("Frame", card, {
-        LayoutOrder = 0,
-        Size = UDim2.new(0, 2, 0, 14),
-        BackgroundColor3 = Color3.fromRGB(248, 248, 252),
-        BackgroundTransparency = 1,
-    })
-    addCorner(accent, 1)
-    accent.Visible = false
-
     local titleLbl = new("TextLabel", card, {
         LayoutOrder = 1,
         BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, 16),
         Font = Enum.Font.GothamBold,
         Text = tostring(title or ""),
-        TextColor3 = Color3.fromRGB(248, 248, 252),
+        TextColor3 = COLORS.text,
         TextTransparency = 1,
         TextSize = 12,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -315,7 +357,7 @@ local function notify(title, content, duration)
         AutomaticSize = Enum.AutomaticSize.Y,
         Font = Enum.Font.GothamMedium,
         Text = tostring(content or ""),
-        TextColor3 = Color3.fromRGB(146, 148, 160),
+        TextColor3 = COLORS.muted,
         TextTransparency = 1,
         TextSize = 11,
         TextWrapped = true,
@@ -350,7 +392,7 @@ local CFG_FILE    = CFG_FOLDER .. "/AutoRollAll.json"
 local SELF_FILE   = CFG_FOLDER .. "/AutoRollAll.lua"
 local DEFAULT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll.txt"
 local DELAYS      = { 0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 }
-local MAX_ROLL_MIN, MAX_ROLL_MAX = 1, 10
+local MAX_ROLL_MIN, MAX_ROLL_MAX = 1, 999999999
 
 local CFG = {
     target      = "",
@@ -416,19 +458,11 @@ local rejoinInProgress = false
 local styleUI = {
     targetBox      = nil,
     autoRollSwitch = nil,
-    luckySwitch    = nil,
-    luckyLabel     = nil,
-    statusLabel    = nil,
+    updateSpinUI   = nil,
 }
 
 local function alive(my)
     return run.active and run.token == my
-end
-
-local function notifyStyle(msg)
-    if styleUI.statusLabel then
-        styleUI.statusLabel.Text = tostring(msg or "")
-    end
 end
 
 local function refreshStartBtn()
@@ -438,9 +472,8 @@ local function refreshStartBtn()
 end
 
 local function refreshLuckyUI()
-    if styleUI.luckyLabel then
-        styleUI.luckyLabel.Text = CFG.lucky and "Lucky Spin" or "Normal Spin"
-        styleUI.luckyLabel.TextColor3 = CFG.lucky and COLORS.accent or COLORS.text
+    if styleUI.updateSpinUI then
+        pcall(styleUI.updateSpinUI)
     end
 end
 
@@ -599,7 +632,6 @@ local function ensurePanelOpenLoop(my)
         else
             if os.clock() - lastHint >= 10 then
                 lastHint = os.clock()
-                notifyStyle("Waiting for Style UI...")
                 notify("Style", "Waiting for black screen to clear & loading Style UI...", 3)
             end
             task.wait(0.4)
@@ -689,7 +721,6 @@ local function forceDataBackNow()
     CFG.running = wasRunning
     saveCfg(true)
     refreshStartBtn()
-    notifyStyle("DataBack Ngay... Rolling back & rejoining...")
     notify("Data Back", "Rolling back data and rejoining...", 4)
     task.spawn(function()
         pcall(dataBack)
@@ -717,7 +748,7 @@ local function forceDataBackNow()
         end
     end)
 end
---[[ PART 4: STOP / START + ROLL LOOP + UI HELPERS ]]
+--[[ PART 4: STOP / START + ROLL LOOP + UI HELPERS + DROPDOWN ANIMATION ]]
 
 local function stopStyle(msg, toastTitle, toastDuration)
     run.active = false
@@ -726,7 +757,6 @@ local function stopStyle(msg, toastTitle, toastDuration)
     saveCfg()
     refreshStartBtn()
     if msg then
-        notifyStyle(msg)
         if toastTitle then
             notify(toastTitle, msg, toastDuration or 4)
         else
@@ -737,7 +767,6 @@ end
 
 local function foundStyleTarget(text, rolls)
     stopStyle(nil)
-    notifyStyle("Obtained " .. tostring(text) .. " after " .. rolls .. " rolls")
     notify("Obtained Style", tostring(text) .. "  (after " .. rolls .. " rolls)", 8)
 end
 
@@ -820,9 +849,7 @@ function runStyle(my)
             if stale >= 8 then outOfSpins = true break end
             cur = after or cur
             if rolls % 5 == 0 then
-                local progressText = "Roll " .. rolls .. "/" .. CFG.max .. ": " .. tostring(after or "?")
-                notifyStyle(progressText)
-                notify("Style", progressText, 1.5)
+                notify("Style", "Roll " .. rolls .. "/" .. CFG.max .. ": " .. tostring(after or "?"), 1.5)
             end
         end
         if CFG.delay > 0 then task.wait(CFG.delay) end
@@ -836,7 +863,6 @@ function runStyle(my)
         return
     end
 
-    notifyStyle(reason .. ". Rolling back & rejoining...")
     notify("Style", reason .. ". Rolling back data and rejoining...", 4)
     while alive(my) and not dataBack() do
         task.wait(0.5)
@@ -850,7 +876,7 @@ local function makeInputBox(parent, x, y, w, h, text, placeholder, center)
     local box = new("TextBox", parent, {
         Position = UDim2.fromOffset(x, y),
         Size = UDim2.fromOffset(w, h),
-        BackgroundColor3 = COLORS.field,
+        BackgroundColor3 = COLORS.control,
         Text = text or "",
         PlaceholderText = placeholder or "",
         PlaceholderColor3 = COLORS.muted,
@@ -861,6 +887,7 @@ local function makeInputBox(parent, x, y, w, h, text, placeholder, center)
         ClearTextOnFocus = false,
     })
     addCorner(box, 6)
+    addRimStroke(box, 0.6)
     if not center then
         new("UIPadding", box, {
             PaddingLeft  = UDim.new(0, 8),
@@ -872,54 +899,84 @@ end
 
 local function makeButton(parent, x, y, w, h, text, opts)
     opts = opts or {}
+    local isPrimary = opts.primary == true
+    local bg = opts.bg or (isPrimary and COLORS.accent or COLORS.field)
+    local fg = opts.color or (isPrimary and COLORS.accentText or COLORS.text)
     local btn = new("TextButton", parent, {
         Position = UDim2.fromOffset(x, y),
         Size = UDim2.fromOffset(w, h),
-        BackgroundColor3 = opts.bg or COLORS.field,
+        BackgroundColor3 = bg,
         AutoButtonColor = false,
         Font = opts.bold and Enum.Font.GothamBold or Enum.Font.GothamMedium,
         Text = text,
-        TextColor3 = opts.color or COLORS.text,
+        TextColor3 = fg,
         TextSize = opts.size or 11,
     })
     addCorner(btn, opts.radius or 6)
+    if not isPrimary then
+        addRimStroke(btn, 0.55)
+    end
+    btn.MouseEnter:Connect(function()
+        local hov = isPrimary and COLORS.hoverLight or COLORS.elevated
+        TweenService:Create(btn, TweenInfo.new(0.12), {BackgroundColor3 = hov}):Play()
+    end)
+    btn.MouseLeave:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.12), {BackgroundColor3 = bg}):Play()
+    end)
     return btn
 end
 
-local function makeStepperBtn(parent, x, y, w, h, iconId)
+local function makeStepperBtn(parent, x, y, w, h, iconId, isPrimary)
+    local bg = isPrimary and COLORS.accent or COLORS.elevated
+    local fg = isPrimary and COLORS.accentText or COLORS.text
     local b = new("TextButton", parent, {
         Position = UDim2.fromOffset(x, y),
         Size = UDim2.fromOffset(w, h),
-        BackgroundColor3 = COLORS.field,
+        BackgroundColor3 = bg,
         AutoButtonColor = false,
         Text = "",
     })
     addCorner(b, 6)
-    new("ImageLabel", b, {
+    if not isPrimary then
+        addRimStroke(b, 0.55)
+    end
+    local ico = new("ImageLabel", b, {
         Size = UDim2.fromOffset(14, 14),
         Position = UDim2.fromScale(0.5, 0.5),
         AnchorPoint = Vector2.new(0.5, 0.5),
         BackgroundTransparency = 1,
         Image = iconId,
-        ImageColor3 = COLORS.text,
+        ImageColor3 = fg,
         ScaleType = Enum.ScaleType.Fit,
     })
-    return b
+    b.MouseEnter:Connect(function()
+        local hov = isPrimary and COLORS.hoverLight or COLORS.hoverDark
+        TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = hov}):Play()
+    end)
+    b.MouseLeave:Connect(function()
+        TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = bg}):Play()
+    end)
+    return b, ico
 end
 
 local function makeSwitch(parent, x, y, initial, onChange)
     local track = new("Frame", parent, {
         Position = UDim2.fromOffset(x, y),
         Size = UDim2.fromOffset(46, 24),
-        BackgroundColor3 = initial and COLORS.accent or COLORS.field,
+        BackgroundColor3 = initial and COLORS.accent or COLORS.switchOff,
     })
     addCorner(track, 12)
-    new("UIStroke", track, {Color = COLORS.stroke, Thickness = 1})
+    local stroke = new("UIStroke", track, {
+        Color = COLORS.rimBright,
+        Thickness = 1,
+        Transparency = initial and 0.7 or 0.45,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    })
 
     local knob = new("Frame", track, {
         Size = UDim2.fromOffset(18, 18),
         Position = UDim2.fromOffset(initial and 25 or 3, 3),
-        BackgroundColor3 = initial and COLORS.accentText or COLORS.text,
+        BackgroundColor3 = initial and COLORS.accentText or COLORS.iconIdle,
     })
     addCorner(knob, 9)
 
@@ -932,13 +989,15 @@ local function makeSwitch(parent, x, y, initial, onChange)
 
     local state = initial and true or false
     local function applyVisual(v)
-        track.BackgroundColor3 = v and COLORS.accent or COLORS.field
-        knob.BackgroundColor3 = v and COLORS.accentText or COLORS.text
+        local trackColor = v and COLORS.accent or COLORS.switchOff
+        local knobColor = v and COLORS.accentText or COLORS.iconIdle
         local targetPos = UDim2.fromOffset(v and 25 or 3, 3)
+        local strokeTrans = v and 0.7 or 0.45
+        local info = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
         pcall(function()
-            TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                Position = targetPos
-            }):Play()
+            TweenService:Create(track, info, {BackgroundColor3 = trackColor}):Play()
+            TweenService:Create(knob, info, {Position = targetPos, BackgroundColor3 = knobColor}):Play()
+            TweenService:Create(stroke, info, {Transparency = strokeTrans}):Play()
         end)
     end
 
@@ -955,7 +1014,185 @@ local function makeSwitch(parent, x, y, initial, onChange)
 
     return track, setState
 end
---[[ PART 5: BUILD TAB 1 - STYLES ]]
+
+-- Dropdown chung có hoạt ảnh xoay mũi tên + hiện menu
+local function makeDropdown(parent, x, y, width, options, initialValue, onChange)
+    local selector = new("TextButton", parent, {
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(width, 26),
+        BackgroundColor3 = COLORS.control,
+        AutoButtonColor = false,
+        Text = "",
+        ZIndex = 5,
+    })
+    addCorner(selector, 6)
+    addRimStroke(selector, 0.55)
+
+    local valueLabel = new("TextLabel", selector, {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(10, 0),
+        Size = UDim2.new(1, -38, 1, 0),
+        Font = Enum.Font.GothamMedium,
+        Text = "",
+        TextColor3 = COLORS.text,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        ZIndex = 6,
+    })
+
+    local arrow = new("ImageLabel", selector, {
+        BackgroundTransparency = 1,
+        Position = UDim2.new(1, -26, 0.5, 0),
+        AnchorPoint = Vector2.new(0, 0.5),
+        Size = UDim2.fromOffset(16, 16),
+        Image = STEP_ICONS.Down,
+        ImageColor3 = COLORS.muted,
+        ScaleType = Enum.ScaleType.Fit,
+        Rotation = 0,
+        ZIndex = 6,
+    })
+
+    local optionCount = #options
+    local itemH = 24
+    local pad = 4
+    local menuH = pad * 2 + optionCount * itemH + math.max(0, optionCount - 1) * 2
+    local menu = new("Frame", parent, {
+        Position = UDim2.fromOffset(x, y + 30),
+        Size = UDim2.fromOffset(width, menuH),
+        BackgroundColor3 = COLORS.panel,
+        BackgroundTransparency = 1,
+        Visible = false,
+        ZIndex = 50,
+    })
+    addCorner(menu, 8)
+    addRimStroke(menu, 0.25)
+    new("UIPadding", menu, {
+        PaddingTop = UDim.new(0, pad),
+        PaddingBottom = UDim.new(0, pad),
+        PaddingLeft = UDim.new(0, pad),
+        PaddingRight = UDim.new(0, pad),
+    })
+    new("UIListLayout", menu, {
+        FillDirection = Enum.FillDirection.Vertical,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 2),
+    })
+
+    local current = initialValue
+    local buttons = {}
+
+    local function updateUI()
+        for _, opt in ipairs(options) do
+            if opt.value == current then
+                valueLabel.Text = opt.label
+                break
+            end
+        end
+        for _, opt in ipairs(options) do
+            local b = buttons[opt]
+            if b then
+                local sel = (opt.value == current)
+                b.BackgroundColor3 = sel and COLORS.elevated or COLORS.panel
+                b.TextColor3 = sel and COLORS.text or COLORS.muted
+            end
+        end
+    end
+
+    local isOpen = false
+    local arrowTween = nil
+    local function setArrow(open)
+        if arrowTween then arrowTween:Cancel() end
+        arrowTween = TweenService:Create(
+            arrow,
+            TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+            {Rotation = open and 180 or 0, ImageColor3 = open and COLORS.text or COLORS.muted}
+        )
+        arrowTween:Play()
+    end
+
+    local function closeMenu()
+        if not isOpen then return end
+        isOpen = false
+        setArrow(false)
+        TweenService:Create(menu, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+            BackgroundTransparency = 1
+        }):Play()
+        task.delay(0.14, function()
+            if not isOpen and menu and menu.Parent then
+                menu.Visible = false
+            end
+        end)
+    end
+
+    local function openMenu()
+        closeDropdown()
+        isOpen = true
+        menu.Visible = true
+        menu.BackgroundTransparency = 0.08
+        setArrow(true)
+        TweenService:Create(menu, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            BackgroundTransparency = 0.02
+        }):Play()
+        openDropdown = { close = closeMenu }
+    end
+
+    for idx, opt in ipairs(options) do
+        local b = new("TextButton", menu, {
+            LayoutOrder = idx,
+            Size = UDim2.new(1, 0, 0, itemH),
+            BackgroundColor3 = COLORS.panel,
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamMedium,
+            Text = opt.label,
+            TextColor3 = COLORS.muted,
+            TextSize = 12,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 51,
+        })
+        addCorner(b, 5)
+        new("UIPadding", b, {
+            PaddingLeft = UDim.new(0, 10),
+            PaddingRight = UDim.new(0, 10),
+        })
+        buttons[opt] = b
+
+        b.MouseEnter:Connect(function()
+            if current ~= opt.value then
+                b.BackgroundColor3 = COLORS.field
+                b.TextColor3 = COLORS.text
+            end
+        end)
+        b.MouseLeave:Connect(function()
+            updateUI()
+        end)
+        b.MouseButton1Click:Connect(function()
+            current = opt.value
+            updateUI()
+            if onChange then onChange(current) end
+            closeDropdown()
+        end)
+    end
+
+    selector.MouseButton1Click:Connect(function()
+        if isOpen then
+            closeDropdown()
+        else
+            openMenu()
+        end
+    end)
+
+    selector.MouseEnter:Connect(function()
+        TweenService:Create(selector, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.field}):Play()
+    end)
+    selector.MouseLeave:Connect(function()
+        TweenService:Create(selector, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.control}):Play()
+    end)
+
+    updateUI()
+    return selector, updateUI
+end
+--[[ PART 5: BUILD TAB 1 - STYLES (Sovereign Dropdown Layout) ]]
 
 local stylePage = pages["Styles"]
 for _, child in ipairs(stylePage:GetChildren()) do
@@ -968,77 +1205,55 @@ end
 new("TextLabel", stylePage, {
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(0, 0),
-    Size = UDim2.fromOffset(276, 16),
+    Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
-    Text = "TARGET STYLE (comma separated)",
+    Text = "Target Style",
     TextColor3 = COLORS.muted,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local targetBox = makeInputBox(stylePage, 0, 18, 276, 24, CFG.target, "Sanju , Kisuki")
+local targetBox = makeInputBox(stylePage, 0, 16, 276, 26, CFG.target, "Sanju , Kisuki")
 styleUI.targetBox = targetBox
 targetBox.FocusLost:Connect(function()
     CFG.target = targetBox.Text
     saveCfg()
 end)
 
-local luckyLabel = new("TextLabel", stylePage, {
+new("TextLabel", stylePage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(40, 48),
-    Size = UDim2.fromOffset(196, 26),
-    Font = Enum.Font.GothamBold,
-    Text = CFG.lucky and "Lucky Spin" or "Normal Spin",
-    TextColor3 = CFG.lucky and COLORS.accent or COLORS.text,
-    TextSize = 12,
-    TextXAlignment = Enum.TextXAlignment.Center,
-    TextYAlignment = Enum.TextYAlignment.Center,
-})
-styleUI.luckyLabel = luckyLabel
-
-local luckyDown = makeStepperBtn(stylePage, 0, 48, 34, 26, STEP_ICONS.Down)
-local luckyUp   = makeStepperBtn(stylePage, 242, 48, 34, 26, STEP_ICONS.Up)
-
-local function toggleLucky(state)
-    CFG.lucky = state
-    refreshLuckyUI()
-    saveCfg()
-end
-
-luckyDown.MouseButton1Click:Connect(function() toggleLucky(false) end)
-luckyUp.MouseButton1Click:Connect(function() toggleLucky(true) end)
-luckyLabel.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        toggleLucky(not CFG.lucky)
-    end
-end)
-
-local statusLabel = new("TextLabel", stylePage, {
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 84),
-    Size = UDim2.fromOffset(276, 20),
+    Position = UDim2.fromOffset(0, 48),
+    Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
-    Text = "Ready",
+    Text = "Spin Type",
     TextColor3 = COLORS.muted,
-    TextSize = 11,
+    TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
-    TextTruncate = Enum.TextTruncate.AtEnd,
 })
-styleUI.statusLabel = statusLabel
+
+local spinOptions = {
+    { label = "Normal", value = false },
+    { label = "Lucky", value = true },
+}
+local _, updateSpinUI = makeDropdown(stylePage, 0, 64, 276, spinOptions, CFG.lucky, function(val)
+    CFG.lucky = val
+    saveCfg()
+end)
+styleUI.updateSpinUI = updateSpinUI
 
 new("TextLabel", stylePage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 112),
-    Size = UDim2.fromOffset(200, 24),
-    Font = Enum.Font.GothamBold,
-    Text = "Auto Roll",
+    Position = UDim2.fromOffset(0, 102),
+    Size = UDim2.fromOffset(210, 24),
+    Font = Enum.Font.GothamMedium,
+    Text = "Auto Roll Style",
     TextColor3 = COLORS.text,
     TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-local _, setAutoRollSwitch = makeSwitch(stylePage, 230, 112, run.active, function(state)
+local _, setAutoRollSwitch = makeSwitch(stylePage, 230, 102, run.active, function(state)
     if state then
         startStyle()
     else
@@ -1046,6 +1261,31 @@ local _, setAutoRollSwitch = makeSwitch(stylePage, 230, 112, run.active, functio
     end
 end)
 styleUI.autoRollSwitch = setAutoRollSwitch
+
+local stopNowBtn = makeButton(stylePage, 0, 136, 276, 32, "Stop immediately", {
+    bold = true,
+    size = 13,
+    primary = true,
+})
+stopNowBtn.MouseButton1Click:Connect(function()
+    closeDropdown()
+    stopStyle("Stopped immediately")
+end)
+
+local checkCurrentBtn = makeButton(stylePage, 0, 174, 276, 30, "Check Current Style", {
+    bold = false,
+    size = 12,
+    color = COLORS.text,
+})
+checkCurrentBtn.MouseButton1Click:Connect(function()
+    closeDropdown()
+    local cur = readCurrent("Styles")
+    if cur then
+        notify("Current Style", cur, 4)
+    else
+        notify("Current Style", "Style panel is not open or not loaded.", 3)
+    end
+end)
 
 refreshStartBtn()
 --[[ PART 6: BUILD TAB 5 - SETTING + AUTO-START + WINDOW CONTROLS + INIT ]]
@@ -1062,18 +1302,27 @@ new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(0, 0),
     Size = UDim2.fromOffset(276, 14),
+    Font = Enum.Font.GothamBold,
+    Text = "Roll Limits",
+    TextColor3 = COLORS.text,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+})
+
+new("TextLabel", settingPage, {
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(0, 18),
+    Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
-    Text = "MAX ROLL (1-10)",
+    Text = "Max Rolls (type any number)",
     TextColor3 = COLORS.muted,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local maxDown = makeStepperBtn(settingPage, 0, 16, 40, 26, STEP_ICONS.Down)
-local maxBox  = makeInputBox(settingPage, 46, 16, 184, 26, tostring(CFG.max), "1-10", true)
+local maxBox = makeInputBox(settingPage, 0, 34, 276, 26, tostring(CFG.max), "10", false)
 maxBox.Font = Enum.Font.GothamBold
-maxBox.TextSize = 14
-local maxUp   = makeStepperBtn(settingPage, 236, 16, 40, 26, STEP_ICONS.Up)
+maxBox.TextSize = 13
 
 local function setMax(n)
     local parsed = tonumber(n)
@@ -1084,103 +1333,75 @@ local function setMax(n)
     saveCfg()
 end
 
-maxDown.MouseButton1Click:Connect(function() setMax(CFG.max - 1) end)
-maxUp.MouseButton1Click:Connect(function() setMax(CFG.max + 1) end)
-maxBox.FocusLost:Connect(function() setMax(maxBox.Text) end)
+maxBox.FocusLost:Connect(function()
+    setMax(maxBox.Text)
+end)
 
 new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 46),
+    Position = UDim2.fromOffset(0, 66),
     Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
-    Text = "DELAY ROLL",
+    Text = "Delay Between Rolls (seconds)",
     TextColor3 = COLORS.muted,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local delayDown = makeStepperBtn(settingPage, 0, 62, 40, 26, STEP_ICONS.Down)
-local delayBtn  = makeButton(settingPage, 46, 62, 184, 26,
-    "Delay: " .. tostring(CFG.delay) .. "s",
-    { bold = false, size = 12 })
-local delayUp   = makeStepperBtn(settingPage, 236, 62, 40, 26, STEP_ICONS.Up)
-
-local function findDelayIdx()
-    for i, d in ipairs(DELAYS) do
-        if math.abs(d - CFG.delay) < 0.001 then return i end
-    end
-    return 1
+local delayOptions = {}
+for i, d in ipairs(DELAYS) do
+    delayOptions[i] = { label = tostring(d), value = d }
 end
 
-local function setDelay(idx)
-    idx = ((idx - 1) % #DELAYS) + 1
-    CFG.delay = DELAYS[idx]
-    delayBtn.Text = "Delay: " .. tostring(CFG.delay) .. "s"
+makeDropdown(settingPage, 0, 82, 276, delayOptions, CFG.delay, function(val)
+    CFG.delay = val
     saveCfg()
-end
-
-delayDown.MouseButton1Click:Connect(function()
-    setDelay(findDelayIdx() - 1)
-end)
-delayUp.MouseButton1Click:Connect(function()
-    setDelay(findDelayIdx() + 1)
-end)
-delayBtn.MouseButton1Click:Connect(function()
-    setDelay(findDelayIdx() + 1)
 end)
 
 new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 92),
+    Position = UDim2.fromOffset(0, 118),
     Size = UDim2.fromOffset(220, 26),
     Font = Enum.Font.GothamMedium,
-    Text = "DATA BACK + REJOIN",
+    Text = "Data Back + Rejoin",
     TextColor3 = COLORS.muted,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-makeSwitch(settingPage, 230, 93, CFG.rollback, function(state)
+makeSwitch(settingPage, 230, 119, CFG.rollback, function(state)
     CFG.rollback = state
     saveCfg()
 end)
 
 new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 126),
+    Position = UDim2.fromOffset(0, 150),
     Size = UDim2.fromOffset(220, 26),
     Font = Enum.Font.GothamMedium,
-    Text = "AUTO EXECUTOR + SAVE CACHE",
+    Text = "Auto Executor + Save Cache",
     TextColor3 = COLORS.muted,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-makeSwitch(settingPage, 230, 127, CFG.autoExecute and CFG.autoCache, function(state)
+makeSwitch(settingPage, 230, 151, CFG.autoExecute and CFG.autoCache, function(state)
     CFG.autoExecute = state
     CFG.autoCache = state
     saveCfg(true)
 end)
 
-new("TextLabel", settingPage, {
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 160),
-    Size = UDim2.fromOffset(276, 14),
-    Font = Enum.Font.GothamMedium,
-    Text = "DATA BACK NGAY",
-    TextColor3 = COLORS.muted,
-    TextSize = 10,
-    TextXAlignment = Enum.TextXAlignment.Left,
-})
-
-local dataBackNowBtn = makeButton(settingPage, 0, 176, 276, 28, "DataBack Ngay", {
+local dataBackNowBtn = makeButton(settingPage, 0, 184, 276, 28, "Data Back Ngay", {
     bold = true,
     size = 12,
-    color = COLORS.accent,
+    primary = true,
 })
-dataBackNowBtn.MouseButton1Click:Connect(forceDataBackNow)
+dataBackNowBtn.MouseButton1Click:Connect(function()
+    closeDropdown()
+    forceDataBackNow()
+end)
 
 if CFG.running and CFG.autoExecute and CFG.target ~= "" then
     task.spawn(function()
@@ -1192,6 +1413,7 @@ if CFG.running and CFG.autoExecute and CFG.target ~= "" then
 end
 
 local function showTab(tabName)
+    closeDropdown()
     for name, page in pairs(pages) do
         page.Visible = (name == tabName)
     end
@@ -1260,6 +1482,20 @@ table.insert(connections, UserInputService.InputEnded:Connect(function(input)
     end
 end))
 
+minimizeButton.MouseEnter:Connect(function()
+    TweenService:Create(minimizeButton, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.elevated}):Play()
+end)
+minimizeButton.MouseLeave:Connect(function()
+    TweenService:Create(minimizeButton, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.field}):Play()
+end)
+
+closeButton.MouseEnter:Connect(function()
+    TweenService:Create(closeButton, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.danger}):Play()
+end)
+closeButton.MouseLeave:Connect(function()
+    TweenService:Create(closeButton, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.field}):Play()
+end)
+
 minimizeButton.MouseButton1Click:Connect(function()
     minimized = not minimized
     refreshLayout()
@@ -1268,6 +1504,7 @@ end)
 
 local function closeMenu()
     closed = true
+    closeDropdown()
     if run.active then
         stopStyle("Window closed")
     end
