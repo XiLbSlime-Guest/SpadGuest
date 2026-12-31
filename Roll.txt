@@ -1,82 +1,46 @@
 --[[
-    RollStylesUI_Mini - Volleyball Legends (Roblox)
+    RollStylesUI_5Tabs - Volleyball Legends (Roblox)
+    Tab 1 (Styles): target + roll control
+    Tab 5 (Setting): MaxRoll, Delay, Data Back + Rejoin, Auto Exec + Save Cache
     Đặt script này là LocalScript trong StarterPlayer > StarterPlayerScripts.
-    Cách dùng menu:
-      - Kéo thanh tiêu đề để di chuyển menu.
-      - Nút "-" thu gọn menu thành thanh nhỏ, bấm "+" để mở lại.
-      - Nút "×" tắt hẳn menu. Muốn mở lại thì chạy lại script.
 ]]
+--[[ PART 1: HEADER + HELPERS + SCREEN GUI ]]
 
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
+local Players            = game:GetService("Players")
+local UserInputService   = game:GetService("UserInputService")
+local ReplicatedStorage  = game:GetService("ReplicatedStorage")
+local HttpService        = game:GetService("HttpService")
+local TeleportService    = game:GetService("TeleportService")
+local RunService         = game:GetService("RunService")
+local GuiService         = game:GetService("GuiService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
-local player = Players.LocalPlayer
+local player    = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
+local genv      = (type(getgenv) == "function" and getgenv()) or _G
 
--- ================= CẤU HÌNH =================
-local SPIN_MIN, SPIN_MAX, SPIN_DEFAULT = 1, 25, 10
-local SPIN_DELAY = 1.2 -- nghỉ giữa 2 lượt (giây), tăng nếu game bị lag
+-- KÍCH THƯỚC
+local WINDOW_WIDTH   = 300
+local TITLE_HEIGHT   = 36
+local CONTENT_HEIGHT = 220
+local BODY_HEIGHT    = 44 + CONTENT_HEIGHT
+local FULL_HEIGHT    = TITLE_HEIGHT + BODY_HEIGHT
 
-local WINDOW_WIDTH = 300
-local TITLE_HEIGHT = 36
-local BODY_HEIGHT = 320 -- đủ chỗ cho statusLabel xuống 2 dòng
-local FULL_HEIGHT = TITLE_HEIGHT + BODY_HEIGHT
-local CONTENT_HEIGHT = 264
+local TAB_GAP   = 4
+local TAB_COUNT = 5
+local TAB_WIDTH = math.floor((276 - TAB_GAP * (TAB_COUNT - 1)) / TAB_COUNT)
 
--- Danh sách style chuẩn
-local ALL_STYLES = {
-    -- Common
-    "Hinto", "Tonkura", "Hakochi", "Kishoti", "Sagumi", "Yachikusai",
-    -- Rare
-    "Ninyoku", "Tsuchiro", "Oyatsu", "Imaezi",
-    -- Legendary
-    "Uchikai", "Azmei", "Yokai", "Kozei", "Sazuroku", "Yomomute", "Kyoshin",
-    -- Godly
-    "Kyamo", "Bakuri", "Okazu", "Hirakumi",
-    -- Secret (20 Styles)
-    "Feiko", "Hidari", "Ibara", "Jinko", "Kazana", "Kijo", "Kisuki",
-    "Koruto", "Kumo", "Mikage", "Riku", "Roketto", "Sanju", "Shiro",
-    "Taichou", "The Twins", "Timeskip Hinto", "Timeskip Kyamo",
-    "Timeskip Okazu", "Yogan",
-    -- Ultra (4 Styles)
-    "Akari", "Hakka", "Mamori", "Ronin",
-    -- Evo (2 Styles)
-    "Encho", "Ikasama",
-}
-
--- ================= PHẦN NỐI VÀO GAME =================
--- Làm đúng 1 lần bấm spin của game:
---   spinType là "Normal" hoặc "Lucky".
---   Trả về TÊN style vừa roll được, ví dụ "Hinto".
---   Trả về nil hoặc gặp lỗi thì script sẽ dừng lại.
-local function performSpin(spinType)
-    -- Thay đường dẫn remote cho khớp 100% với game hiện tại nếu cần
-    local styleService = ReplicatedStorage:FindFirstChild("StyleService", true)
-    if styleService and styleService:FindFirstChild("RF") and styleService.RF:FindFirstChild("Roll") then
-        local res = styleService.RF.Roll:InvokeServer(spinType == "Lucky")
-        if typeof(res) == "string" then
-            return res
-        elseif typeof(res) == "table" then
-            return res.Name or res.Style or res.style or res[1]
-        end
-        return nil
-    end
-    return nil
-end
-
--- ================= MÀU & HÀM PHỤ =================
+-- MÀU
 local COLORS = {
-    background = Color3.fromRGB(16, 27, 38),
-    panel = Color3.fromRGB(26, 41, 58),
-    field = Color3.fromRGB(35, 54, 75),
-    stroke = Color3.fromRGB(52, 74, 98),
-    text = Color3.fromRGB(236, 240, 245),
-    muted = Color3.fromRGB(143, 163, 186),
-    accent = Color3.fromRGB(255, 138, 61),
-    accentText = Color3.fromRGB(24, 20, 18),
-    success = Color3.fromRGB(104, 214, 152),
-    danger = Color3.fromRGB(236, 96, 96),
+    background  = Color3.fromRGB(16, 27, 38),
+    panel       = Color3.fromRGB(26, 41, 58),
+    field       = Color3.fromRGB(35, 54, 75),
+    stroke      = Color3.fromRGB(52, 74, 98),
+    text        = Color3.fromRGB(236, 240, 245),
+    muted       = Color3.fromRGB(143, 163, 186),
+    accent      = Color3.fromRGB(255, 138, 61),
+    accentText  = Color3.fromRGB(24, 20, 18),
+    danger      = Color3.fromRGB(168, 44, 54),
 }
 
 local function new(className, parent, props)
@@ -95,36 +59,18 @@ local function addCorner(parent, radius)
     new("UICorner", parent, {CornerRadius = UDim.new(0, radius)})
 end
 
--- Bỏ khoảng trắng, dấu và chữ hoa: "The Twins" thành "thetwins"
-local function normalize(text)
-    local cleaned = string.lower(text):gsub("[^%w]", "")
-    return cleaned
-end
-
-local function isExactStyle(text)
-    local key = normalize(text)
-    for _, styleName in ipairs(ALL_STYLES) do
-        if normalize(styleName) == key then
-            return true
-        end
-    end
-    return false
-end
-
 local function setSelected(button, selected)
     button.BackgroundColor3 = selected and COLORS.accent or COLORS.field
     button.TextColor3 = selected and COLORS.accentText or COLORS.muted
 end
--- ================= TRẠNG THÁI =================
-local running = false   -- đang auto roll
-local closed = false    -- menu đã bị tắt
-local minimized = false -- menu đang thu gọn
-local dragging = false  -- đang kéo menu
-local connections = {}  -- các kết nối cần ngắt khi tắt menu
 
--- ================= GIAO DIỆN =================
+local closed    = false
+local minimized = false
+local dragging  = false
+local connections = {}
+
 local screenGui = new("ScreenGui", playerGui, {
-    Name = "RollStylesMini",
+    Name = "RollStyles5Tabs",
     ResetOnSpawn = false,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 })
@@ -138,7 +84,6 @@ local main = new("Frame", screenGui, {
 addCorner(main, 12)
 new("UIStroke", main, {Color = COLORS.stroke, Thickness = 1})
 
--- Thanh tiêu đề: dùng để kéo menu và chứa 2 nút - ×
 local titleBar = new("Frame", main, {
     Name = "TitleBar",
     BackgroundTransparency = 1,
@@ -156,7 +101,6 @@ new("TextLabel", titleBar, {
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
--- Dòng trạng thái rút gọn, chỉ hiện khi thu gọn
 local miniStatus = new("TextLabel", titleBar, {
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(112, 0),
@@ -186,7 +130,7 @@ local function makeTitleButton(text, x)
 end
 
 local minimizeButton = makeTitleButton("-", WINDOW_WIDTH - 64)
-local closeButton = makeTitleButton("×", WINDOW_WIDTH - 34)
+local closeButton    = makeTitleButton("×", WINDOW_WIDTH - 34)
 
 new("Frame", main, {
     Name = "Divider",
@@ -195,7 +139,6 @@ new("Frame", main, {
     Size = UDim2.fromOffset(WINDOW_WIDTH, 1),
 })
 
--- Phần nội dung (ẩn khi thu gọn)
 local body = new("Frame", main, {
     Name = "Body",
     BackgroundTransparency = 1,
@@ -210,21 +153,10 @@ local tabBar = new("Frame", body, {
     Size = UDim2.fromOffset(276, 28),
 })
 
-local function makeTab(text, x)
-    local button = new("TextButton", tabBar, {
-        Position = UDim2.fromOffset(x, 0),
-        Size = UDim2.fromOffset(135, 28),
-        AutoButtonColor = false,
-        Font = Enum.Font.GothamBold,
-        Text = text,
-        TextSize = 13,
-    })
-    addCorner(button, 8)
-    return button
-end
+local TAB_DEFS = { "Styles", "Ability", "Daily", "Season", "Setting" }
 
-local tabRollButton = makeTab("Roll Styles", 0)
-local tabHistoryButton = makeTab("Lịch sử", 141)
+local tabs  = {}
+local pages = {}
 
 local content = new("Frame", body, {
     Name = "Content",
@@ -233,414 +165,728 @@ local content = new("Frame", body, {
     Size = UDim2.fromOffset(276, CONTENT_HEIGHT),
 })
 
-local rollPage = new("Frame", content, {
-    Name = "RollPage",
-    BackgroundTransparency = 1,
-    Size = UDim2.fromScale(1, 1),
-})
+for i, tabName in ipairs(TAB_DEFS) do
+    local x = (i - 1) * (TAB_WIDTH + TAB_GAP)
 
-local historyPage = new("Frame", content, {
-    Name = "HistoryPage",
-    BackgroundTransparency = 1,
-    Size = UDim2.fromScale(1, 1),
-    Visible = false,
-})
+    local btn = new("TextButton", tabBar, {
+        Name = "Tab_" .. tabName,
+        Position = UDim2.fromOffset(x, 0),
+        Size = UDim2.fromOffset(TAB_WIDTH, 28),
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamBold,
+        Text = tabName,
+        TextSize = 11,
+    })
+    addCorner(btn, 8)
+    tabs[tabName] = btn
 
-local function showTab(isRollTab)
-    rollPage.Visible = isRollTab
-    historyPage.Visible = not isRollTab
-    setSelected(tabRollButton, isRollTab)
-    setSelected(tabHistoryButton, not isRollTab)
+    local page = new("Frame", content, {
+        Name = tabName .. "Page",
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        Visible = false,
+    })
+
+    new("TextLabel", page, {
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(200, 20),
+        Font = Enum.Font.GothamMedium,
+        Text = "[ " .. tabName .. " ]",
+        TextColor3 = COLORS.stroke,
+        TextSize = 12,
+    })
+
+    pages[tabName] = page
 end
--- ================= TAB 1: ROLL STYLES =================
-new("TextLabel", rollPage, {
+--[[ PART 2: CONFIG + PERSISTENCE + STATE + HELPERS ]]
+
+local CFG_FOLDER = "StargonHub"
+local CFG_FILE   = CFG_FOLDER .. "/AutoRollAll.json"
+local DELAYS     = { 0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 }
+local MAX_ROLL_MIN, MAX_ROLL_MAX = 1, 25
+
+local CFG = {
+    target      = "",
+    max         = 10,
+    delay       = 0,
+    rollback    = true,
+    autoExecute = true,
+}
+
+pcall(function()
+    if type(isfile) ~= "function" or not isfile(CFG_FILE) then return end
+    local data = HttpService:JSONDecode(readfile(CFG_FILE))
+    if type(data) ~= "table" then return end
+    if type(data.style) == "table" and type(data.style.target) == "string" then
+        CFG.target = data.style.target
+    end
+    if tonumber(data.max) then
+        CFG.max = math.clamp(math.floor(tonumber(data.max)), MAX_ROLL_MIN, MAX_ROLL_MAX)
+    end
+    local delayVal = tonumber(data.delay)
+    if delayVal then
+        for _, d in ipairs(DELAYS) do
+            if math.abs(d - delayVal) < 0.001 then CFG.delay = d break end
+        end
+    end
+    if data.rollback    == false then CFG.rollback    = false end
+    if data.autoExecute == false then CFG.autoExecute = false end
+end)
+
+local function saveCfg()
+    pcall(function()
+        if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(CFG_FOLDER) then
+            makefolder(CFG_FOLDER)
+        end
+        if type(writefile) ~= "function" then return end
+        local data = {}
+        if type(isfile) == "function" and isfile(CFG_FILE) then
+            local ok, d = pcall(function() return HttpService:JSONDecode(readfile(CFG_FILE)) end)
+            if ok and type(d) == "table" then data = d end
+        end
+        data.style = { target = CFG.target }
+        data.max         = CFG.max
+        data.delay       = CFG.delay
+        data.rollback    = CFG.rollback
+        data.autoExecute = CFG.autoExecute
+        writefile(CFG_FILE, HttpService:JSONEncode(data))
+    end)
+end
+
+local run = { token = 0, active = false }
+local rejoinInProgress = false
+local styleUI = {
+    targetBox   = nil,
+    startBtn    = nil,
+    statusLabel = nil,
+}
+
+local function alive(my)
+    return run.active and run.token == my
+end
+
+local function notifyStyle(msg)
+    if styleUI.statusLabel then
+        styleUI.statusLabel.Text = tostring(msg or "")
+    end
+end
+
+local function refreshStartBtn()
+    if not styleUI.startBtn then return end
+    styleUI.startBtn.Text = run.active and "STOP" or "START ROLL"
+    styleUI.startBtn.BackgroundColor3 = run.active and COLORS.danger or COLORS.accent
+    styleUI.startBtn.TextColor3 = run.active and COLORS.text or COLORS.accentText
+end
+
+local function normalize(s) return (tostring(s or ""):lower():gsub("[^%w]", "")) end
+
+local function parseTargets(text)
+    local list = {}
+    for part in tostring(text or ""):gmatch("[^,;\n]+") do
+        local n = normalize(part)
+        if n ~= "" then list[#list + 1] = n end
+    end
+    return list
+end
+
+local function isMatch(value, targets)
+    local v = normalize(value)
+    if v == "" then return false end
+    for _, t in ipairs(targets) do
+        if v == t then return true end
+    end
+    return false
+end
+
+local function quickRF(serviceName, rfName)
+    local ok, rf = pcall(function()
+        return ReplicatedStorage.Packages._Index["sleitnick_knit@1.7.0"].knit.Services[serviceName].RF[rfName]
+    end)
+    if ok and rf then return rf end
+    return nil
+end
+
+local function waitForRF(serviceName, rfName, aliveFn)
+    local rf = quickRF(serviceName, rfName)
+    while not rf and (not aliveFn or aliveFn()) do
+        task.wait(0.4)
+        rf = quickRF(serviceName, rfName)
+    end
+    return rf
+end
+--[[ PART 3: PANEL DETECTION + DATA BACK + REJOIN ]]
+
+local function isPanelOpen(panelName)
+    local ok, res = pcall(function()
+        local pg = player:FindFirstChild("PlayerGui")
+        local iface = pg and pg:FindFirstChild("Interface")
+        local lobby = iface and iface:FindFirstChild("Lobby")
+        local pnl = lobby and lobby:FindFirstChild(panelName)
+        if not pnl then return false end
+        if pnl:IsA("GuiObject") and not pnl.Visible then return false end
+        local top = pnl:FindFirstChild("TopPanel")
+        local disp = top and top:FindFirstChild("DisplayName")
+        return disp ~= nil and type(disp.Text) == "string" and disp.Text ~= ""
+    end)
+    return ok and res == true
+end
+
+local function isVisibleOnScreen(gui)
+    if not gui or not gui:IsA("GuiObject") then return false end
+    local cur = gui
+    while cur and cur:IsA("GuiObject") do
+        if not cur.Visible then return false end
+        cur = cur.Parent
+    end
+    return true
+end
+
+local function findPanelButton(panelName, keywords)
+    local pg = player:FindFirstChild("PlayerGui")
+    local iface = pg and pg:FindFirstChild("Interface")
+    if not iface then return nil end
+    local lobby = iface:FindFirstChild("Lobby")
+    local targetPanel = lobby and lobby:FindFirstChild(panelName)
+    for _, obj in ipairs(iface:GetDescendants()) do
+        if obj:IsA("GuiButton") and isVisibleOnScreen(obj) then
+            if not (targetPanel and obj:IsDescendantOf(targetPanel)) then
+                local nameLow   = obj.Name:lower()
+                local parentLow = obj.Parent and obj.Parent.Name:lower() or ""
+                local textLow   = (obj:IsA("TextButton") and obj.Text or ""):lower()
+                local childTextLow = ""
+                for _, child in ipairs(obj:GetDescendants()) do
+                    if child:IsA("TextLabel") and child.Text ~= "" then
+                        childTextLow = childTextLow .. " " .. child.Text:lower()
+                    end
+                end
+                for _, kw in ipairs(keywords) do
+                    if nameLow:find(kw, 1, true)
+                        or parentLow:find(kw, 1, true)
+                        or textLow:find(kw, 1, true)
+                        or childTextLow:find(kw, 1, true) then
+                        return obj
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function clickButtonForPanel(btn, panelName)
+    if type(firesignal) == "function" then
+        pcall(firesignal, btn.Activated)
+        pcall(firesignal, btn.MouseButton1Click)
+    end
+    task.wait(0.25)
+    if isPanelOpen(panelName) then return true end
+
+    local pos   = btn.AbsolutePosition
+    local size  = btn.AbsoluteSize
+    local inset = GuiService:GetGuiInset()
+    local x = pos.X + (size.X / 2)
+    local y = pos.Y + (size.Y / 2) + inset.Y
+
+    pcall(function()
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
+        task.wait(0.05)
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
+    end)
+    task.wait(0.3)
+    return isPanelOpen(panelName)
+end
+
+local function readCurrent(panel)
+    local ok, text = pcall(function()
+        return player.PlayerGui.Interface.Lobby[panel].TopPanel.DisplayName.Text
+    end)
+    return (ok and type(text) == "string" and text ~= "") and text or nil
+end
+
+local function nameFromResult(...)
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        if type(v) == "string" and v ~= "" then return v end
+        if type(v) == "table" then
+            for _, key in ipairs({ "Style", "style", "Name", "name", "Result", "result" }) do
+                if type(v[key]) == "string" and v[key] ~= "" then return v[key] end
+            end
+        end
+    end
+    return nil
+end
+
+local function ensurePanelOpenLoop(my)
+    local lastHint = 0
+    while alive(my) do
+        if isPanelOpen("Styles") then
+            local cur = readCurrent("Styles")
+            if cur ~= nil then return cur end
+        end
+        local btn = findPanelButton("Styles", { "style", "styles" })
+        if btn then
+            clickButtonForPanel(btn, "Styles")
+            if isPanelOpen("Styles") then
+                local cur = readCurrent("Styles")
+                if cur ~= nil then return cur end
+            end
+        else
+            if os.clock() - lastHint >= 10 then
+                lastHint = os.clock()
+                notifyStyle("Waiting for Style UI...")
+            end
+            task.wait(0.4)
+        end
+    end
+    return nil
+end
+
+local function waitChange(panel, before, timeout, aliveFn)
+    local t0 = os.clock()
+    local cur = readCurrent(panel)
+    while cur == before and (not aliveFn or aliveFn()) and (os.clock() - t0) < timeout do
+        RunService.Heartbeat:Wait()
+        cur = readCurrent(panel)
+    end
+    return cur
+end
+
+local queueFn = queue_on_teleport or queueonteleport
+    or (type(syn) == "table" and syn.queue_on_teleport)
+    or (type(fluxus) == "table" and fluxus.queue_on_teleport)
+
+local function dataBack()
+    return (pcall(function()
+        local rf = quickRF("SettingsService", "UpdateKeybind")
+        assert(rf, "no UpdateKeybind")
+        rf:InvokeServer("MouseButton1", true, "Spike\226\128\139\143")
+    end))
+end
+
+local function queueSelf()
+    if not CFG.autoExecute or type(queueFn) ~= "function" then return end
+    if type(genv.AUTOROLL_URL) == "string" and genv.AUTOROLL_URL ~= "" then
+        pcall(queueFn, 'loadstring(game:HttpGet("' .. genv.AUTOROLL_URL .. '"))()')
+        return
+    end
+    pcall(queueFn, 'if isfile and isfile("StargonHub/RollStylesUI_5Tabs.lua") then loadstring(readfile("StargonHub/RollStylesUI_5Tabs.lua"))() end')
+end
+
+local function rejoinStyle(my)
+    if rejoinInProgress then return end
+    rejoinInProgress = true
+    saveCfg()
+    queueSelf()
+    task.spawn(function()
+        local attempt = 0
+        while alive(my) do
+            attempt = attempt + 1
+            pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+            task.wait(3)
+            if attempt >= 2 and alive(my) then
+                pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player) end)
+                task.wait(3)
+            end
+        end
+        rejoinInProgress = false
+    end)
+end
+--[[ PART 4: STOP / START + ROLL LOOP ]]
+
+local function stopStyle(msg)
+    run.active = false
+    run.token = run.token + 1
+    saveCfg()
+    refreshStartBtn()
+    if msg then notifyStyle(msg) end
+end
+
+local function startStyle()
+    run.active = true
+    run.token  = run.token + 1
+    local my = run.token
+    saveCfg()
+    refreshStartBtn()
+    task.spawn(function()
+        local ok, err = pcall(runStyle, my)
+        if not ok then
+            warn("[Style Roll]", err)
+            if alive(my) then stopStyle("Error: " .. tostring(err)) end
+        end
+    end)
+end
+
+function runStyle(my)
+    local targets = parseTargets(CFG.target)
+    if #targets == 0 then
+        stopStyle("No target entered for Style")
+        return
+    end
+
+    local cur = ensurePanelOpenLoop(my)
+    if not alive(my) or cur == nil then return end
+
+    local Roll = waitForRF("StyleService", "Roll", function() return alive(my) end)
+    if not alive(my) or not Roll then
+        if alive(my) then notifyStyle("StyleService.Roll not found") end
+        return
+    end
+
+    cur = ensurePanelOpenLoop(my)
+    if not alive(my) or cur == nil then return end
+    if isMatch(cur, targets) then
+        stopStyle("Already equipped: " .. cur)
+        return
+    end
+
+    local rolls, fails, stale, outOfSpins = 0, 0, 0, false
+    while alive(my) and rolls < CFG.max do
+        if not isPanelOpen("Styles") or readCurrent("Styles") == nil then
+            cur = ensurePanelOpenLoop(my)
+            if not alive(my) or cur == nil then return end
+            if isMatch(cur, targets) then
+                stopStyle("Obtained " .. cur .. " after " .. rolls .. " rolls")
+                return
+            end
+        end
+
+        local ok, a, b = pcall(function() return Roll:InvokeServer(false) end)
+        if not alive(my) then return end
+        if not ok or a == false then
+            fails = fails + 1
+            if fails >= 3 then outOfSpins = true break end
+            task.wait(0.15)
+        else
+            fails, rolls = 0, rolls + 1
+            local hint = nameFromResult(a, b)
+            if hint and isMatch(hint, targets) then
+                stopStyle("Obtained " .. hint .. " after " .. rolls .. " rolls")
+                return
+            end
+
+            local after
+            if hint and normalize(hint) == normalize(cur) then
+                after = cur
+            else
+                after = waitChange("Styles", cur, 0.5, function() return alive(my) end)
+            end
+
+            if isMatch(after, targets) then
+                stopStyle("Obtained " .. tostring(after) .. " after " .. rolls .. " rolls")
+                return
+            end
+            if after == cur and (a == false or a == nil) then stale = stale + 1 else stale = 0 end
+            if stale >= 8 then outOfSpins = true break end
+            cur = after or cur
+            if rolls % 5 == 0 then
+                notifyStyle("Roll " .. rolls .. "/" .. CFG.max .. ": " .. tostring(after or "?"))
+            end
+        end
+        if CFG.delay > 0 then task.wait(CFG.delay) end
+    end
+
+    if not alive(my) then return end
+
+    local reason = outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match")
+    if not CFG.rollback then
+        stopStyle("Style: " .. reason .. " (rollback disabled)")
+        return
+    end
+
+    notifyStyle(reason .. ". Rolling back & rejoining...")
+    while alive(my) and not dataBack() do
+        task.wait(0.5)
+    end
+    if not alive(my) then return end
+    saveCfg()
+    rejoinStyle(my)
+end
+
+local function makeInputBox(parent, x, y, w, h, text, placeholder, center)
+    local box = new("TextBox", parent, {
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(w, h),
+        BackgroundColor3 = COLORS.field,
+        Text = text or "",
+        PlaceholderText = placeholder or "",
+        PlaceholderColor3 = COLORS.muted,
+        Font = Enum.Font.GothamMedium,
+        TextColor3 = COLORS.text,
+        TextSize = 12,
+        TextXAlignment = center and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left,
+        ClearTextOnFocus = false,
+    })
+    addCorner(box, 6)
+    if not center then
+        new("UIPadding", box, {
+            PaddingLeft  = UDim.new(0, 8),
+            PaddingRight = UDim.new(0, 8),
+        })
+    end
+    return box
+end
+
+local function makeButton(parent, x, y, w, h, text, opts)
+    opts = opts or {}
+    local btn = new("TextButton", parent, {
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(w, h),
+        BackgroundColor3 = opts.bg or COLORS.field,
+        AutoButtonColor = false,
+        Font = opts.bold and Enum.Font.GothamBold or Enum.Font.GothamMedium,
+        Text = text,
+        TextColor3 = opts.color or COLORS.text,
+        TextSize = opts.size or 11,
+    })
+    addCorner(btn, opts.radius or 6)
+    return btn
+end
+--[[ PART 5: BUILD TAB 1 - STYLES ]]
+
+local stylePage = pages["Styles"]
+for _, child in ipairs(stylePage:GetChildren()) do
+    if child:IsA("TextLabel") and child.Text == "[ Styles ]" then
+        child:Destroy()
+        break
+    end
+end
+
+new("TextLabel", stylePage, {
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(0, 0),
     Size = UDim2.fromOffset(276, 16),
     Font = Enum.Font.GothamMedium,
-    Text = "Target Styles",
+    Text = "TARGET STYLE (comma separated)",
     TextColor3 = COLORS.muted,
-    TextSize = 12,
+    TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local targetBox = new("TextBox", rollPage, {
-    Position = UDim2.fromOffset(0, 18),
-    Size = UDim2.fromOffset(276, 32),
-    BackgroundColor3 = COLORS.field,
-    ClearTextOnFocus = false,
-    Font = Enum.Font.GothamMedium,
-    PlaceholderText = "Nhập tên style, ví dụ: Hinto",
-    PlaceholderColor3 = COLORS.muted,
-    Text = "",
-    TextColor3 = COLORS.text,
-    TextSize = 13,
-    TextXAlignment = Enum.TextXAlignment.Left,
-})
-addCorner(targetBox, 8)
-new("UIPadding", targetBox, {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)})
-
--- Gợi ý style khi đang gõ (lọc từ ALL_STYLES)
-local MAX_SUGGESTIONS = 6
-local ROW_HEIGHT = 24
-
-local suggestions = new("Frame", rollPage, {
-    Name = "Suggestions",
-    Position = UDim2.fromOffset(0, 52),
-    Size = UDim2.fromOffset(276, 0),
-    BackgroundColor3 = COLORS.panel,
-    ClipsDescendants = true,
-    Visible = false,
-    ZIndex = 10,
-})
-addCorner(suggestions, 8)
-new("UIStroke", suggestions, {Color = COLORS.stroke, Thickness = 1})
-new("UIListLayout", suggestions, {SortOrder = Enum.SortOrder.LayoutOrder})
-
-local function hideSuggestions()
-    suggestions.Visible = false
-end
-
-local function showSuggestions()
-    for _, child in ipairs(suggestions:GetChildren()) do
-        if child:IsA("TextButton") then
-            child:Destroy()
-        end
-    end
-
-    local key = normalize(targetBox.Text)
-    if key == "" or isExactStyle(targetBox.Text) then
-        hideSuggestions()
-        return
-    end
-
-    local count = 0
-    for _, styleName in ipairs(ALL_STYLES) do
-        if string.find(normalize(styleName), key, 1, true) then
-            count += 1
-            local option = new("TextButton", suggestions, {
-                Size = UDim2.new(1, 0, 0, ROW_HEIGHT),
-                BackgroundTransparency = 1,
-                AutoButtonColor = false,
-                Font = Enum.Font.GothamMedium,
-                Text = styleName,
-                TextColor3 = COLORS.text,
-                TextSize = 13,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                LayoutOrder = count,
-                ZIndex = 11,
-            })
-            new("UIPadding", option, {PaddingLeft = UDim.new(0, 10)})
-            option.MouseButton1Click:Connect(function()
-                targetBox.Text = styleName
-                hideSuggestions()
-            end)
-            if count >= MAX_SUGGESTIONS then
-                break
-            end
-        end
-    end
-
-    if count == 0 then
-        hideSuggestions()
-        return
-    end
-
-    suggestions.Size = UDim2.fromOffset(276, count * ROW_HEIGHT)
-    suggestions.Visible = true
-end
-
-targetBox:GetPropertyChangedSignal("Text"):Connect(showSuggestions)
+local targetBox = makeInputBox(stylePage, 0, 18, 276, 24, CFG.target, "e.g. Jump Serve, Pipe")
+styleUI.targetBox = targetBox
 targetBox.FocusLost:Connect(function()
-    task.delay(0.15, hideSuggestions) -- đợi chút để kịp bấm vào gợi ý
+    CFG.target = targetBox.Text
+    saveCfg()
 end)
 
--- Loại spin
-new("TextLabel", rollPage, {
+local statusLabel = new("TextLabel", stylePage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 58),
-    Size = UDim2.fromOffset(276, 16),
+    Position = UDim2.fromOffset(0, 50),
+    Size = UDim2.fromOffset(276, 20),
     Font = Enum.Font.GothamMedium,
-    Text = "Loại spin",
+    Text = "Ready",
     TextColor3 = COLORS.muted,
-    TextSize = 12,
+    TextSize = 11,
     TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
 })
+styleUI.statusLabel = statusLabel
 
-local function makeChoice(text, x)
-    local button = new("TextButton", rollPage, {
-        Position = UDim2.fromOffset(x, 76),
-        Size = UDim2.fromOffset(135, 30),
-        AutoButtonColor = false,
-        Font = Enum.Font.GothamBold,
-        Text = text,
-        TextSize = 13,
-    })
-    addCorner(button, 8)
-    return button
-end
-
-local normalSpinButton = makeChoice("Normal Spin", 0)
-local luckySpinButton = makeChoice("Lucky Spin", 141)
-local spinType = "Normal"
-
-local function setSpinType(newType)
-    spinType = newType
-    setSelected(normalSpinButton, newType == "Normal")
-    setSelected(luckySpinButton, newType == "Lucky")
-end
-
--- Số lượt roll tối đa
-new("TextLabel", rollPage, {
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 116),
-    Size = UDim2.fromOffset(276, 16),
-    Font = Enum.Font.GothamMedium,
-    Text = ("Số lượt roll tối đa (%d - %d)"):format(SPIN_MIN, SPIN_MAX),
-    TextColor3 = COLORS.muted,
-    TextSize = 12,
-    TextXAlignment = Enum.TextXAlignment.Left,
-})
-
-local function makeStepButton(text, x)
-    local button = new("TextButton", rollPage, {
-        Position = UDim2.fromOffset(x, 136),
-        Size = UDim2.fromOffset(32, 32),
-        BackgroundColor3 = COLORS.field,
-        AutoButtonColor = false,
-        Font = Enum.Font.GothamBold,
-        Text = text,
-        TextColor3 = COLORS.text,
-        TextSize = 18,
-    })
-    addCorner(button, 8)
-    return button
-end
-
-local minusButton = makeStepButton("-", 0)
-local plusButton = makeStepButton("+", 244)
-
-local spinCountBox = new("TextBox", rollPage, {
-    Position = UDim2.fromOffset(38, 136),
-    Size = UDim2.fromOffset(200, 32),
-    BackgroundColor3 = COLORS.field,
-    ClearTextOnFocus = false,
-    Font = Enum.Font.GothamBold,
-    Text = "",
-    TextColor3 = COLORS.text,
-    TextSize = 15,
-})
-addCorner(spinCountBox, 8)
-
-local spinCount = SPIN_DEFAULT
-
-local function setSpinCount(value)
-    spinCount = math.clamp(math.floor(value), SPIN_MIN, SPIN_MAX)
-    spinCountBox.Text = tostring(spinCount)
-end
-
-spinCountBox.FocusLost:Connect(function()
-    local typed = tonumber(spinCountBox.Text)
-    if typed then
-        setSpinCount(typed)
-    else
-        setSpinCount(spinCount) -- nhập sai thì giữ số cũ
-    end
-end)
-minusButton.MouseButton1Click:Connect(function()
-    setSpinCount(spinCount - 1)
-end)
-plusButton.MouseButton1Click:Connect(function()
-    setSpinCount(spinCount + 1)
-end)
-
--- Nút Auto Roll và dòng trạng thái (đã bật xuống dòng, không tràn viền)
-local autoButton = new("TextButton", rollPage, {
-    Position = UDim2.fromOffset(0, 180),
-    Size = UDim2.fromOffset(276, 36),
+local startBtn = new("TextButton", stylePage, {
+    Position = UDim2.fromOffset(0, 80),
+    Size = UDim2.fromOffset(276, 34),
+    BackgroundColor3 = COLORS.accent,
     AutoButtonColor = false,
     Font = Enum.Font.GothamBold,
-    Text = "Auto Roll",
-    TextSize = 15,
+    Text = "START ROLL",
+    TextColor3 = COLORS.accentText,
+    TextSize = 14,
 })
-addCorner(autoButton, 10)
+addCorner(startBtn, 8)
+styleUI.startBtn = startBtn
 
-local statusLabel = new("TextLabel", rollPage, {
+startBtn.MouseButton1Click:Connect(function()
+    if run.active then
+        stopStyle("Stopped by user")
+    else
+        startStyle()
+    end
+end)
+
+new("TextLabel", stylePage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 222),
-    Size = UDim2.fromOffset(276, 32),
+    Position = UDim2.fromOffset(0, 124),
+    Size = UDim2.fromOffset(276, 40),
     Font = Enum.Font.GothamMedium,
-    Text = "Sẵn sàng",
+    Text = "Cấu hình Max / Delay / Data Back / Auto Exec ở tab Setting.",
     TextColor3 = COLORS.muted,
-    TextSize = 12,
+    TextSize = 10,
     TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
 })
 
--- ================= TAB 2: LỊCH SỬ =================
-new("TextLabel", historyPage, {
+refreshStartBtn()
+--[[ PART 6: BUILD TAB 5 - SETTING + AUTO-START + WINDOW CONTROLS + INIT ]]
+
+local settingPage = pages["Setting"]
+for _, child in ipairs(settingPage:GetChildren()) do
+    if child:IsA("TextLabel") and child.Text == "[ Setting ]" then
+        child:Destroy()
+        break
+    end
+end
+
+new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(0, 0),
-    Size = UDim2.fromOffset(200, 20),
+    Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
-    Text = "Kết quả từng lượt roll",
+    Text = "MAX ROLL (1-25)",
     TextColor3 = COLORS.muted,
-    TextSize = 12,
+    TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local clearButton = new("TextButton", historyPage, {
-    Position = UDim2.fromOffset(212, 0),
-    Size = UDim2.fromOffset(64, 20),
-    BackgroundColor3 = COLORS.field,
-    AutoButtonColor = false,
-    Font = Enum.Font.GothamBold,
-    Text = "Xóa",
-    TextColor3 = COLORS.text,
-    TextSize = 12,
-})
-addCorner(clearButton, 6)
+local maxMinus = makeButton(settingPage, 0, 16, 40, 26, "−", { bold = true, size = 16 })
+local maxBox   = makeInputBox(settingPage, 46, 16, 184, 26, tostring(CFG.max), "1-25", true)
+maxBox.Font = Enum.Font.GothamBold
+maxBox.TextSize = 14
+local maxPlus  = makeButton(settingPage, 236, 16, 40, 26, "+", { bold = true, size = 16 })
 
-local historyList = new("ScrollingFrame", historyPage, {
-    Position = UDim2.fromOffset(0, 28),
-    Size = UDim2.fromOffset(276, 224),
-    BackgroundColor3 = COLORS.panel,
-    AutomaticCanvasSize = Enum.AutomaticSize.Y,
-    CanvasSize = UDim2.fromOffset(0, 0),
-    ScrollBarThickness = 3,
-})
-addCorner(historyList, 8)
-new("UIListLayout", historyList, {
-    SortOrder = Enum.SortOrder.LayoutOrder,
-    Padding = UDim.new(0, 2),
-})
-new("UIPadding", historyList, {
-    PaddingTop = UDim.new(0, 6),
-    PaddingBottom = UDim.new(0, 6),
-    PaddingLeft = UDim.new(0, 10),
-    PaddingRight = UDim.new(0, 10),
-})
+local function setMax(n)
+    local parsed = tonumber(n)
+    if parsed then
+        CFG.max = math.clamp(math.floor(parsed), MAX_ROLL_MIN, MAX_ROLL_MAX)
+    end
+    maxBox.Text = tostring(CFG.max)
+    saveCfg()
+end
 
-local emptyLabel = new("TextLabel", historyList, {
+maxMinus.MouseButton1Click:Connect(function() setMax(CFG.max - 1) end)
+maxPlus.MouseButton1Click:Connect(function() setMax(CFG.max + 1) end)
+maxBox.FocusLost:Connect(function() setMax(maxBox.Text) end)
+
+new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
-    Size = UDim2.new(1, 0, 0, ROW_HEIGHT),
+    Position = UDim2.fromOffset(0, 50),
+    Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
-    Text = "Chưa có lượt roll nào",
+    Text = "DELAY ROLL",
     TextColor3 = COLORS.muted,
-    TextSize = 13,
+    TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
-    LayoutOrder = 0,
 })
 
-local historyCount = 0
+local delayBtn = makeButton(settingPage, 0, 66, 276, 26,
+    "Delay: " .. tostring(CFG.delay) .. "s",
+    { bold = false, size = 12 })
 
-local function addHistory(index, result, matched)
-    emptyLabel.Visible = false
-    historyCount += 1
-    local text = ("Lượt %d - %s"):format(index, result)
-    if matched then
-        text = text .. "  (trúng)"
+delayBtn.MouseButton1Click:Connect(function()
+    local idx = 1
+    for i, d in ipairs(DELAYS) do
+        if math.abs(d - CFG.delay) < 0.001 then idx = i break end
     end
-    new("TextLabel", historyList, {
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, ROW_HEIGHT),
-        Font = Enum.Font.GothamMedium,
-        Text = text,
-        TextColor3 = matched and COLORS.success or COLORS.text,
-        TextSize = 13,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        LayoutOrder = historyCount,
-    })
-end
-
-clearButton.MouseButton1Click:Connect(function()
-    for _, child in ipairs(historyList:GetChildren()) do
-        if child:IsA("TextLabel") and child ~= emptyLabel then
-            child:Destroy()
-        end
-    end
-    emptyLabel.Visible = true
-end)
--- ================= LOGIC AUTO ROLL =================
-local function setStatus(text, color)
-    statusLabel.Text = text
-    statusLabel.TextColor3 = color or COLORS.muted
-    miniStatus.Text = text
-end
-
-local function setButtonRunning(isRunning)
-    autoButton.Text = isRunning and "Dừng lại" or "Auto Roll"
-    autoButton.BackgroundColor3 = isRunning and COLORS.danger or COLORS.accent
-    autoButton.TextColor3 = isRunning and COLORS.text or COLORS.accentText
-end
-
-local function runAutoRoll()
-    local target = targetBox.Text
-    local targetKey = normalize(target)
-    if targetKey == "" then
-        setStatus("Nhập tên style cần roll trước", COLORS.danger)
-        return
-    end
-
-    local maxSpins = spinCount
-    local rollType = spinType
-
-    running = true
-    setButtonRunning(true)
-
-    for index = 1, maxSpins do
-        if closed or not running then
-            setStatus(("Đã dừng sau %d lượt"):format(index - 1), COLORS.muted)
-            break
-        end
-
-        setStatus(("Đang roll lượt %d/%d..."):format(index, maxSpins), COLORS.muted)
-
-        local ok, result = pcall(performSpin, rollType)
-        if closed then
-            break
-        end
-        if not ok or typeof(result) ~= "string" then
-            setStatus("Lỗi spin: " .. tostring(result), COLORS.danger)
-            break
-        end
-
-        local matched = normalize(result) == targetKey
-        addHistory(index, result, matched)
-
-        if matched then
-            setStatus(("Trúng %s ở lượt %d/%d"):format(result, index, maxSpins), COLORS.success)
-            break
-        end
-
-        if index == maxSpins then
-            setStatus(("Hết %d lượt, chưa ra %s"):format(maxSpins, target), COLORS.muted)
-        elseif running then
-            task.wait(SPIN_DELAY)
-        end
-    end
-
-    running = false
-    setButtonRunning(false)
-end
-
-autoButton.MouseButton1Click:Connect(function()
-    if closed then
-        return
-    end
-    if running then
-        running = false
-        setStatus("Sẽ dừng sau lượt đang quay...", COLORS.muted)
-        return
-    end
-    hideSuggestions()
-    task.spawn(runAutoRoll)
+    idx = idx % #DELAYS + 1
+    CFG.delay = DELAYS[idx]
+    delayBtn.Text = "Delay: " .. tostring(CFG.delay) .. "s"
+    saveCfg()
 end)
 
--- ================= KÉO, THU GỌN, TẮT MENU =================
+new("TextLabel", settingPage, {
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(0, 100),
+    Size = UDim2.fromOffset(276, 14),
+    Font = Enum.Font.GothamMedium,
+    Text = "DATA BACK + REJOIN",
+    TextColor3 = COLORS.muted,
+    TextSize = 10,
+    TextXAlignment = Enum.TextXAlignment.Left,
+})
+
+local rollbackBtn = makeButton(settingPage, 0, 116, 140, 26,
+    "Rollback: " .. (CFG.rollback and "ON" or "OFF"),
+    { color = CFG.rollback and COLORS.accent or COLORS.muted })
+
+rollbackBtn.MouseButton1Click:Connect(function()
+    CFG.rollback = not CFG.rollback
+    rollbackBtn.Text = "Rollback: " .. (CFG.rollback and "ON" or "OFF")
+    rollbackBtn.TextColor3 = CFG.rollback and COLORS.accent or COLORS.muted
+    saveCfg()
+end)
+
+local rejoinBtn = makeButton(settingPage, 148, 116, 128, 26, "Rejoin Now",
+    { bold = true, color = COLORS.text })
+
+rejoinBtn.MouseButton1Click:Connect(function()
+    if run.active then
+        stopStyle("Manual rejoin")
+    end
+    task.spawn(function()
+        notifyStyle("Data back & rejoining...")
+        pcall(dataBack)
+        task.wait(0.3)
+        rejoinInProgress = false
+        run.token = run.token + 1
+        local my = run.token
+        run.active = true
+        rejoinStyle(my)
+    end)
+end)
+
+new("TextLabel", settingPage, {
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(0, 150),
+    Size = UDim2.fromOffset(276, 14),
+    Font = Enum.Font.GothamMedium,
+    Text = "AUTO EXEC + SAVE CACHE",
+    TextColor3 = COLORS.muted,
+    TextSize = 10,
+    TextXAlignment = Enum.TextXAlignment.Left,
+})
+
+local autoExecBtn = makeButton(settingPage, 0, 166, 140, 26,
+    "Auto-Exec: " .. (CFG.autoExecute and "ON" or "OFF"),
+    { color = CFG.autoExecute and COLORS.accent or COLORS.muted })
+
+autoExecBtn.MouseButton1Click:Connect(function()
+    CFG.autoExecute = not CFG.autoExecute
+    autoExecBtn.Text = "Auto-Exec: " .. (CFG.autoExecute and "ON" or "OFF")
+    autoExecBtn.TextColor3 = CFG.autoExecute and COLORS.accent or COLORS.muted
+    saveCfg()
+end)
+
+local saveCacheBtn = makeButton(settingPage, 148, 166, 128, 26, "Save Cache",
+    { bold = true, color = COLORS.accent })
+
+saveCacheBtn.MouseButton1Click:Connect(function()
+    saveCfg()
+    saveCacheBtn.Text = "Saved ✓"
+    task.delay(1.2, function()
+        if saveCacheBtn.Parent then
+            saveCacheBtn.Text = "Save Cache"
+        end
+    end)
+end)
+
+if CFG.target ~= "" and CFG.autoExecute then
+    task.spawn(function()
+        task.wait(3)
+        if not run.active and CFG.target ~= "" then
+            startStyle()
+        end
+    end)
+end
+
+local function showTab(tabName)
+    for name, page in pairs(pages) do
+        page.Visible = (name == tabName)
+    end
+    for name, btn in pairs(tabs) do
+        setSelected(btn, name == tabName)
+    end
+end
+
+for tabName, btn in pairs(tabs) do
+    btn.MouseButton1Click:Connect(function()
+        showTab(tabName)
+    end)
+end
+
 local dragStartMouse = Vector2.new(0, 0)
-local dragStartPos = Vector2.new(0, 0)
+local dragStartPos   = Vector2.new(0, 0)
 
 local function currentHeight()
     return minimized and TITLE_HEIGHT or FULL_HEIGHT
@@ -678,9 +924,7 @@ table.insert(connections, titleBar.InputBegan:Connect(function(input)
 end))
 
 table.insert(connections, UserInputService.InputChanged:Connect(function(input)
-    if not dragging then
-        return
-    end
+    if not dragging then return end
     if input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch then
         local mouse = Vector2.new(input.Position.X, input.Position.Y)
@@ -703,7 +947,9 @@ end)
 
 local function closeMenu()
     closed = true
-    running = false
+    if run.active then
+        stopStyle("Window closed")
+    end
     for _, connection in ipairs(connections) do
         connection:Disconnect()
     end
@@ -713,35 +959,18 @@ end
 
 closeButton.MouseButton1Click:Connect(closeMenu)
 
+local cameraConn = nil
 local function watchCamera()
+    if cameraConn then cameraConn:Disconnect() end
     local camera = workspace.CurrentCamera
     if camera then
-        table.insert(connections, camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+        cameraConn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
             clampWindow(getWindowPixelPos())
-        end))
+        end)
     end
 end
 watchCamera()
 table.insert(connections, workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera))
 
--- ================= NỐI SỰ KIỆN TAB & SPIN =================
-tabRollButton.MouseButton1Click:Connect(function()
-    showTab(true)
-end)
-tabHistoryButton.MouseButton1Click:Connect(function()
-    showTab(false)
-end)
-normalSpinButton.MouseButton1Click:Connect(function()
-    setSpinType("Normal")
-end)
-luckySpinButton.MouseButton1Click:Connect(function()
-    setSpinType("Lucky")
-end)
-
--- ================= KHỞI TẠO =================
-showTab(true)
-setSpinType("Normal")
-setSpinCount(SPIN_DEFAULT)
-setButtonRunning(false)
-setStatus("Sẵn sàng", COLORS.muted)
+showTab("Styles")
 refreshLayout()
