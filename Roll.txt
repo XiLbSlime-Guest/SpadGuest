@@ -205,18 +205,24 @@ local MAX_ROLL_MIN, MAX_ROLL_MAX = 1, 25
 
 local CFG = {
     target      = "",
+    lucky       = false,
     max         = 10,
     delay       = 0,
     rollback    = true,
     autoExecute = true,
+    autoCache   = true,
+    running     = false,
 }
 
 pcall(function()
     if type(isfile) ~= "function" or not isfile(CFG_FILE) then return end
     local data = HttpService:JSONDecode(readfile(CFG_FILE))
     if type(data) ~= "table" then return end
-    if type(data.style) == "table" and type(data.style.target) == "string" then
-        CFG.target = data.style.target
+    if type(data.style) == "table" then
+        if type(data.style.target) == "string" then
+            CFG.target = data.style.target
+        end
+        CFG.lucky = data.style.lucky == true
     end
     if tonumber(data.max) then
         CFG.max = math.clamp(math.floor(tonumber(data.max)), MAX_ROLL_MIN, MAX_ROLL_MAX)
@@ -229,9 +235,12 @@ pcall(function()
     end
     if data.rollback    == false then CFG.rollback    = false end
     if data.autoExecute == false then CFG.autoExecute = false end
+    if data.autoCache   == false then CFG.autoCache   = false end
+    if data.running     == true  then CFG.running     = true  end
 end)
 
-local function saveCfg()
+local function saveCfg(force)
+    if not force and not CFG.autoCache then return end
     pcall(function()
         if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(CFG_FOLDER) then
             makefolder(CFG_FOLDER)
@@ -242,11 +251,13 @@ local function saveCfg()
             local ok, d = pcall(function() return HttpService:JSONDecode(readfile(CFG_FILE)) end)
             if ok and type(d) == "table" then data = d end
         end
-        data.style = { target = CFG.target }
+        data.style = { target = CFG.target, lucky = CFG.lucky }
         data.max         = CFG.max
         data.delay       = CFG.delay
         data.rollback    = CFG.rollback
         data.autoExecute = CFG.autoExecute
+        data.autoCache   = CFG.autoCache
+        data.running     = CFG.running
         writefile(CFG_FILE, HttpService:JSONEncode(data))
     end)
 end
@@ -494,6 +505,7 @@ end
 local function stopStyle(msg)
     run.active = false
     run.token = run.token + 1
+    CFG.running = false
     saveCfg()
     refreshStartBtn()
     if msg then notifyStyle(msg) end
@@ -502,6 +514,7 @@ end
 local function startStyle()
     run.active = true
     run.token  = run.token + 1
+    CFG.running = true
     local my = run.token
     saveCfg()
     refreshStartBtn()
@@ -548,7 +561,7 @@ function runStyle(my)
             end
         end
 
-        local ok, a, b = pcall(function() return Roll:InvokeServer(false) end)
+        local ok, a, b = pcall(function() return Roll:InvokeServer(CFG.lucky) end)
         if not alive(my) then return end
         if not ok or a == false then
             fails = fails + 1
@@ -667,9 +680,19 @@ targetBox.FocusLost:Connect(function()
     saveCfg()
 end)
 
+local luckyBtn = makeButton(stylePage, 0, 46, 276, 22,
+    "Spin: " .. (CFG.lucky and "LUCKY" or "NORMAL"),
+    { bold = true, size = 12, color = CFG.lucky and COLORS.accent or COLORS.text })
+luckyBtn.MouseButton1Click:Connect(function()
+    CFG.lucky = not CFG.lucky
+    luckyBtn.Text = "Spin: " .. (CFG.lucky and "LUCKY" or "NORMAL")
+    luckyBtn.TextColor3 = CFG.lucky and COLORS.accent or COLORS.text
+    saveCfg()
+end)
+
 local statusLabel = new("TextLabel", stylePage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 50),
+    Position = UDim2.fromOffset(0, 72),
     Size = UDim2.fromOffset(276, 20),
     Font = Enum.Font.GothamMedium,
     Text = "Ready",
@@ -681,7 +704,7 @@ local statusLabel = new("TextLabel", stylePage, {
 styleUI.statusLabel = statusLabel
 
 local startBtn = new("TextButton", stylePage, {
-    Position = UDim2.fromOffset(0, 80),
+    Position = UDim2.fromOffset(0, 96),
     Size = UDim2.fromOffset(276, 34),
     BackgroundColor3 = COLORS.accent,
     AutoButtonColor = false,
@@ -703,7 +726,7 @@ end)
 
 new("TextLabel", stylePage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 124),
+    Position = UDim2.fromOffset(0, 134),
     Size = UDim2.fromOffset(276, 40),
     Font = Enum.Font.GothamMedium,
     Text = "Cấu hình Max / Delay / Data Back / Auto Exec ở tab Setting.",
@@ -844,23 +867,21 @@ autoExecBtn.MouseButton1Click:Connect(function()
     saveCfg()
 end)
 
-local saveCacheBtn = makeButton(settingPage, 148, 166, 128, 26, "Save Cache",
-    { bold = true, color = COLORS.accent })
+local autoCacheBtn = makeButton(settingPage, 148, 166, 128, 26,
+    "Auto-Cache: " .. (CFG.autoCache and "ON" or "OFF"),
+    { color = CFG.autoCache and COLORS.accent or COLORS.muted })
 
-saveCacheBtn.MouseButton1Click:Connect(function()
-    saveCfg()
-    saveCacheBtn.Text = "Saved ✓"
-    task.delay(1.2, function()
-        if saveCacheBtn.Parent then
-            saveCacheBtn.Text = "Save Cache"
-        end
-    end)
+autoCacheBtn.MouseButton1Click:Connect(function()
+    CFG.autoCache = not CFG.autoCache
+    autoCacheBtn.Text = "Auto-Cache: " .. (CFG.autoCache and "ON" or "OFF")
+    autoCacheBtn.TextColor3 = CFG.autoCache and COLORS.accent or COLORS.muted
+    saveCfg(true)
 end)
 
-if CFG.target ~= "" and CFG.autoExecute then
+if CFG.running and CFG.autoExecute and CFG.target ~= "" then
     task.spawn(function()
         task.wait(3)
-        if not run.active and CFG.target ~= "" then
+        if not run.active and CFG.running and CFG.target ~= "" then
             startStyle()
         end
     end)
