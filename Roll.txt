@@ -65,6 +65,9 @@ local minimized = false
 local dragging  = false
 local connections = {}
 
+local oldGui = playerGui:FindFirstChild("RollStyles5Tabs")
+if oldGui then oldGui:Destroy() end
+
 local screenGui = new("ScreenGui", playerGui, {
     Name = "RollStyles5Tabs",
     ResetOnSpawn = false,
@@ -282,9 +285,15 @@ end
 
 local function refreshStartBtn()
     if not styleUI.startBtn then return end
-    styleUI.startBtn.Text = run.active and "STOP" or "START ROLL"
-    styleUI.startBtn.BackgroundColor3 = run.active and COLORS.danger or COLORS.accent
-    styleUI.startBtn.TextColor3 = run.active and COLORS.text or COLORS.accentText
+    if run.active then
+        styleUI.startBtn.Text = "Auto Roll: On"
+        styleUI.startBtn.BackgroundColor3 = COLORS.accent
+        styleUI.startBtn.TextColor3 = COLORS.accentText
+    else
+        styleUI.startBtn.Text = "Auto Roll: Off"
+        styleUI.startBtn.BackgroundColor3 = COLORS.field
+        styleUI.startBtn.TextColor3 = COLORS.muted
+    end
 end
 
 local function normalize(s) return (tostring(s or ""):lower():gsub("[^%w]", "")) end
@@ -706,11 +715,11 @@ styleUI.statusLabel = statusLabel
 local startBtn = new("TextButton", stylePage, {
     Position = UDim2.fromOffset(0, 96),
     Size = UDim2.fromOffset(276, 34),
-    BackgroundColor3 = COLORS.accent,
+    BackgroundColor3 = COLORS.field,
     AutoButtonColor = false,
     Font = Enum.Font.GothamBold,
-    Text = "START ROLL",
-    TextColor3 = COLORS.accentText,
+    Text = "Auto Roll: Off",
+    TextColor3 = COLORS.muted,
     TextSize = 14,
 })
 addCorner(startBtn, 8)
@@ -807,74 +816,49 @@ end)
 new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(0, 100),
-    Size = UDim2.fromOffset(276, 14),
+    Size = UDim2.fromOffset(170, 26),
     Font = Enum.Font.GothamMedium,
     Text = "DATA BACK + REJOIN",
     TextColor3 = COLORS.muted,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-local rollbackBtn = makeButton(settingPage, 0, 116, 140, 26,
-    "Rollback: " .. (CFG.rollback and "ON" or "OFF"),
-    { color = CFG.rollback and COLORS.accent or COLORS.muted })
+local rollbackBtn = makeButton(settingPage, 176, 100, 100, 26,
+    CFG.rollback and "On" or "Off",
+    { bold = true, size = 13, color = CFG.rollback and COLORS.accent or COLORS.muted })
 
 rollbackBtn.MouseButton1Click:Connect(function()
     CFG.rollback = not CFG.rollback
-    rollbackBtn.Text = "Rollback: " .. (CFG.rollback and "ON" or "OFF")
+    rollbackBtn.Text = CFG.rollback and "On" or "Off"
     rollbackBtn.TextColor3 = CFG.rollback and COLORS.accent or COLORS.muted
     saveCfg()
-end)
-
-local rejoinBtn = makeButton(settingPage, 148, 116, 128, 26, "Rejoin Now",
-    { bold = true, color = COLORS.text })
-
-rejoinBtn.MouseButton1Click:Connect(function()
-    if run.active then
-        stopStyle("Manual rejoin")
-    end
-    task.spawn(function()
-        notifyStyle("Data back & rejoining...")
-        pcall(dataBack)
-        task.wait(0.3)
-        rejoinInProgress = false
-        run.token = run.token + 1
-        local my = run.token
-        run.active = true
-        rejoinStyle(my)
-    end)
 end)
 
 new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(0, 150),
-    Size = UDim2.fromOffset(276, 14),
+    Size = UDim2.fromOffset(170, 26),
     Font = Enum.Font.GothamMedium,
-    Text = "AUTO EXEC + SAVE CACHE",
+    Text = "AUTO EXECUTOR + SAVE CACHE",
     TextColor3 = COLORS.muted,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-local autoExecBtn = makeButton(settingPage, 0, 166, 140, 26,
-    "Auto-Exec: " .. (CFG.autoExecute and "ON" or "OFF"),
-    { color = CFG.autoExecute and COLORS.accent or COLORS.muted })
+local combinedOn = CFG.autoExecute and CFG.autoCache
+local combinedBtn = makeButton(settingPage, 176, 150, 100, 26,
+    combinedOn and "On" or "Off",
+    { bold = true, size = 13, color = combinedOn and COLORS.accent or COLORS.muted })
 
-autoExecBtn.MouseButton1Click:Connect(function()
-    CFG.autoExecute = not CFG.autoExecute
-    autoExecBtn.Text = "Auto-Exec: " .. (CFG.autoExecute and "ON" or "OFF")
-    autoExecBtn.TextColor3 = CFG.autoExecute and COLORS.accent or COLORS.muted
-    saveCfg()
-end)
-
-local autoCacheBtn = makeButton(settingPage, 148, 166, 128, 26,
-    "Auto-Cache: " .. (CFG.autoCache and "ON" or "OFF"),
-    { color = CFG.autoCache and COLORS.accent or COLORS.muted })
-
-autoCacheBtn.MouseButton1Click:Connect(function()
-    CFG.autoCache = not CFG.autoCache
-    autoCacheBtn.Text = "Auto-Cache: " .. (CFG.autoCache and "ON" or "OFF")
-    autoCacheBtn.TextColor3 = CFG.autoCache and COLORS.accent or COLORS.muted
+combinedBtn.MouseButton1Click:Connect(function()
+    local newState = not (CFG.autoExecute and CFG.autoCache)
+    CFG.autoExecute = newState
+    CFG.autoCache = newState
+    combinedBtn.Text = newState and "On" or "Off"
+    combinedBtn.TextColor3 = newState and COLORS.accent or COLORS.muted
     saveCfg(true)
 end)
 
