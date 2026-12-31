@@ -493,7 +493,7 @@ local function rejoinStyle(my)
         rejoinInProgress = false
     end)
 end
---[[ PART 4: STOP / START + ROLL LOOP ]]
+--[[ PART 4: STOP / START + ROLL LOOP + UI HELPERS ]]
 
 local function stopStyle(msg)
     run.active = false
