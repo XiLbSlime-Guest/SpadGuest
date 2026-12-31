@@ -1,4 +1,4 @@
---[[ PART 1: HEADER + HELPERS + SCREEN GUI ]]
+--[[ PART 1: HEADER + HELPERS + SCREEN GUI + TOAST NOTIFY ]]
 
 local Players            = game:GetService("Players")
 local UserInputService   = game:GetService("UserInputService")
@@ -7,6 +7,7 @@ local HttpService        = game:GetService("HttpService")
 local TeleportService    = game:GetService("TeleportService")
 local RunService         = game:GetService("RunService")
 local GuiService         = game:GetService("GuiService")
+local TweenService       = game:GetService("TweenService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local player = Players.LocalPlayer
@@ -39,10 +40,18 @@ local COLORS = {
     danger      = Color3.fromRGB(168, 44, 54),
 }
 
+local STEP_ICONS = {
+    Up   = "rbxassetid://10709797622",
+    Down = "rbxassetid://10709796864",
+}
+
 local function new(className, parent, props)
     local obj = Instance.new(className)
     if obj:IsA("GuiObject") then
         obj.BorderSizePixel = 0
+    end
+    if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+        obj.AutoLocalize = false
     end
     for property, value in pairs(props or {}) do
         obj[property] = value
@@ -67,6 +76,9 @@ local connections = {}
 
 local oldGui = playerGui:FindFirstChild("RollStyles5Tabs")
 if oldGui then oldGui:Destroy() end
+
+local oldToast = playerGui:FindFirstChild("RollStylesToasts")
+if oldToast then oldToast:Destroy() end
 
 local screenGui = new("ScreenGui", playerGui, {
     Name = "RollStyles5Tabs",
@@ -199,12 +211,146 @@ for i, tabName in ipairs(TAB_DEFS) do
 
     pages[tabName] = page
 end
+
+-- ================= TOAST NOTIFY (Sovereign style) =================
+local toastGui = new("ScreenGui", playerGui, {
+    Name = "RollStylesToasts",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    DisplayOrder = 200,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+
+local toastContainer = new("Frame", toastGui, {
+    Name = "ToastContainer",
+    BackgroundTransparency = 1,
+    AnchorPoint = Vector2.new(1, 1),
+    Position = UDim2.new(1, -16, 1, -16),
+    Size = UDim2.new(0, 250, 0, 0),
+    AutomaticSize = Enum.AutomaticSize.Y,
+})
+
+new("UIListLayout", toastContainer, {
+    FillDirection = Enum.FillDirection.Vertical,
+    HorizontalAlignment = Enum.HorizontalAlignment.Right,
+    VerticalAlignment = Enum.VerticalAlignment.Bottom,
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    Padding = UDim.new(0, 6),
+})
+
+local toastOrder = 0
+
+local function notify(title, content, duration)
+    if not toastContainer or not toastContainer.Parent then return end
+    toastOrder = toastOrder + 1
+    local dur = tonumber(duration) or 4
+
+    local existing = {}
+    for _, c in ipairs(toastContainer:GetChildren()) do
+        if c:IsA("Frame") and c.Name == "Toast" then
+            table.insert(existing, c)
+        end
+    end
+    if #existing >= 5 then
+        table.sort(existing, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
+        existing[1]:Destroy()
+    end
+
+    local card = new("Frame", toastContainer, {
+        Name = "Toast",
+        LayoutOrder = toastOrder,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = Color3.fromRGB(19, 19, 23),
+        BackgroundTransparency = 1,
+        ClipsDescendants = false,
+    })
+    addCorner(card, 8)
+
+    local stroke = new("UIStroke", card, {
+        Color = Color3.fromRGB(118, 120, 134),
+        Thickness = 1,
+        Transparency = 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    })
+
+    new("UIPadding", card, {
+        PaddingTop = UDim.new(0, 10),
+        PaddingBottom = UDim.new(0, 10),
+        PaddingLeft = UDim.new(0, 12),
+        PaddingRight = UDim.new(0, 12),
+    })
+
+    new("UIListLayout", card, {
+        FillDirection = Enum.FillDirection.Vertical,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 2),
+    })
+
+    local accent = new("Frame", card, {
+        LayoutOrder = 0,
+        Size = UDim2.new(0, 2, 0, 14),
+        BackgroundColor3 = Color3.fromRGB(248, 248, 252),
+        BackgroundTransparency = 1,
+    })
+    addCorner(accent, 1)
+    accent.Visible = false
+
+    local titleLbl = new("TextLabel", card, {
+        LayoutOrder = 1,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 16),
+        Font = Enum.Font.GothamBold,
+        Text = tostring(title or ""),
+        TextColor3 = Color3.fromRGB(248, 248, 252),
+        TextTransparency = 1,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+
+    local contentLbl = new("TextLabel", card, {
+        LayoutOrder = 2,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        Font = Enum.Font.GothamMedium,
+        Text = tostring(content or ""),
+        TextColor3 = Color3.fromRGB(146, 148, 160),
+        TextTransparency = 1,
+        TextSize = 11,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+    })
+
+    local infoIn = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    TweenService:Create(card, infoIn, {BackgroundTransparency = 0.06}):Play()
+    TweenService:Create(stroke, infoIn, {Transparency = 0.45}):Play()
+    TweenService:Create(titleLbl, infoIn, {TextTransparency = 0}):Play()
+    TweenService:Create(contentLbl, infoIn, {TextTransparency = 0}):Play()
+
+    task.delay(dur, function()
+        if not card or not card.Parent then return end
+        local infoOut = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        TweenService:Create(card, infoOut, {BackgroundTransparency = 1}):Play()
+        TweenService:Create(stroke, infoOut, {Transparency = 1}):Play()
+        TweenService:Create(titleLbl, infoOut, {TextTransparency = 1}):Play()
+        TweenService:Create(contentLbl, infoOut, {TextTransparency = 1}):Play()
+        task.delay(0.28, function()
+            if card and card.Parent then card:Destroy() end
+        end)
+    end)
+end
+
+local UI = { notify = notify, refresh = nil, destroy = nil }
 --[[ PART 2: CONFIG + PERSISTENCE + STATE + HELPERS ]]
 
-local CFG_FOLDER = "StargonHub"
-local CFG_FILE   = CFG_FOLDER .. "/AutoRollAll.json"
-local DELAYS     = { 0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 }
-local MAX_ROLL_MIN, MAX_ROLL_MAX = 1, 25
+local CFG_FOLDER  = "StargonHub"
+local CFG_FILE    = CFG_FOLDER .. "/AutoRollAll.json"
+local SELF_FILE   = CFG_FOLDER .. "/AutoRollAll.lua"
+local DEFAULT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll.txt"
+local DELAYS      = { 0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 }
+local MAX_ROLL_MIN, MAX_ROLL_MAX = 1, 10
 
 local CFG = {
     target      = "",
@@ -268,9 +414,11 @@ end
 local run = { token = 0, active = false }
 local rejoinInProgress = false
 local styleUI = {
-    targetBox   = nil,
-    startBtn    = nil,
-    statusLabel = nil,
+    targetBox      = nil,
+    autoRollSwitch = nil,
+    luckySwitch    = nil,
+    luckyLabel     = nil,
+    statusLabel    = nil,
 }
 
 local function alive(my)
@@ -284,15 +432,15 @@ local function notifyStyle(msg)
 end
 
 local function refreshStartBtn()
-    if not styleUI.startBtn then return end
-    if run.active then
-        styleUI.startBtn.Text = "Auto Roll: On"
-        styleUI.startBtn.BackgroundColor3 = COLORS.accent
-        styleUI.startBtn.TextColor3 = COLORS.accentText
-    else
-        styleUI.startBtn.Text = "Auto Roll: Off"
-        styleUI.startBtn.BackgroundColor3 = COLORS.field
-        styleUI.startBtn.TextColor3 = COLORS.muted
+    if styleUI.autoRollSwitch then
+        pcall(styleUI.autoRollSwitch, run.active)
+    end
+end
+
+local function refreshLuckyUI()
+    if styleUI.luckyLabel then
+        styleUI.luckyLabel.Text = CFG.lucky and "Lucky Spin" or "Normal Spin"
+        styleUI.luckyLabel.TextColor3 = CFG.lucky and COLORS.accent or COLORS.text
     end
 end
 
@@ -332,7 +480,7 @@ local function waitForRF(serviceName, rfName, aliveFn)
     end
     return rf
 end
---[[ PART 3: PANEL DETECTION + DATA BACK + REJOIN ]]
+--[[ PART 3: PANEL DETECTION + DATA BACK + REJOIN + NOTIFY HOOKS ]]
 
 local function isPanelOpen(panelName)
     local ok, res = pcall(function()
@@ -452,6 +600,7 @@ local function ensurePanelOpenLoop(my)
             if os.clock() - lastHint >= 10 then
                 lastHint = os.clock()
                 notifyStyle("Waiting for Style UI...")
+                notify("Style", "Waiting for black screen to clear & loading Style UI...", 3)
             end
             task.wait(0.4)
         end
@@ -487,7 +636,21 @@ local function queueSelf()
         pcall(queueFn, 'loadstring(game:HttpGet("' .. genv.AUTOROLL_URL .. '"))()')
         return
     end
-    pcall(queueFn, 'if isfile and isfile("StargonHub/RollStylesUI_5Tabs.lua") then loadstring(readfile("StargonHub/RollStylesUI_5Tabs.lua"))() end')
+    local payload = table.concat({
+        'local ok = false',
+        'if type(isfile) == "function" and isfile("StargonHub/RollStylesUI_5Tabs.lua") then',
+        '    local s = pcall(function() loadstring(readfile("StargonHub/RollStylesUI_5Tabs.lua"))() end)',
+        '    if s then ok = true end',
+        'end',
+        'if not ok then',
+        '    local s = pcall(function() loadstring(game:HttpGet("' .. DEFAULT_URL .. '"))() end)',
+        '    if s then ok = true end',
+        'end',
+        'if not ok and type(isfile) == "function" and isfile("StargonHub/AutoRollAll.lua") then',
+        '    pcall(function() loadstring(readfile("StargonHub/AutoRollAll.lua"))() end)',
+        'end',
+    }, "\n")
+    pcall(queueFn, payload)
 end
 
 local function rejoinStyle(my)
@@ -499,25 +662,83 @@ local function rejoinStyle(my)
         local attempt = 0
         while alive(my) do
             attempt = attempt + 1
-            pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+            local ok1 = pcall(function()
+                TeleportService:Teleport(game.PlaceId, player)
+            end)
+            if not ok1 then
+                pcall(function()
+                    TeleportService:Teleport(game.PlaceId)
+                end)
+            end
             task.wait(3)
             if attempt >= 2 and alive(my) then
-                pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player) end)
+                pcall(function()
+                    TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+                end)
                 task.wait(3)
             end
         end
         rejoinInProgress = false
     end)
 end
+
+local function forceDataBackNow()
+    local wasRunning = run.active or CFG.running
+    run.active = false
+    run.token = run.token + 1
+    CFG.running = wasRunning
+    saveCfg(true)
+    refreshStartBtn()
+    notifyStyle("DataBack Ngay... Rolling back & rejoining...")
+    notify("Data Back", "Rolling back data and rejoining...", 4)
+    task.spawn(function()
+        pcall(dataBack)
+        task.wait(0.3)
+        queueSelf()
+        saveCfg(true)
+        local attempt = 0
+        while attempt < 3 do
+            attempt = attempt + 1
+            local ok1 = pcall(function()
+                TeleportService:Teleport(game.PlaceId, player)
+            end)
+            if not ok1 then
+                pcall(function()
+                    TeleportService:Teleport(game.PlaceId)
+                end)
+            end
+            task.wait(3)
+            if attempt >= 2 then
+                pcall(function()
+                    TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+                end)
+                task.wait(3)
+            end
+        end
+    end)
+end
 --[[ PART 4: STOP / START + ROLL LOOP + UI HELPERS ]]
 
-local function stopStyle(msg)
+local function stopStyle(msg, toastTitle, toastDuration)
     run.active = false
     run.token = run.token + 1
     CFG.running = false
     saveCfg()
     refreshStartBtn()
-    if msg then notifyStyle(msg) end
+    if msg then
+        notifyStyle(msg)
+        if toastTitle then
+            notify(toastTitle, msg, toastDuration or 4)
+        else
+            notify("Auto Roll", msg, toastDuration or 6)
+        end
+    end
+end
+
+local function foundStyleTarget(text, rolls)
+    stopStyle(nil)
+    notifyStyle("Obtained " .. tostring(text) .. " after " .. rolls .. " rolls")
+    notify("Obtained Style", tostring(text) .. "  (after " .. rolls .. " rolls)", 8)
 end
 
 local function startStyle()
@@ -548,7 +769,7 @@ function runStyle(my)
 
     local Roll = waitForRF("StyleService", "Roll", function() return alive(my) end)
     if not alive(my) or not Roll then
-        if alive(my) then notifyStyle("StyleService.Roll not found") end
+        if alive(my) then stopStyle("StyleService.Roll not found") end
         return
     end
 
@@ -565,7 +786,7 @@ function runStyle(my)
             cur = ensurePanelOpenLoop(my)
             if not alive(my) or cur == nil then return end
             if isMatch(cur, targets) then
-                stopStyle("Obtained " .. cur .. " after " .. rolls .. " rolls")
+                foundStyleTarget(cur, rolls)
                 return
             end
         end
@@ -580,7 +801,7 @@ function runStyle(my)
             fails, rolls = 0, rolls + 1
             local hint = nameFromResult(a, b)
             if hint and isMatch(hint, targets) then
-                stopStyle("Obtained " .. hint .. " after " .. rolls .. " rolls")
+                foundStyleTarget(hint, rolls)
                 return
             end
 
@@ -592,14 +813,16 @@ function runStyle(my)
             end
 
             if isMatch(after, targets) then
-                stopStyle("Obtained " .. tostring(after) .. " after " .. rolls .. " rolls")
+                foundStyleTarget(after, rolls)
                 return
             end
             if after == cur and (a == false or a == nil) then stale = stale + 1 else stale = 0 end
             if stale >= 8 then outOfSpins = true break end
             cur = after or cur
             if rolls % 5 == 0 then
-                notifyStyle("Roll " .. rolls .. "/" .. CFG.max .. ": " .. tostring(after or "?"))
+                local progressText = "Roll " .. rolls .. "/" .. CFG.max .. ": " .. tostring(after or "?")
+                notifyStyle(progressText)
+                notify("Style", progressText, 1.5)
             end
         end
         if CFG.delay > 0 then task.wait(CFG.delay) end
@@ -614,6 +837,7 @@ function runStyle(my)
     end
 
     notifyStyle(reason .. ". Rolling back & rejoining...")
+    notify("Style", reason .. ". Rolling back data and rejoining...", 4)
     while alive(my) and not dataBack() do
         task.wait(0.5)
     end
@@ -661,6 +885,76 @@ local function makeButton(parent, x, y, w, h, text, opts)
     addCorner(btn, opts.radius or 6)
     return btn
 end
+
+local function makeStepperBtn(parent, x, y, w, h, iconId)
+    local b = new("TextButton", parent, {
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(w, h),
+        BackgroundColor3 = COLORS.field,
+        AutoButtonColor = false,
+        Text = "",
+    })
+    addCorner(b, 6)
+    new("ImageLabel", b, {
+        Size = UDim2.fromOffset(14, 14),
+        Position = UDim2.fromScale(0.5, 0.5),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        BackgroundTransparency = 1,
+        Image = iconId,
+        ImageColor3 = COLORS.text,
+        ScaleType = Enum.ScaleType.Fit,
+    })
+    return b
+end
+
+local function makeSwitch(parent, x, y, initial, onChange)
+    local track = new("Frame", parent, {
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(46, 24),
+        BackgroundColor3 = initial and COLORS.accent or COLORS.field,
+    })
+    addCorner(track, 12)
+    new("UIStroke", track, {Color = COLORS.stroke, Thickness = 1})
+
+    local knob = new("Frame", track, {
+        Size = UDim2.fromOffset(18, 18),
+        Position = UDim2.fromOffset(initial and 25 or 3, 3),
+        BackgroundColor3 = initial and COLORS.accentText or COLORS.text,
+    })
+    addCorner(knob, 9)
+
+    local btn = new("TextButton", track, {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+    })
+
+    local state = initial and true or false
+    local function applyVisual(v)
+        track.BackgroundColor3 = v and COLORS.accent or COLORS.field
+        knob.BackgroundColor3 = v and COLORS.accentText or COLORS.text
+        local targetPos = UDim2.fromOffset(v and 25 or 3, 3)
+        pcall(function()
+            TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Position = targetPos
+            }):Play()
+        end)
+    end
+
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        applyVisual(state)
+        if onChange then onChange(state) end
+    end)
+
+    local function setState(v)
+        state = v and true or false
+        applyVisual(state)
+    end
+
+    return track, setState
+end
 --[[ PART 5: BUILD TAB 1 - STYLES ]]
 
 local stylePage = pages["Styles"]
@@ -682,26 +976,46 @@ new("TextLabel", stylePage, {
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local targetBox = makeInputBox(stylePage, 0, 18, 276, 24, CFG.target, "e.g. Jump Serve, Pipe")
+local targetBox = makeInputBox(stylePage, 0, 18, 276, 24, CFG.target, "Sanju , Kisuki")
 styleUI.targetBox = targetBox
 targetBox.FocusLost:Connect(function()
     CFG.target = targetBox.Text
     saveCfg()
 end)
 
-local luckyBtn = makeButton(stylePage, 0, 46, 276, 22,
-    "Spin: " .. (CFG.lucky and "LUCKY" or "NORMAL"),
-    { bold = true, size = 12, color = CFG.lucky and COLORS.accent or COLORS.text })
-luckyBtn.MouseButton1Click:Connect(function()
-    CFG.lucky = not CFG.lucky
-    luckyBtn.Text = "Spin: " .. (CFG.lucky and "LUCKY" or "NORMAL")
-    luckyBtn.TextColor3 = CFG.lucky and COLORS.accent or COLORS.text
+local luckyLabel = new("TextLabel", stylePage, {
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(40, 48),
+    Size = UDim2.fromOffset(196, 26),
+    Font = Enum.Font.GothamBold,
+    Text = CFG.lucky and "Lucky Spin" or "Normal Spin",
+    TextColor3 = CFG.lucky and COLORS.accent or COLORS.text,
+    TextSize = 12,
+    TextXAlignment = Enum.TextXAlignment.Center,
+    TextYAlignment = Enum.TextYAlignment.Center,
+})
+styleUI.luckyLabel = luckyLabel
+
+local luckyDown = makeStepperBtn(stylePage, 0, 48, 34, 26, STEP_ICONS.Down)
+local luckyUp   = makeStepperBtn(stylePage, 242, 48, 34, 26, STEP_ICONS.Up)
+
+local function toggleLucky(state)
+    CFG.lucky = state
+    refreshLuckyUI()
     saveCfg()
+end
+
+luckyDown.MouseButton1Click:Connect(function() toggleLucky(false) end)
+luckyUp.MouseButton1Click:Connect(function() toggleLucky(true) end)
+luckyLabel.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        toggleLucky(not CFG.lucky)
+    end
 end)
 
 local statusLabel = new("TextLabel", stylePage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 72),
+    Position = UDim2.fromOffset(0, 84),
     Size = UDim2.fromOffset(276, 20),
     Font = Enum.Font.GothamMedium,
     Text = "Ready",
@@ -712,39 +1026,26 @@ local statusLabel = new("TextLabel", stylePage, {
 })
 styleUI.statusLabel = statusLabel
 
-local startBtn = new("TextButton", stylePage, {
-    Position = UDim2.fromOffset(0, 96),
-    Size = UDim2.fromOffset(276, 34),
-    BackgroundColor3 = COLORS.field,
-    AutoButtonColor = false,
-    Font = Enum.Font.GothamBold,
-    Text = "Auto Roll: Off",
-    TextColor3 = COLORS.muted,
-    TextSize = 14,
-})
-addCorner(startBtn, 8)
-styleUI.startBtn = startBtn
-
-startBtn.MouseButton1Click:Connect(function()
-    if run.active then
-        stopStyle("Stopped by user")
-    else
-        startStyle()
-    end
-end)
-
 new("TextLabel", stylePage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 134),
-    Size = UDim2.fromOffset(276, 40),
-    Font = Enum.Font.GothamMedium,
-    Text = "Cấu hình Max / Delay / Data Back / Auto Exec ở tab Setting.",
-    TextColor3 = COLORS.muted,
-    TextSize = 10,
-    TextWrapped = true,
+    Position = UDim2.fromOffset(0, 112),
+    Size = UDim2.fromOffset(200, 24),
+    Font = Enum.Font.GothamBold,
+    Text = "Auto Roll",
+    TextColor3 = COLORS.text,
+    TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Top,
+    TextYAlignment = Enum.TextYAlignment.Center,
 })
+
+local _, setAutoRollSwitch = makeSwitch(stylePage, 230, 112, run.active, function(state)
+    if state then
+        startStyle()
+    else
+        stopStyle("Stopped by user")
+    end
+end)
+styleUI.autoRollSwitch = setAutoRollSwitch
 
 refreshStartBtn()
 --[[ PART 6: BUILD TAB 5 - SETTING + AUTO-START + WINDOW CONTROLS + INIT ]]
@@ -762,17 +1063,17 @@ new("TextLabel", settingPage, {
     Position = UDim2.fromOffset(0, 0),
     Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
-    Text = "MAX ROLL (1-25)",
+    Text = "MAX ROLL (1-10)",
     TextColor3 = COLORS.muted,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local maxMinus = makeButton(settingPage, 0, 16, 40, 26, "−", { bold = true, size = 16 })
-local maxBox   = makeInputBox(settingPage, 46, 16, 184, 26, tostring(CFG.max), "1-25", true)
+local maxDown = makeStepperBtn(settingPage, 0, 16, 40, 26, STEP_ICONS.Down)
+local maxBox  = makeInputBox(settingPage, 46, 16, 184, 26, tostring(CFG.max), "1-10", true)
 maxBox.Font = Enum.Font.GothamBold
 maxBox.TextSize = 14
-local maxPlus  = makeButton(settingPage, 236, 16, 40, 26, "+", { bold = true, size = 16 })
+local maxUp   = makeStepperBtn(settingPage, 236, 16, 40, 26, STEP_ICONS.Up)
 
 local function setMax(n)
     local parsed = tonumber(n)
@@ -783,13 +1084,13 @@ local function setMax(n)
     saveCfg()
 end
 
-maxMinus.MouseButton1Click:Connect(function() setMax(CFG.max - 1) end)
-maxPlus.MouseButton1Click:Connect(function() setMax(CFG.max + 1) end)
+maxDown.MouseButton1Click:Connect(function() setMax(CFG.max - 1) end)
+maxUp.MouseButton1Click:Connect(function() setMax(CFG.max + 1) end)
 maxBox.FocusLost:Connect(function() setMax(maxBox.Text) end)
 
 new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 50),
+    Position = UDim2.fromOffset(0, 46),
     Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
     Text = "DELAY ROLL",
@@ -798,25 +1099,40 @@ new("TextLabel", settingPage, {
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local delayBtn = makeButton(settingPage, 0, 66, 276, 26,
+local delayDown = makeStepperBtn(settingPage, 0, 62, 40, 26, STEP_ICONS.Down)
+local delayBtn  = makeButton(settingPage, 46, 62, 184, 26,
     "Delay: " .. tostring(CFG.delay) .. "s",
     { bold = false, size = 12 })
+local delayUp   = makeStepperBtn(settingPage, 236, 62, 40, 26, STEP_ICONS.Up)
 
-delayBtn.MouseButton1Click:Connect(function()
-    local idx = 1
+local function findDelayIdx()
     for i, d in ipairs(DELAYS) do
-        if math.abs(d - CFG.delay) < 0.001 then idx = i break end
+        if math.abs(d - CFG.delay) < 0.001 then return i end
     end
-    idx = idx % #DELAYS + 1
+    return 1
+end
+
+local function setDelay(idx)
+    idx = ((idx - 1) % #DELAYS) + 1
     CFG.delay = DELAYS[idx]
     delayBtn.Text = "Delay: " .. tostring(CFG.delay) .. "s"
     saveCfg()
+end
+
+delayDown.MouseButton1Click:Connect(function()
+    setDelay(findDelayIdx() - 1)
+end)
+delayUp.MouseButton1Click:Connect(function()
+    setDelay(findDelayIdx() + 1)
+end)
+delayBtn.MouseButton1Click:Connect(function()
+    setDelay(findDelayIdx() + 1)
 end)
 
 new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 100),
-    Size = UDim2.fromOffset(170, 26),
+    Position = UDim2.fromOffset(0, 92),
+    Size = UDim2.fromOffset(220, 26),
     Font = Enum.Font.GothamMedium,
     Text = "DATA BACK + REJOIN",
     TextColor3 = COLORS.muted,
@@ -825,21 +1141,15 @@ new("TextLabel", settingPage, {
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-local rollbackBtn = makeButton(settingPage, 176, 100, 100, 26,
-    CFG.rollback and "On" or "Off",
-    { bold = true, size = 13, color = CFG.rollback and COLORS.accent or COLORS.muted })
-
-rollbackBtn.MouseButton1Click:Connect(function()
-    CFG.rollback = not CFG.rollback
-    rollbackBtn.Text = CFG.rollback and "On" or "Off"
-    rollbackBtn.TextColor3 = CFG.rollback and COLORS.accent or COLORS.muted
+makeSwitch(settingPage, 230, 93, CFG.rollback, function(state)
+    CFG.rollback = state
     saveCfg()
 end)
 
 new("TextLabel", settingPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 150),
-    Size = UDim2.fromOffset(170, 26),
+    Position = UDim2.fromOffset(0, 126),
+    Size = UDim2.fromOffset(220, 26),
     Font = Enum.Font.GothamMedium,
     Text = "AUTO EXECUTOR + SAVE CACHE",
     TextColor3 = COLORS.muted,
@@ -848,19 +1158,29 @@ new("TextLabel", settingPage, {
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-local combinedOn = CFG.autoExecute and CFG.autoCache
-local combinedBtn = makeButton(settingPage, 176, 150, 100, 26,
-    combinedOn and "On" or "Off",
-    { bold = true, size = 13, color = combinedOn and COLORS.accent or COLORS.muted })
-
-combinedBtn.MouseButton1Click:Connect(function()
-    local newState = not (CFG.autoExecute and CFG.autoCache)
-    CFG.autoExecute = newState
-    CFG.autoCache = newState
-    combinedBtn.Text = newState and "On" or "Off"
-    combinedBtn.TextColor3 = newState and COLORS.accent or COLORS.muted
+makeSwitch(settingPage, 230, 127, CFG.autoExecute and CFG.autoCache, function(state)
+    CFG.autoExecute = state
+    CFG.autoCache = state
     saveCfg(true)
 end)
+
+new("TextLabel", settingPage, {
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(0, 160),
+    Size = UDim2.fromOffset(276, 14),
+    Font = Enum.Font.GothamMedium,
+    Text = "DATA BACK NGAY",
+    TextColor3 = COLORS.muted,
+    TextSize = 10,
+    TextXAlignment = Enum.TextXAlignment.Left,
+})
+
+local dataBackNowBtn = makeButton(settingPage, 0, 176, 276, 28, "DataBack Ngay", {
+    bold = true,
+    size = 12,
+    color = COLORS.accent,
+})
+dataBackNowBtn.MouseButton1Click:Connect(forceDataBackNow)
 
 if CFG.running and CFG.autoExecute and CFG.target ~= "" then
     task.spawn(function()
