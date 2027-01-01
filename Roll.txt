@@ -1,4 +1,4 @@
---[[ PART 1: HEADER + HELPERS + SCREEN GUI + TOAST NOTIFY (Sovereign Theme) ]]
+--[[ PART 1: HEADER + HELPERS + SCREEN GUI + TOAST NOTIFY ]]
 
 local Players            = game:GetService("Players")
 local UserInputService   = game:GetService("UserInputService")
@@ -20,7 +20,7 @@ local genv      = (type(getgenv) == "function" and getgenv()) or _G
 
 local WINDOW_WIDTH   = 300
 local TITLE_HEIGHT   = 36
-local CONTENT_HEIGHT = 270
+local CONTENT_HEIGHT = 220
 local BODY_HEIGHT    = 44 + CONTENT_HEIGHT
 local FULL_HEIGHT    = TITLE_HEIGHT + BODY_HEIGHT
 
@@ -29,25 +29,25 @@ local TAB_COUNT = 5
 local TAB_WIDTH = math.floor((276 - TAB_GAP * (TAB_COUNT - 1)) / TAB_COUNT)
 
 local COLORS = {
-    outerEdge   = Color3.fromRGB(8, 8, 10),
-    outerCrest  = Color3.fromRGB(26, 26, 33),
-    background  = Color3.fromRGB(13, 13, 17),
-    panel       = Color3.fromRGB(19, 19, 23),
-    field       = Color3.fromRGB(27, 27, 32),
-    elevated    = Color3.fromRGB(40, 41, 49),
-    control     = Color3.fromRGB(14, 14, 17),
-    switchOff   = Color3.fromRGB(34, 35, 42),
-    stroke      = Color3.fromRGB(54, 56, 64),
-    rimBright   = Color3.fromRGB(118, 120, 134),
-    rimDim      = Color3.fromRGB(26, 26, 32),
+    outerEdge   = Color3.fromRGB(34, 37, 46),
+    outerCrest  = Color3.fromRGB(46, 50, 62),
+    background  = Color3.fromRGB(28, 30, 38),
+    panel       = Color3.fromRGB(36, 39, 49),
+    field       = Color3.fromRGB(48, 52, 64),
+    elevated    = Color3.fromRGB(60, 65, 79),
+    control     = Color3.fromRGB(22, 24, 31),
+    switchOff   = Color3.fromRGB(52, 56, 68),
+    stroke      = Color3.fromRGB(78, 84, 102),
+    rimBright   = Color3.fromRGB(148, 154, 174),
+    rimDim      = Color3.fromRGB(46, 50, 62),
     text        = Color3.fromRGB(248, 248, 252),
-    muted       = Color3.fromRGB(146, 148, 160),
-    iconIdle    = Color3.fromRGB(160, 164, 178),
+    muted       = Color3.fromRGB(166, 170, 186),
+    iconIdle    = Color3.fromRGB(178, 182, 196),
     accent      = Color3.fromRGB(248, 248, 252),
-    accentText  = Color3.fromRGB(11, 11, 14),
-    danger      = Color3.fromRGB(168, 44, 54),
-    hoverLight  = Color3.fromRGB(220, 222, 232),
-    hoverDark   = Color3.fromRGB(58, 60, 72),
+    accentText  = Color3.fromRGB(28, 30, 38),
+    danger      = Color3.fromRGB(176, 52, 62),
+    hoverLight  = Color3.fromRGB(228, 230, 238),
+    hoverDark   = Color3.fromRGB(74, 80, 96),
 }
 
 local STEP_ICONS = {
@@ -151,6 +151,8 @@ end
 local screenGui = new("ScreenGui", playerGui, {
     Name = "SlimesRoll5Tabs",
     ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    DisplayOrder = 200,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 })
 
@@ -289,7 +291,7 @@ local toastGui = new("ScreenGui", playerGui, {
     Name = "SlimesRollToasts",
     ResetOnSpawn = false,
     IgnoreGuiInset = true,
-    DisplayOrder = 200,
+    DisplayOrder = 300,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 })
 
@@ -2475,12 +2477,12 @@ local function applyDailyPreset(preset)
     saveCfg()
 end
 
-local _, updatePresetUI = makeDropdown(dailyPage, 0, 16, 276, presetOptions, CFG.daily.preset, applyDailyPreset)
+local _, updatePresetUI = makeDropdown(dailyPage, 0, 14, 276, presetOptions, CFG.daily.preset, applyDailyPreset)
 dailyUI.presetDropdown = updatePresetUI
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 50),
+    Position = UDim2.fromOffset(0, 44),
     Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
     Text = "Target Daily (Yen / Gem / MasterySkip)",
@@ -2489,7 +2491,7 @@ new("TextLabel", dailyPage, {
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local dailyTargetBox = makeInputBox(dailyPage, 0, 64, 276, 24, CFG.daily.target, "MasterySkip, Gem")
+local dailyTargetBox = makeInputBox(dailyPage, 0, 58, 276, 24, CFG.daily.target, "MasterySkip, Gem")
 dailyUI.targetBox = dailyTargetBox
 dailyTargetBox.FocusLost:Connect(function()
     CFG.daily.target = dailyTargetBox.Text
@@ -2506,7 +2508,7 @@ end)
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 96),
+    Position = UDim2.fromOffset(0, 88),
     Size = UDim2.fromOffset(120, 14),
     Font = Enum.Font.GothamMedium,
     Text = "Min Amount",
@@ -2515,7 +2517,7 @@ new("TextLabel", dailyPage, {
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local minAmountBox = makeInputBox(dailyPage, 0, 110, 120, 24, tostring(CFG.daily.minAmount), "1", true)
+local minAmountBox = makeInputBox(dailyPage, 0, 102, 120, 24, tostring(CFG.daily.minAmount), "1", true)
 dailyUI.minAmountBox = minAmountBox
 minAmountBox.FocusLost:Connect(function()
     local n = tonumber(minAmountBox.Text)
@@ -2528,7 +2530,7 @@ end)
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(132, 96),
+    Position = UDim2.fromOffset(132, 88),
     Size = UDim2.fromOffset(144, 14),
     Font = Enum.Font.GothamMedium,
     Text = "Slot",
@@ -2542,15 +2544,15 @@ local slotOptions = {
     { label = "Slot 2", value = 2 },
     { label = "Slot 3", value = 3 },
 }
-makeDropdown(dailyPage, 132, 110, 144, slotOptions, CFG.daily.slot, function(val)
+makeDropdown(dailyPage, 132, 102, 144, slotOptions, CFG.daily.slot, function(val)
     CFG.daily.slot = val
     saveCfg()
 end)
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 146),
-    Size = UDim2.fromOffset(210, 22),
+    Position = UDim2.fromOffset(0, 134),
+    Size = UDim2.fromOffset(210, 20),
     Font = Enum.Font.GothamMedium,
     Text = "All Slots",
     TextColor3 = COLORS.text,
@@ -2559,15 +2561,15 @@ new("TextLabel", dailyPage, {
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-makeSwitch(dailyPage, 230, 145, CFG.daily.all, function(state)
+makeSwitch(dailyPage, 230, 132, CFG.daily.all, function(state)
     CFG.daily.all = state
     saveCfg()
 end)
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 176),
-    Size = UDim2.fromOffset(210, 22),
+    Position = UDim2.fromOffset(0, 162),
+    Size = UDim2.fromOffset(210, 20),
     Font = Enum.Font.GothamMedium,
     Text = "Skip Completed",
     TextColor3 = COLORS.text,
@@ -2576,14 +2578,14 @@ new("TextLabel", dailyPage, {
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-makeSwitch(dailyPage, 230, 175, CFG.daily.skipCompleted, function(state)
+makeSwitch(dailyPage, 230, 160, CFG.daily.skipCompleted, function(state)
     CFG.daily.skipCompleted = state
     saveCfg()
 end)
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 206),
+    Position = UDim2.fromOffset(0, 190),
     Size = UDim2.fromOffset(210, 22),
     Font = Enum.Font.GothamMedium,
     Text = "Auto Roll Daily",
@@ -2593,7 +2595,7 @@ new("TextLabel", dailyPage, {
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-local _, setDailySwitch = makeSwitch(dailyPage, 230, 205, run.kind == "daily", function(state)
+local _, setDailySwitch = makeSwitch(dailyPage, 230, 188, run.kind == "daily", function(state)
     if state then
         startKind("daily")
     else
@@ -2867,6 +2869,14 @@ end
 table.insert(connections, titleBar.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
+        local target = input.Target
+        if target and (
+            target == minimizeButton or target == closeButton
+            or target:IsDescendantOf(minimizeButton)
+            or target:IsDescendantOf(closeButton)
+        ) then
+            return
+        end
         dragging = true
         dragStartMouse = Vector2.new(input.Position.X, input.Position.Y)
         dragStartPos = getWindowPixelPos()
