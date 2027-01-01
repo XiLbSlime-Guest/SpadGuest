@@ -24,36 +24,38 @@ local CONTENT_HEIGHT = 220
 local BODY_HEIGHT    = 44 + CONTENT_HEIGHT
 local FULL_HEIGHT    = TITLE_HEIGHT + BODY_HEIGHT
 local MINI_WIDTH     = 176
-local MINI_HEIGHT    = 38
+local MINI_HEIGHT    = 36
 
 local TAB_GAP   = 4
 local TAB_COUNT = 5
 local TAB_WIDTH = math.floor((276 - TAB_GAP * (TAB_COUNT - 1)) / TAB_COUNT)
 
 local COLORS = {
-    outerEdge   = Color3.fromRGB(16, 17, 22),
-    outerCrest  = Color3.fromRGB(32, 34, 42),
-    background  = Color3.fromRGB(18, 19, 24),
-    panel       = Color3.fromRGB(24, 26, 32),
-    field       = Color3.fromRGB(34, 37, 45),
-    elevated    = Color3.fromRGB(46, 50, 60),
-    control     = Color3.fromRGB(15, 16, 21),
-    switchOff   = Color3.fromRGB(40, 43, 52),
-    stroke      = Color3.fromRGB(58, 62, 74),
-    rimBright   = Color3.fromRGB(124, 128, 144),
-    rimDim      = Color3.fromRGB(30, 32, 40),
-    text        = Color3.fromRGB(248, 248, 252),
-    muted       = Color3.fromRGB(152, 156, 172),
-    iconIdle    = Color3.fromRGB(166, 170, 186),
-    accent      = Color3.fromRGB(248, 248, 252),
-    accentText  = Color3.fromRGB(18, 19, 24),
-    danger      = Color3.fromRGB(172, 46, 56),
-    hoverLight  = Color3.fromRGB(222, 224, 234),
-    hoverDark   = Color3.fromRGB(62, 66, 80),
-    goldBright  = Color3.fromRGB(255, 224, 118),
-    goldMain    = Color3.fromRGB(236, 184, 58),
-    goldDark    = Color3.fromRGB(148, 104, 26),
-    goldStroke  = Color3.fromRGB(196, 156, 62),
+    outerEdge     = Color3.fromRGB(16, 17, 22),
+    outerCrest    = Color3.fromRGB(32, 34, 42),
+    background    = Color3.fromRGB(18, 19, 24),
+    panel         = Color3.fromRGB(24, 26, 32),
+    field         = Color3.fromRGB(34, 37, 45),
+    elevated      = Color3.fromRGB(46, 50, 60),
+    control       = Color3.fromRGB(15, 16, 21),
+    switchOff     = Color3.fromRGB(40, 43, 52),
+    stroke        = Color3.fromRGB(58, 62, 74),
+    rimBright     = Color3.fromRGB(124, 128, 144),
+    rimDim        = Color3.fromRGB(30, 32, 40),
+    text          = Color3.fromRGB(248, 248, 252),
+    muted         = Color3.fromRGB(152, 156, 172),
+    iconIdle      = Color3.fromRGB(166, 170, 186),
+    accent        = Color3.fromRGB(248, 248, 252),
+    accentText    = Color3.fromRGB(18, 19, 24),
+    danger        = Color3.fromRGB(172, 46, 56),
+    hoverLight    = Color3.fromRGB(222, 224, 234),
+    hoverDark     = Color3.fromRGB(62, 66, 80),
+    goldBright    = Color3.fromRGB(255, 232, 140),
+    goldMain      = Color3.fromRGB(224, 176, 64),
+    goldDark      = Color3.fromRGB(138, 98, 26),
+    pillBg        = Color3.fromRGB(16, 17, 22),
+    pillHandleBg  = Color3.fromRGB(28, 30, 36),
+    pillHandleRim = Color3.fromRGB(74, 78, 92),
 }
 
 local STEP_ICONS = {
@@ -130,9 +132,32 @@ local function setSelected(button, selected)
     end
 end
 
+-- Render icon sắc nét bằng SVG cục bộ, fallback nếu executor không hỗ trợ
+local function makeSvgAsset(name, svg)
+    local getAsset = getcustomasset or getsynasset or getasset
+    if type(writefile) ~= "function" or type(getAsset) ~= "function" then
+        return nil
+    end
+    local fileName = "SlimesRoll_" .. name .. ".svg"
+    local ok = pcall(writefile, fileName, svg)
+    if not ok then return nil end
+    local ok2, uri = pcall(getAsset, fileName)
+    if ok2 and type(uri) == "string" and #uri > 0 then
+        return uri
+    end
+    return nil
+end
+
+local DIAMOND_SVG = [[<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE58A"/><stop offset="0.55" stop-color="#E2AE3C"/><stop offset="1" stop-color="#9E6E1E"/></linearGradient></defs><path d="M24 4 L44 24 L24 44 L4 24 Z" fill="url(#g)" stroke="#FFE58A" stroke-width="1.5" stroke-linejoin="round"/><path d="M24 13 L35 24 L24 35 L13 24 Z" fill="#101116"/></svg>]]
+local PLUS_SVG = [[<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect x="14" y="6" width="4" height="20" rx="2" fill="#F8F8FC"/><rect x="6" y="14" width="20" height="4" rx="2" fill="#F8F8FC"/></svg>]]
+
+local diamondAsset = makeSvgAsset("Diamond", DIAMOND_SVG)
+local plusAsset = makeSvgAsset("Plus", PLUS_SVG)
+
 local closed    = false
 local minimized = false
 local dragging  = false
+local dragMoved = false
 local connections = {}
 
 local openDropdown = nil
@@ -167,6 +192,7 @@ local main = new("Frame", screenGui, {
     Position = UDim2.new(0.5, -math.floor(WINDOW_WIDTH / 2), 0.5, -math.floor(FULL_HEIGHT / 2)),
     Size = UDim2.fromOffset(WINDOW_WIDTH, FULL_HEIGHT),
     BackgroundColor3 = COLORS.background,
+    ClipsDescendants = true,
 })
 local mainCorner = addCorner(main, 12)
 local mainStroke, mainStrokeGrad = addRimStroke(main, 0.25)
@@ -175,6 +201,7 @@ local titleBar = new("Frame", main, {
     Name = "TitleBar",
     BackgroundTransparency = 1,
     Size = UDim2.fromOffset(WINDOW_WIDTH, TITLE_HEIGHT),
+    Active = true,
 })
 
 local titleLabel = new("TextLabel", titleBar, {
@@ -187,68 +214,7 @@ local titleLabel = new("TextLabel", titleBar, {
     TextColor3 = COLORS.text,
     TextSize = 16,
     TextXAlignment = Enum.TextXAlignment.Left,
-})
-
--- Cụm icon kim cương vẽ bằng UI (không dùng chữ ◆ thô)
-local miniIcon = new("Frame", titleBar, {
-    Name = "MiniIcon",
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(14, 8),
-    Size = UDim2.fromOffset(22, 22),
-    Visible = false,
-})
-
-local diamondOuter = new("Frame", miniIcon, {
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(13, 13),
-    Rotation = 45,
-    BackgroundColor3 = COLORS.goldMain,
-})
-addCorner(diamondOuter, 2)
-local dOuterStroke = new("UIStroke", diamondOuter, {
-    Thickness = 1,
-    Color = COLORS.goldBright,
-    Transparency = 0.15,
-    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-})
-local dOuterGrad = new("UIGradient", diamondOuter, {
-    Rotation = 135,
-    Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, COLORS.goldBright),
-        ColorSequenceKeypoint.new(0.55, COLORS.goldMain),
-        ColorSequenceKeypoint.new(1, COLORS.goldDark),
-    }),
-})
-
-local diamondInner = new("Frame", diamondOuter, {
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(6, 6),
-    Rotation = 0,
-    BackgroundColor3 = COLORS.background,
-})
-addCorner(diamondInner, 1)
-new("UIStroke", diamondInner, {
-    Thickness = 1,
-    Color = COLORS.goldDark,
-    Transparency = 0.25,
-    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-})
-
-local miniStatus = new("TextLabel", titleBar, {
-    Name = "MiniStatus",
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(40, 0),
-    Size = UDim2.fromOffset(98, MINI_HEIGHT),
-    Font = Enum.Font.GothamBold,
-    Text = "Auto Roll",
-    TextColor3 = COLORS.text,
-    TextSize = 14,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Center,
-    Visible = false,
+    Active = false,
 })
 
 local function makeTitleButton(text, x)
@@ -284,6 +250,126 @@ local body = new("Frame", main, {
     Position = UDim2.fromOffset(0, TITLE_HEIGHT),
     Size = UDim2.fromOffset(WINDOW_WIDTH, BODY_HEIGHT),
 })
+
+-- ================= MINIMIZED PILL =================
+local miniIcon = new("Frame", titleBar, {
+    Name = "MiniIcon",
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(12, math.floor((MINI_HEIGHT - 22) / 2)),
+    Size = UDim2.fromOffset(22, 22),
+    Visible = false,
+    Active = false,
+    ZIndex = 10,
+})
+
+if diamondAsset then
+    new("ImageLabel", miniIcon, {
+        Name = "DiamondImage",
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        Image = diamondAsset,
+        ImageColor3 = Color3.fromRGB(255, 255, 255),
+        ScaleType = Enum.ScaleType.Fit,
+        Active = false,
+        ZIndex = 11,
+    })
+else
+    -- Fallback vẽ Frame (xoay đúng cả 2 lớp để lỗ kim cương cùng chiều)
+    local dOuter = new("Frame", miniIcon, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(12, 12),
+        Rotation = 45,
+        BackgroundColor3 = COLORS.goldMain,
+        Active = false,
+        ZIndex = 11,
+    })
+    addCorner(dOuter, 1)
+    new("UIStroke", dOuter, {
+        Thickness = 1,
+        Color = COLORS.goldBright,
+        Transparency = 0.08,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    })
+    local dInner = new("Frame", dOuter, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(6, 6),
+        Rotation = 0,
+        BackgroundColor3 = COLORS.pillBg,
+        Active = false,
+        ZIndex = 12,
+    })
+    addCorner(dInner, 1)
+end
+
+local miniStatus = new("TextLabel", titleBar, {
+    Name = "MiniStatus",
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(38, 0),
+    Size = UDim2.fromOffset(MINI_WIDTH - 38 - 36, MINI_HEIGHT),
+    Font = Enum.Font.GothamBold,
+    Text = "Auto Roll",
+    TextColor3 = COLORS.text,
+    TextSize = 14,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Center,
+    Visible = false,
+    Active = false,
+    ZIndex = 10,
+})
+
+local miniDragHandle = new("Frame", titleBar, {
+    Name = "MiniDragHandle",
+    AnchorPoint = Vector2.new(1, 0.5),
+    Position = UDim2.new(1, -5, 0.5, 0),
+    Size = UDim2.fromOffset(26, 26),
+    BackgroundColor3 = COLORS.pillHandleBg,
+    Visible = false,
+    Active = false,
+    ZIndex = 10,
+})
+addCorner(miniDragHandle, 7)
+new("UIStroke", miniDragHandle, {
+    Thickness = 1,
+    Color = COLORS.pillHandleRim,
+    Transparency = 0.3,
+    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+})
+
+if plusAsset then
+    new("ImageLabel", miniDragHandle, {
+        Name = "PlusImage",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(16, 16),
+        Image = plusAsset,
+        ImageColor3 = Color3.fromRGB(248, 248, 252),
+        ScaleType = Enum.ScaleType.Fit,
+        Active = false,
+        ZIndex = 11,
+    })
+else
+    local pH = new("Frame", miniDragHandle, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(10, 2),
+        BackgroundColor3 = COLORS.text,
+        Active = false,
+        ZIndex = 11,
+    })
+    addCorner(pH, 1)
+    local pV = new("Frame", miniDragHandle, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(2, 10),
+        BackgroundColor3 = COLORS.text,
+        Active = false,
+        ZIndex = 11,
+    })
+    addCorner(pV, 1)
+end
 
 local tabBar = new("Frame", body, {
     Name = "TabBar",
@@ -1389,6 +1475,7 @@ do
         sRejoining = false
     end
 end
+lua
 --[[ PART 4B: ROLL CONTROLLER (STYLE + ABILITY) ]]
 
 local function stopAll(message)
@@ -2919,27 +3006,88 @@ local function clampWindow(pos)
     main.Position = UDim2.fromOffset(x, y)
 end
 
-local function snapTopCenter()
-    local area = screenGui.AbsoluteSize
-    local topY = 54
-    pcall(function()
-        local inset = GuiService:GetGuiInset()
-        if inset and inset.Y then
-            topY = math.max(inset.Y + 12, 48)
-        end
-    end)
-    main.Position = UDim2.fromOffset(
-        math.floor((area.X - MINI_WIDTH) / 2),
-        math.floor(topY)
-    )
-end
-
 local function centerFullWindow()
     local area = screenGui.AbsoluteSize
     main.Position = UDim2.fromOffset(
         math.floor((area.X - WINDOW_WIDTH) / 2),
         math.floor((area.Y - FULL_HEIGHT) / 2)
     )
+end
+
+local function findCalendarAnchor()
+    local area = screenGui.AbsoluteSize
+    local limitRight = math.min(area.X * 0.44, 520)
+    local candidates = {}
+
+    local function scan(root)
+        if not root then return end
+        for _, obj in ipairs(root:GetDescendants()) do
+            if obj:IsA("GuiObject") and obj.Visible
+                and not obj:IsDescendantOf(screenGui)
+                and not obj:IsDescendantOf(toastGui) then
+                local ap = obj.AbsolutePosition
+                local sz = obj.AbsoluteSize
+                local right = ap.X + sz.X
+                if ap.Y >= 0 and ap.Y <= 86
+                    and sz.X >= 30 and sz.X <= 60
+                    and sz.Y >= 30 and sz.Y <= 60
+                    and ap.X >= 0 and right <= limitRight then
+                    local isCal = false
+                    local nm = obj.Name:lower()
+                    if nm:find("calendar", 1, true) or nm:find("cal", 1, true)
+                        or nm:find("lich", 1, true) or nm:find("event", 1, true) then
+                        isCal = true
+                    end
+                    if not isCal then
+                        for _, ch in ipairs(obj:GetDescendants()) do
+                            if ch:IsA("TextLabel") or ch:IsA("TextButton") then
+                                local tx = tostring(ch.Text or ""):lower()
+                                if tx:find("calendar", 1, true) or tx:find("lịch", 1, true) then
+                                    isCal = true
+                                    break
+                                end
+                            end
+                        end
+                    end
+                    candidates[#candidates + 1] = {
+                        x = ap.X, y = ap.Y, w = sz.X, h = sz.Y,
+                        right = right, isCal = isCal,
+                    }
+                end
+            end
+        end
+    end
+
+    scan(playerGui)
+    pcall(function()
+        local cg = game:GetService("CoreGui")
+        scan(cg)
+    end)
+
+    if #candidates == 0 then return nil end
+
+    for _, c in ipairs(candidates) do
+        if c.isCal then return c end
+    end
+
+    table.sort(candidates, function(a, b) return a.right > b.right end)
+    return candidates[1]
+end
+
+local function snapNextToCalendar()
+    local area = screenGui.AbsoluteSize
+    local anchor = findCalendarAnchor()
+    local x, y
+    if anchor then
+        x = anchor.right + 8
+        y = anchor.y + (anchor.h - MINI_HEIGHT) / 2
+    else
+        x = math.floor(area.X * 0.375)
+        y = 12
+    end
+    x = math.clamp(x, 6, math.max(6, area.X - MINI_WIDTH - 6))
+    y = math.clamp(y, 4, math.max(4, area.Y - MINI_HEIGHT - 4))
+    main.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
 end
 
 local function refreshLayout()
@@ -2949,51 +3097,81 @@ local function refreshLayout()
     body.Visible = not minimized
     divider.Visible = not minimized
     titleLabel.Visible = not minimized
+    minimizeButton.Visible = not minimized
     closeButton.Visible = not minimized
     miniIcon.Visible = minimized
     miniStatus.Visible = minimized
+    miniDragHandle.Visible = minimized
 
     if minimized then
-        mainCorner.CornerRadius = UDim.new(1, 0)
-        minimizeButton.Position = UDim2.fromOffset(MINI_WIDTH - 32, 7)
-        minimizeButton.Size = UDim2.fromOffset(24, 24)
-        minimizeButton.Text = "+"
-        main.BackgroundColor3 = COLORS.control
+        main.ClipsDescendants = false
+        mainCorner.CornerRadius = UDim.new(0, math.floor(MINI_HEIGHT / 2))
+        main.BackgroundColor3 = COLORS.pillBg
         if mainStrokeGrad then
-            mainStrokeGrad.Enabled = false
+            mainStrokeGrad.Enabled = true
+            mainStrokeGrad.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, COLORS.goldBright),
+                ColorSequenceKeypoint.new(0.55, COLORS.goldMain),
+                ColorSequenceKeypoint.new(1, COLORS.goldDark),
+            })
+            mainStrokeGrad.Rotation = 135
         end
         if mainStroke then
-            mainStroke.Color = COLORS.goldStroke
-            mainStroke.Transparency = 0.25
+            mainStroke.Transparency = 0.06
+            mainStroke.Thickness = 1
         end
     else
+        main.ClipsDescendants = true
         mainCorner.CornerRadius = UDim.new(0, 12)
-        minimizeButton.Position = UDim2.fromOffset(WINDOW_WIDTH - 64, 5)
-        minimizeButton.Size = UDim2.fromOffset(26, 26)
-        minimizeButton.Text = "-"
         main.BackgroundColor3 = COLORS.background
         if mainStrokeGrad then
             mainStrokeGrad.Enabled = true
+            mainStrokeGrad.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, COLORS.rimBright),
+                ColorSequenceKeypoint.new(0.5, COLORS.stroke),
+                ColorSequenceKeypoint.new(1, COLORS.rimDim),
+            })
+            mainStrokeGrad.Rotation = 90
         end
         if mainStroke then
-            mainStroke.Color = Color3.fromRGB(255, 255, 255)
             mainStroke.Transparency = 0.25
+            mainStroke.Thickness = 1
         end
     end
+end
+
+local function expandFromPill()
+    if not minimized then return end
+    closeDropdown()
+    minimized = false
+    dragMoved = false
+    refreshLayout()
+    centerFullWindow()
+end
+
+local function collapseToPill()
+    closeDropdown()
+    minimized = true
+    dragMoved = false
+    refreshLayout()
+    snapNextToCalendar()
 end
 
 table.insert(connections, titleBar.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-        local target = input.Target
-        if target and (
-            target == minimizeButton or target == closeButton
-            or target:IsDescendantOf(minimizeButton)
-            or target:IsDescendantOf(closeButton)
-        ) then
-            return
+        if not minimized then
+            local target = input.Target
+            if target and (
+                target == minimizeButton or target == closeButton
+                or target:IsDescendantOf(minimizeButton)
+                or target:IsDescendantOf(closeButton)
+            ) then
+                return
+            end
         end
         dragging = true
+        dragMoved = false
         dragStartMouse = Vector2.new(input.Position.X, input.Position.Y)
         dragStartPos = getWindowPixelPos()
     end
@@ -3004,14 +3182,28 @@ table.insert(connections, UserInputService.InputChanged:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch then
         local mouse = Vector2.new(input.Position.X, input.Position.Y)
-        clampWindow(dragStartPos + (mouse - dragStartMouse))
+        local delta = mouse - dragStartMouse
+        if not dragMoved and delta.Magnitude >= 5 then
+            dragMoved = true
+        end
+        if dragMoved then
+            clampWindow(dragStartPos + delta)
+        end
     end
 end))
 
 table.insert(connections, UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
+        if dragging then
+            local wasMinimized = minimized
+            local wasMoved = dragMoved
+            dragging = false
+            dragMoved = false
+            if wasMinimized and not wasMoved then
+                expandFromPill()
+            end
+        end
     end
 end))
 
@@ -3029,16 +3221,7 @@ closeButton.MouseLeave:Connect(function()
     TweenService:Create(closeButton, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.field}):Play()
 end)
 
-minimizeButton.MouseButton1Click:Connect(function()
-    closeDropdown()
-    minimized = not minimized
-    refreshLayout()
-    if minimized then
-        snapTopCenter()
-    else
-        centerFullWindow()
-    end
-end)
+minimizeButton.MouseButton1Click:Connect(collapseToPill)
 
 local function closeMenu()
     closed = true
@@ -3061,7 +3244,11 @@ local function watchCamera()
     local camera = workspace.CurrentCamera
     if camera then
         cameraConn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-            clampWindow(getWindowPixelPos())
+            if minimized then
+                snapNextToCalendar()
+            else
+                clampWindow(getWindowPixelPos())
+            end
         end)
     end
 end
