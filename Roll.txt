@@ -53,9 +53,12 @@ local COLORS = {
     goldBright    = Color3.fromRGB(255, 232, 140),
     goldMain      = Color3.fromRGB(224, 176, 64),
     goldDark      = Color3.fromRGB(138, 98, 26),
+    goldStroke    = Color3.fromRGB(200, 160, 66),
     pillBg        = Color3.fromRGB(16, 17, 22),
     pillHandleBg  = Color3.fromRGB(28, 30, 36),
     pillHandleRim = Color3.fromRGB(74, 78, 92),
+    pillPlusBg    = Color3.fromRGB(28, 30, 36),
+    pillPlusRim   = Color3.fromRGB(74, 78, 92),
 }
 
 local STEP_ICONS = {
@@ -132,9 +135,15 @@ local function setSelected(button, selected)
     end
 end
 
--- Render icon sắc nét bằng SVG cục bộ, fallback nếu executor không hỗ trợ
 local function makeSvgAsset(name, svg)
-    local getAsset = getcustomasset or getsynasset or getasset
+    local getAsset = nil
+    if type(getcustomasset) == "function" then
+        getAsset = getcustomasset
+    elseif type(getsynasset) == "function" then
+        getAsset = getsynasset
+    elseif type(getasset) == "function" then
+        getAsset = getasset
+    end
     if type(writefile) ~= "function" or type(getAsset) ~= "function" then
         return nil
     end
@@ -214,7 +223,6 @@ local titleLabel = new("TextLabel", titleBar, {
     TextColor3 = COLORS.text,
     TextSize = 16,
     TextXAlignment = Enum.TextXAlignment.Left,
-    Active = false,
 })
 
 local function makeTitleButton(text, x)
@@ -252,6 +260,18 @@ local body = new("Frame", main, {
 })
 
 -- ================= MINIMIZED PILL =================
+-- Dummy an toàn cho các PART 6 phiên bản cũ (nếu còn tham chiếu)
+local miniHitBtn = new("TextButton", titleBar, {
+    Name = "MiniHit",
+    Position = UDim2.fromOffset(0, 0),
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    Text = "",
+    AutoButtonColor = false,
+    Visible = false,
+    ZIndex = 30,
+})
+
 local miniIcon = new("Frame", titleBar, {
     Name = "MiniIcon",
     BackgroundTransparency = 1,
@@ -274,7 +294,6 @@ if diamondAsset then
         ZIndex = 11,
     })
 else
-    -- Fallback vẽ Frame (xoay đúng cả 2 lớp để lỗ kim cương cùng chiều)
     local dOuter = new("Frame", miniIcon, {
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
@@ -370,6 +389,16 @@ else
     })
     addCorner(pV, 1)
 end
+
+-- Dummy cho tương thích PART 6 cũ
+local miniPlusBox = new("Frame", titleBar, {
+    Name = "MiniPlusDummy",
+    Visible = false,
+    Size = UDim2.fromOffset(1, 1),
+    BackgroundTransparency = 1,
+    Active = false,
+    ZIndex = 1,
+})
 
 local tabBar = new("Frame", body, {
     Name = "TabBar",
@@ -1475,7 +1504,6 @@ do
         sRejoining = false
     end
 end
-lua
 --[[ PART 4B: ROLL CONTROLLER (STYLE + ABILITY) ]]
 
 local function stopAll(message)
@@ -3099,9 +3127,11 @@ local function refreshLayout()
     titleLabel.Visible = not minimized
     minimizeButton.Visible = not minimized
     closeButton.Visible = not minimized
+    if miniHitBtn then miniHitBtn.Visible = minimized end
     miniIcon.Visible = minimized
     miniStatus.Visible = minimized
     miniDragHandle.Visible = minimized
+    if miniPlusBox then miniPlusBox.Visible = false end
 
     if minimized then
         main.ClipsDescendants = false
@@ -3155,6 +3185,10 @@ local function collapseToPill()
     dragMoved = false
     refreshLayout()
     snapNextToCalendar()
+end
+
+if miniHitBtn then
+    miniHitBtn.MouseButton1Click:Connect(expandFromPill)
 end
 
 table.insert(connections, titleBar.InputBegan:Connect(function(input)
