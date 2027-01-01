@@ -9,6 +9,7 @@ local RunService         = game:GetService("RunService")
 local GuiService         = game:GetService("GuiService")
 local TweenService       = game:GetService("TweenService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
+local CoreGui            = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
 while not player do
@@ -23,8 +24,6 @@ local TITLE_HEIGHT   = 36
 local CONTENT_HEIGHT = 220
 local BODY_HEIGHT    = 44 + CONTENT_HEIGHT
 local FULL_HEIGHT    = TITLE_HEIGHT + BODY_HEIGHT
-local MINI_WIDTH     = 176
-local MINI_HEIGHT    = 36
 
 local TAB_GAP   = 4
 local TAB_COUNT = 5
@@ -135,36 +134,7 @@ local function setSelected(button, selected)
     end
 end
 
-local function makeSvgAsset(name, svg)
-    local getAsset = nil
-    if type(getcustomasset) == "function" then
-        getAsset = getcustomasset
-    elseif type(getsynasset) == "function" then
-        getAsset = getsynasset
-    elseif type(getasset) == "function" then
-        getAsset = getasset
-    end
-    if type(writefile) ~= "function" or type(getAsset) ~= "function" then
-        return nil
-    end
-    local fileName = "SlimesRoll_" .. name .. ".svg"
-    local ok = pcall(writefile, fileName, svg)
-    if not ok then return nil end
-    local ok2, uri = pcall(getAsset, fileName)
-    if ok2 and type(uri) == "string" and #uri > 0 then
-        return uri
-    end
-    return nil
-end
-
-local DIAMOND_SVG = [[<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE58A"/><stop offset="0.55" stop-color="#E2AE3C"/><stop offset="1" stop-color="#9E6E1E"/></linearGradient></defs><path d="M24 4 L44 24 L24 44 L4 24 Z" fill="url(#g)" stroke="#FFE58A" stroke-width="1.5" stroke-linejoin="round"/><path d="M24 13 L35 24 L24 35 L13 24 Z" fill="#101116"/></svg>]]
-local PLUS_SVG = [[<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect x="14" y="6" width="4" height="20" rx="2" fill="#F8F8FC"/><rect x="6" y="14" width="20" height="4" rx="2" fill="#F8F8FC"/></svg>]]
-
-local diamondAsset = makeSvgAsset("Diamond", DIAMOND_SVG)
-local plusAsset = makeSvgAsset("Plus", PLUS_SVG)
-
 local closed    = false
-local minimized = false
 local dragging  = false
 local dragMoved = false
 local connections = {}
@@ -259,146 +229,140 @@ local body = new("Frame", main, {
     Size = UDim2.fromOffset(WINDOW_WIDTH, BODY_HEIGHT),
 })
 
--- ================= MINIMIZED PILL =================
--- Dummy an toàn cho các PART 6 phiên bản cũ (nếu còn tham chiếu)
-local miniHitBtn = new("TextButton", titleBar, {
-    Name = "MiniHit",
-    Position = UDim2.fromOffset(0, 0),
-    Size = UDim2.fromScale(1, 1),
-    BackgroundTransparency = 1,
-    Text = "",
-    AutoButtonColor = false,
-    Visible = false,
-    ZIndex = 30,
-})
+-- ================= PILL TOGGLE (thay thế hệ thống thu gọn cũ) =================
+do
+    local TargetMenu = main
+    local guiParent = (gethui and gethui()) or CoreGui or playerGui
 
-local miniIcon = new("Frame", titleBar, {
-    Name = "MiniIcon",
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(12, math.floor((MINI_HEIGHT - 22) / 2)),
-    Size = UDim2.fromOffset(22, 22),
-    Visible = false,
-    Active = false,
-    ZIndex = 10,
-})
+    local oldPill = guiParent:FindFirstChild("OriginalPillToggle")
+    if oldPill then oldPill:Destroy() end
 
-if diamondAsset then
-    new("ImageLabel", miniIcon, {
-        Name = "DiamondImage",
-        BackgroundTransparency = 1,
-        Size = UDim2.fromScale(1, 1),
-        Image = diamondAsset,
-        ImageColor3 = Color3.fromRGB(255, 255, 255),
-        ScaleType = Enum.ScaleType.Fit,
-        Active = false,
-        ZIndex = 11,
-    })
-else
-    local dOuter = new("Frame", miniIcon, {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(12, 12),
-        Rotation = 45,
-        BackgroundColor3 = COLORS.goldMain,
-        Active = false,
-        ZIndex = 11,
-    })
-    addCorner(dOuter, 1)
-    new("UIStroke", dOuter, {
-        Thickness = 1,
-        Color = COLORS.goldBright,
-        Transparency = 0.08,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-    })
-    local dInner = new("Frame", dOuter, {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(6, 6),
-        Rotation = 0,
-        BackgroundColor3 = COLORS.pillBg,
-        Active = false,
-        ZIndex = 12,
-    })
-    addCorner(dInner, 1)
+    local pillGui = Instance.new("ScreenGui")
+    pillGui.Name = "OriginalPillToggle"
+    pillGui.ResetOnSpawn = false
+    pillGui.IgnoreGuiInset = true
+    pillGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    pillGui.DisplayOrder = 250
+    pillGui.Parent = guiParent
+
+    local PillFrame = Instance.new("Frame")
+    PillFrame.Name = "PillToggle"
+    PillFrame.Size = UDim2.new(0, 177, 0, 51)
+    PillFrame.Position = UDim2.new(0.49, -88, 0, 10)
+    PillFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 13)
+    PillFrame.BackgroundTransparency = 0.14
+    PillFrame.BorderSizePixel = 0
+    PillFrame.Parent = pillGui
+
+    local PillCorner = Instance.new("UICorner")
+    PillCorner.CornerRadius = UDim.new(0, 12)
+    PillCorner.Parent = PillFrame
+
+    local PillStroke = Instance.new("UIStroke")
+    PillStroke.Color = Color3.fromRGB(238, 238, 242)
+    PillStroke.Thickness = 1.6
+    PillStroke.Transparency = 0.15
+    PillStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    PillStroke.Parent = PillFrame
+
+    local MoveIcon = Instance.new("ImageLabel")
+    MoveIcon.Name = "MoveIcon"
+    MoveIcon.Size = UDim2.new(0, 20, 0, 20)
+    MoveIcon.Position = UDim2.new(0, 12, 0.5, -10)
+    MoveIcon.BackgroundTransparency = 1
+    MoveIcon.Image = "rbxassetid://10734900011"
+    MoveIcon.ImageColor3 = Color3.fromRGB(205, 210, 220)
+    MoveIcon.Parent = PillFrame
+
+    local PillDivider = Instance.new("Frame")
+    PillDivider.Name = "Divider"
+    PillDivider.Size = UDim2.new(0, 1, 1, 0)
+    PillDivider.Position = UDim2.new(0, 38, 0, 0)
+    PillDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    PillDivider.BackgroundTransparency = 0.72
+    PillDivider.BorderSizePixel = 0
+    PillDivider.Parent = PillFrame
+
+    local CrownIcon = Instance.new("ImageLabel")
+    CrownIcon.Name = "CrownIcon"
+    CrownIcon.Size = UDim2.new(0, 22, 0, 22)
+    CrownIcon.Position = UDim2.new(0, 45, 0.5, -11)
+    CrownIcon.BackgroundTransparency = 1
+    CrownIcon.Image = "rbxassetid://10709818626"
+    CrownIcon.ImageColor3 = Color3.fromRGB(255, 220, 95)
+    CrownIcon.Parent = PillFrame
+
+    local Title = Instance.new("TextLabel")
+    Title.Name = "Title"
+    Title.Size = UDim2.new(1, -76, 1, 0)
+    Title.Position = UDim2.new(0, 72, 0, 0)
+    Title.BackgroundTransparency = 1
+    Title.Font = Enum.Font.GothamMedium
+    Title.Text = "Auto Roll"
+    Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Title.TextSize = 16
+    Title.TextXAlignment = Enum.TextXAlignment.Left
+    Title.Parent = PillFrame
+
+    local ClickBtn = Instance.new("TextButton")
+    ClickBtn.Size = UDim2.new(1, 0, 1, 0)
+    ClickBtn.BackgroundTransparency = 1
+    ClickBtn.Text = ""
+    ClickBtn.Parent = PillFrame
+
+    local pDrag, pInput, pStart, pStartPos
+    local pMoved = false
+
+    ClickBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            pDrag = true
+            pMoved = false
+            pStart = input.Position
+            pStartPos = PillFrame.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    pDrag = false
+                end
+            end)
+        end
+    end)
+
+    ClickBtn.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch then
+            pInput = input
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if input == pInput and pDrag then
+            local delta = input.Position - pStart
+            if delta.Magnitude > 5 then pMoved = true end
+            PillFrame.Position = UDim2.new(
+                pStartPos.X.Scale, pStartPos.X.Offset + delta.X,
+                pStartPos.Y.Scale, pStartPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    local pillTweenInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+    ClickBtn.MouseButton1Click:Connect(function()
+        if pMoved then return end
+        TargetMenu.Visible = not TargetMenu.Visible
+        TweenService:Create(PillStroke, pillTweenInfo, {
+            Transparency = TargetMenu.Visible and 0.15 or 0.55
+        }):Play()
+    end)
+
+    TargetMenu:GetPropertyChangedSignal("Visible"):Connect(function()
+        TweenService:Create(PillStroke, pillTweenInfo, {
+            Transparency = TargetMenu.Visible and 0.15 or 0.55
+        }):Play()
+    end)
 end
-
-local miniStatus = new("TextLabel", titleBar, {
-    Name = "MiniStatus",
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(38, 0),
-    Size = UDim2.fromOffset(MINI_WIDTH - 38 - 36, MINI_HEIGHT),
-    Font = Enum.Font.GothamBold,
-    Text = "Auto Roll",
-    TextColor3 = COLORS.text,
-    TextSize = 14,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Center,
-    Visible = false,
-    Active = false,
-    ZIndex = 10,
-})
-
-local miniDragHandle = new("Frame", titleBar, {
-    Name = "MiniDragHandle",
-    AnchorPoint = Vector2.new(1, 0.5),
-    Position = UDim2.new(1, -5, 0.5, 0),
-    Size = UDim2.fromOffset(26, 26),
-    BackgroundColor3 = COLORS.pillHandleBg,
-    Visible = false,
-    Active = false,
-    ZIndex = 10,
-})
-addCorner(miniDragHandle, 7)
-new("UIStroke", miniDragHandle, {
-    Thickness = 1,
-    Color = COLORS.pillHandleRim,
-    Transparency = 0.3,
-    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-})
-
-if plusAsset then
-    new("ImageLabel", miniDragHandle, {
-        Name = "PlusImage",
-        BackgroundTransparency = 1,
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(16, 16),
-        Image = plusAsset,
-        ImageColor3 = Color3.fromRGB(248, 248, 252),
-        ScaleType = Enum.ScaleType.Fit,
-        Active = false,
-        ZIndex = 11,
-    })
-else
-    local pH = new("Frame", miniDragHandle, {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(10, 2),
-        BackgroundColor3 = COLORS.text,
-        Active = false,
-        ZIndex = 11,
-    })
-    addCorner(pH, 1)
-    local pV = new("Frame", miniDragHandle, {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(2, 10),
-        BackgroundColor3 = COLORS.text,
-        Active = false,
-        ZIndex = 11,
-    })
-    addCorner(pV, 1)
-end
-
--- Dummy cho tương thích PART 6 cũ
-local miniPlusBox = new("Frame", titleBar, {
-    Name = "MiniPlusDummy",
-    Visible = false,
-    Size = UDim2.fromOffset(1, 1),
-    BackgroundTransparency = 1,
-    Active = false,
-    ZIndex = 1,
-})
+-- ================= END PILL TOGGLE =================
 
 local tabBar = new("Frame", body, {
     Name = "TabBar",
@@ -2943,11 +2907,37 @@ new("TextLabel", settingPage, {
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local dataBackNowBtn = makeButton(settingPage, 0, 178, 276, 28, "Data Back Ngay", {
+-- Nút Data Back Ngay: text bên trái, icon con trỏ bên phải
+local dataBackNowBtn = makeButton(settingPage, 0, 178, 276, 28, "", {
     bold = true,
     size = 12,
     primary = true,
 })
+
+new("TextLabel", dataBackNowBtn, {
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(12, 0),
+    Size = UDim2.new(1, -44, 1, 0),
+    Font = Enum.Font.GothamBold,
+    Text = "Data Back Ngay",
+    TextColor3 = COLORS.accentText,
+    TextSize = 12,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Center,
+    ZIndex = 2,
+})
+
+new("ImageLabel", dataBackNowBtn, {
+    BackgroundTransparency = 1,
+    AnchorPoint = Vector2.new(1, 0.5),
+    Position = UDim2.new(1, -10, 0.5, 0),
+    Size = UDim2.fromOffset(18, 18),
+    Image = "rbxassetid://10734898355",
+    ImageColor3 = COLORS.accentText,
+    ScaleType = Enum.ScaleType.Fit,
+    ZIndex = 2,
+})
+
 dataBackNowBtn.MouseButton1Click:Connect(function()
     closeDropdown()
     forceDataBackNow()
@@ -3011,14 +3001,6 @@ end
 local dragStartMouse = Vector2.new(0, 0)
 local dragStartPos   = Vector2.new(0, 0)
 
-local function currentWidth()
-    return minimized and MINI_WIDTH or WINDOW_WIDTH
-end
-
-local function currentHeight()
-    return minimized and MINI_HEIGHT or FULL_HEIGHT
-end
-
 local function getWindowPixelPos()
     local area = screenGui.AbsoluteSize
     return Vector2.new(
@@ -3029,8 +3011,8 @@ end
 
 local function clampWindow(pos)
     local area = screenGui.AbsoluteSize
-    local x = math.clamp(pos.X, 0, math.max(0, area.X - currentWidth()))
-    local y = math.clamp(pos.Y, 0, math.max(0, area.Y - currentHeight()))
+    local x = math.clamp(pos.X, 0, math.max(0, area.X - WINDOW_WIDTH))
+    local y = math.clamp(pos.Y, 0, math.max(0, area.Y - FULL_HEIGHT))
     main.Position = UDim2.fromOffset(x, y)
 end
 
@@ -3042,167 +3024,16 @@ local function centerFullWindow()
     )
 end
 
-local function findCalendarAnchor()
-    local area = screenGui.AbsoluteSize
-    local limitRight = math.min(area.X * 0.44, 520)
-    local candidates = {}
-
-    local function scan(root)
-        if not root then return end
-        for _, obj in ipairs(root:GetDescendants()) do
-            if obj:IsA("GuiObject") and obj.Visible
-                and not obj:IsDescendantOf(screenGui)
-                and not obj:IsDescendantOf(toastGui) then
-                local ap = obj.AbsolutePosition
-                local sz = obj.AbsoluteSize
-                local right = ap.X + sz.X
-                if ap.Y >= 0 and ap.Y <= 86
-                    and sz.X >= 30 and sz.X <= 60
-                    and sz.Y >= 30 and sz.Y <= 60
-                    and ap.X >= 0 and right <= limitRight then
-                    local isCal = false
-                    local nm = obj.Name:lower()
-                    if nm:find("calendar", 1, true) or nm:find("cal", 1, true)
-                        or nm:find("lich", 1, true) or nm:find("event", 1, true) then
-                        isCal = true
-                    end
-                    if not isCal then
-                        for _, ch in ipairs(obj:GetDescendants()) do
-                            if ch:IsA("TextLabel") or ch:IsA("TextButton") then
-                                local tx = tostring(ch.Text or ""):lower()
-                                if tx:find("calendar", 1, true) or tx:find("lịch", 1, true) then
-                                    isCal = true
-                                    break
-                                end
-                            end
-                        end
-                    end
-                    candidates[#candidates + 1] = {
-                        x = ap.X, y = ap.Y, w = sz.X, h = sz.Y,
-                        right = right, isCal = isCal,
-                    }
-                end
-            end
-        end
-    end
-
-    scan(playerGui)
-    pcall(function()
-        local cg = game:GetService("CoreGui")
-        scan(cg)
-    end)
-
-    if #candidates == 0 then return nil end
-
-    for _, c in ipairs(candidates) do
-        if c.isCal then return c end
-    end
-
-    table.sort(candidates, function(a, b) return a.right > b.right end)
-    return candidates[1]
-end
-
-local function snapNextToCalendar()
-    local area = screenGui.AbsoluteSize
-    local anchor = findCalendarAnchor()
-    local x, y
-    if anchor then
-        x = anchor.right + 8
-        y = anchor.y + (anchor.h - MINI_HEIGHT) / 2
-    else
-        x = math.floor(area.X * 0.375)
-        y = 12
-    end
-    x = math.clamp(x, 6, math.max(6, area.X - MINI_WIDTH - 6))
-    y = math.clamp(y, 4, math.max(4, area.Y - MINI_HEIGHT - 4))
-    main.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
-end
-
-local function refreshLayout()
-    local w, h = currentWidth(), currentHeight()
-    main.Size = UDim2.fromOffset(w, h)
-    titleBar.Size = UDim2.fromOffset(w, h)
-    body.Visible = not minimized
-    divider.Visible = not minimized
-    titleLabel.Visible = not minimized
-    minimizeButton.Visible = not minimized
-    closeButton.Visible = not minimized
-    if miniHitBtn then miniHitBtn.Visible = minimized end
-    miniIcon.Visible = minimized
-    miniStatus.Visible = minimized
-    miniDragHandle.Visible = minimized
-    if miniPlusBox then miniPlusBox.Visible = false end
-
-    if minimized then
-        main.ClipsDescendants = false
-        mainCorner.CornerRadius = UDim.new(0, math.floor(MINI_HEIGHT / 2))
-        main.BackgroundColor3 = COLORS.pillBg
-        if mainStrokeGrad then
-            mainStrokeGrad.Enabled = true
-            mainStrokeGrad.Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, COLORS.goldBright),
-                ColorSequenceKeypoint.new(0.55, COLORS.goldMain),
-                ColorSequenceKeypoint.new(1, COLORS.goldDark),
-            })
-            mainStrokeGrad.Rotation = 135
-        end
-        if mainStroke then
-            mainStroke.Transparency = 0.06
-            mainStroke.Thickness = 1
-        end
-    else
-        main.ClipsDescendants = true
-        mainCorner.CornerRadius = UDim.new(0, 12)
-        main.BackgroundColor3 = COLORS.background
-        if mainStrokeGrad then
-            mainStrokeGrad.Enabled = true
-            mainStrokeGrad.Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, COLORS.rimBright),
-                ColorSequenceKeypoint.new(0.5, COLORS.stroke),
-                ColorSequenceKeypoint.new(1, COLORS.rimDim),
-            })
-            mainStrokeGrad.Rotation = 90
-        end
-        if mainStroke then
-            mainStroke.Transparency = 0.25
-            mainStroke.Thickness = 1
-        end
-    end
-end
-
-local function expandFromPill()
-    if not minimized then return end
-    closeDropdown()
-    minimized = false
-    dragMoved = false
-    refreshLayout()
-    centerFullWindow()
-end
-
-local function collapseToPill()
-    closeDropdown()
-    minimized = true
-    dragMoved = false
-    refreshLayout()
-    snapNextToCalendar()
-end
-
-if miniHitBtn then
-    miniHitBtn.MouseButton1Click:Connect(expandFromPill)
-end
-
 table.insert(connections, titleBar.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-        if not minimized then
-            local target = input.Target
-            if target and (
-                target == minimizeButton or target == closeButton
-                or target:IsDescendantOf(minimizeButton)
-                or target:IsDescendantOf(closeButton)
-            ) then
-                return
-            end
+        local target = input.Target
+        if target and (
+            target == minimizeButton or target == closeButton
+            or target:IsDescendantOf(minimizeButton)
+            or target:IsDescendantOf(closeButton)
+        ) then
+            return
         end
         dragging = true
         dragMoved = false
@@ -3230,13 +3061,8 @@ table.insert(connections, UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
         if dragging then
-            local wasMinimized = minimized
-            local wasMoved = dragMoved
             dragging = false
             dragMoved = false
-            if wasMinimized and not wasMoved then
-                expandFromPill()
-            end
         end
     end
 end))
@@ -3255,7 +3081,11 @@ closeButton.MouseLeave:Connect(function()
     TweenService:Create(closeButton, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.field}):Play()
 end)
 
-minimizeButton.MouseButton1Click:Connect(collapseToPill)
+-- Minimize: ẩn menu; pill toggle sẽ bật lại
+minimizeButton.MouseButton1Click:Connect(function()
+    closeDropdown()
+    main.Visible = false
+end)
 
 local function closeMenu()
     closed = true
@@ -3268,6 +3098,9 @@ local function closeMenu()
     end
     connections = {}
     screenGui:Destroy()
+    local pg = (gethui and gethui()) or CoreGui or playerGui
+    local pill = pg:FindFirstChild("OriginalPillToggle")
+    if pill then pill:Destroy() end
 end
 
 closeButton.MouseButton1Click:Connect(closeMenu)
@@ -3278,11 +3111,7 @@ local function watchCamera()
     local camera = workspace.CurrentCamera
     if camera then
         cameraConn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-            if minimized then
-                snapNextToCalendar()
-            else
-                clampWindow(getWindowPixelPos())
-            end
+            clampWindow(getWindowPixelPos())
         end)
     end
 end
@@ -3290,5 +3119,4 @@ watchCamera()
 table.insert(connections, workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera))
 
 showTab("Styles")
-refreshLayout()
 centerFullWindow()
