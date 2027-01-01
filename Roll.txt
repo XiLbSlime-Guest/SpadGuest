@@ -229,7 +229,7 @@ local body = new("Frame", main, {
     Size = UDim2.fromOffset(WINDOW_WIDTH, BODY_HEIGHT),
 })
 
--- ================= PILL TOGGLE (thay thế hệ thống thu gọn cũ) =================
+-- ================= PILL TOGGLE (chỉ hiện khi menu ẩn) =================
 do
     local TargetMenu = main
     local guiParent = (gethui and gethui()) or CoreGui or playerGui
@@ -243,6 +243,7 @@ do
     pillGui.IgnoreGuiInset = true
     pillGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     pillGui.DisplayOrder = 250
+    pillGui.Enabled = false        -- ẨN LÚC ĐẦU — chỉ hiện khi bấm dấu -
     pillGui.Parent = guiParent
 
     local PillFrame = Instance.new("Frame")
@@ -255,11 +256,11 @@ do
     PillFrame.Parent = pillGui
 
     local PillCorner = Instance.new("UICorner")
-    PillCorner.CornerRadius = UDim.new(0, 12)
+    PillCorner.CornerRadius = UDim.new(1, 0)   -- CAPSULE: bo tròn hết 2 đầu như ảnh
     PillCorner.Parent = PillFrame
 
     local PillStroke = Instance.new("UIStroke")
-    PillStroke.Color = Color3.fromRGB(238, 238, 242)
+    PillStroke.Color = Color3.fromRGB(238, 238, 242)   -- viền trắng xám như bản cũ
     PillStroke.Thickness = 1.6
     PillStroke.Transparency = 0.15
     PillStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -268,7 +269,7 @@ do
     local MoveIcon = Instance.new("ImageLabel")
     MoveIcon.Name = "MoveIcon"
     MoveIcon.Size = UDim2.new(0, 20, 0, 20)
-    MoveIcon.Position = UDim2.new(0, 12, 0.5, -10)
+    MoveIcon.Position = UDim2.new(0, 22, 0.5, -10)
     MoveIcon.BackgroundTransparency = 1
     MoveIcon.Image = "rbxassetid://10734900011"
     MoveIcon.ImageColor3 = Color3.fromRGB(205, 210, 220)
@@ -276,8 +277,8 @@ do
 
     local PillDivider = Instance.new("Frame")
     PillDivider.Name = "Divider"
-    PillDivider.Size = UDim2.new(0, 1, 1, 0)
-    PillDivider.Position = UDim2.new(0, 38, 0, 0)
+    PillDivider.Size = UDim2.new(0, 1, 1, -10)
+    PillDivider.Position = UDim2.new(0, 46, 0, 5)
     PillDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
     PillDivider.BackgroundTransparency = 0.72
     PillDivider.BorderSizePixel = 0
@@ -286,7 +287,7 @@ do
     local CrownIcon = Instance.new("ImageLabel")
     CrownIcon.Name = "CrownIcon"
     CrownIcon.Size = UDim2.new(0, 22, 0, 22)
-    CrownIcon.Position = UDim2.new(0, 45, 0.5, -11)
+    CrownIcon.Position = UDim2.new(0, 52, 0.5, -11)
     CrownIcon.BackgroundTransparency = 1
     CrownIcon.Image = "rbxassetid://10709818626"
     CrownIcon.ImageColor3 = Color3.fromRGB(255, 220, 95)
@@ -294,8 +295,8 @@ do
 
     local Title = Instance.new("TextLabel")
     Title.Name = "Title"
-    Title.Size = UDim2.new(1, -76, 1, 0)
-    Title.Position = UDim2.new(0, 72, 0, 0)
+    Title.Size = UDim2.new(1, -80, 1, 0)
+    Title.Position = UDim2.new(0, 76, 0, 0)
     Title.BackgroundTransparency = 1
     Title.Font = Enum.Font.GothamMedium
     Title.Text = "Auto Roll"
@@ -346,20 +347,15 @@ do
         end
     end)
 
-    local pillTweenInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-
+    -- Bấm pill -> hiện menu
     ClickBtn.MouseButton1Click:Connect(function()
         if pMoved then return end
-        TargetMenu.Visible = not TargetMenu.Visible
-        TweenService:Create(PillStroke, pillTweenInfo, {
-            Transparency = TargetMenu.Visible and 0.15 or 0.55
-        }):Play()
+        TargetMenu.Visible = true
     end)
 
+    -- Tự đồng bộ: main ẩn -> pill hiện / main hiện -> pill ẩn
     TargetMenu:GetPropertyChangedSignal("Visible"):Connect(function()
-        TweenService:Create(PillStroke, pillTweenInfo, {
-            Transparency = TargetMenu.Visible and 0.15 or 0.55
-        }):Play()
+        pillGui.Enabled = not TargetMenu.Visible
     end)
 end
 -- ================= END PILL TOGGLE =================
