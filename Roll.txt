@@ -23,31 +23,37 @@ local TITLE_HEIGHT   = 36
 local CONTENT_HEIGHT = 220
 local BODY_HEIGHT    = 44 + CONTENT_HEIGHT
 local FULL_HEIGHT    = TITLE_HEIGHT + BODY_HEIGHT
+local MINI_WIDTH     = 176
+local MINI_HEIGHT    = 38
 
 local TAB_GAP   = 4
 local TAB_COUNT = 5
 local TAB_WIDTH = math.floor((276 - TAB_GAP * (TAB_COUNT - 1)) / TAB_COUNT)
 
 local COLORS = {
-    outerEdge   = Color3.fromRGB(34, 37, 46),
-    outerCrest  = Color3.fromRGB(46, 50, 62),
-    background  = Color3.fromRGB(28, 30, 38),
-    panel       = Color3.fromRGB(36, 39, 49),
-    field       = Color3.fromRGB(48, 52, 64),
-    elevated    = Color3.fromRGB(60, 65, 79),
-    control     = Color3.fromRGB(22, 24, 31),
-    switchOff   = Color3.fromRGB(52, 56, 68),
-    stroke      = Color3.fromRGB(78, 84, 102),
-    rimBright   = Color3.fromRGB(148, 154, 174),
-    rimDim      = Color3.fromRGB(46, 50, 62),
+    outerEdge   = Color3.fromRGB(16, 17, 22),
+    outerCrest  = Color3.fromRGB(32, 34, 42),
+    background  = Color3.fromRGB(18, 19, 24),
+    panel       = Color3.fromRGB(24, 26, 32),
+    field       = Color3.fromRGB(34, 37, 45),
+    elevated    = Color3.fromRGB(46, 50, 60),
+    control     = Color3.fromRGB(15, 16, 21),
+    switchOff   = Color3.fromRGB(40, 43, 52),
+    stroke      = Color3.fromRGB(58, 62, 74),
+    rimBright   = Color3.fromRGB(124, 128, 144),
+    rimDim      = Color3.fromRGB(30, 32, 40),
     text        = Color3.fromRGB(248, 248, 252),
-    muted       = Color3.fromRGB(166, 170, 186),
-    iconIdle    = Color3.fromRGB(178, 182, 196),
+    muted       = Color3.fromRGB(152, 156, 172),
+    iconIdle    = Color3.fromRGB(166, 170, 186),
     accent      = Color3.fromRGB(248, 248, 252),
-    accentText  = Color3.fromRGB(28, 30, 38),
-    danger      = Color3.fromRGB(176, 52, 62),
-    hoverLight  = Color3.fromRGB(228, 230, 238),
-    hoverDark   = Color3.fromRGB(74, 80, 96),
+    accentText  = Color3.fromRGB(18, 19, 24),
+    danger      = Color3.fromRGB(172, 46, 56),
+    hoverLight  = Color3.fromRGB(222, 224, 234),
+    hoverDark   = Color3.fromRGB(62, 66, 80),
+    goldBright  = Color3.fromRGB(255, 224, 118),
+    goldMain    = Color3.fromRGB(236, 184, 58),
+    goldDark    = Color3.fromRGB(148, 104, 26),
+    goldStroke  = Color3.fromRGB(196, 156, 62),
 }
 
 local STEP_ICONS = {
@@ -90,7 +96,7 @@ local function new(className, parent, props)
 end
 
 local function addCorner(parent, radius)
-    new("UICorner", parent, {CornerRadius = UDim.new(0, radius)})
+    return new("UICorner", parent, {CornerRadius = UDim.new(0, radius)})
 end
 
 local function addRimStroke(inst, transparency)
@@ -162,8 +168,8 @@ local main = new("Frame", screenGui, {
     Size = UDim2.fromOffset(WINDOW_WIDTH, FULL_HEIGHT),
     BackgroundColor3 = COLORS.background,
 })
-addCorner(main, 12)
-addRimStroke(main, 0.25)
+local mainCorner = addCorner(main, 12)
+local mainStroke, mainStrokeGrad = addRimStroke(main, 0.25)
 
 local titleBar = new("Frame", main, {
     Name = "TitleBar",
@@ -171,7 +177,8 @@ local titleBar = new("Frame", main, {
     Size = UDim2.fromOffset(WINDOW_WIDTH, TITLE_HEIGHT),
 })
 
-new("TextLabel", titleBar, {
+local titleLabel = new("TextLabel", titleBar, {
+    Name = "TitleLabel",
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(12, 0),
     Size = UDim2.fromOffset(130, TITLE_HEIGHT),
@@ -182,16 +189,65 @@ new("TextLabel", titleBar, {
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local miniStatus = new("TextLabel", titleBar, {
+-- Cụm icon kim cương vẽ bằng UI (không dùng chữ ◆ thô)
+local miniIcon = new("Frame", titleBar, {
+    Name = "MiniIcon",
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(112, 0),
-    Size = UDim2.fromOffset(116, TITLE_HEIGHT),
-    Font = Enum.Font.GothamMedium,
-    Text = "",
-    TextColor3 = COLORS.muted,
-    TextSize = 12,
+    Position = UDim2.fromOffset(14, 8),
+    Size = UDim2.fromOffset(22, 22),
+    Visible = false,
+})
+
+local diamondOuter = new("Frame", miniIcon, {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(13, 13),
+    Rotation = 45,
+    BackgroundColor3 = COLORS.goldMain,
+})
+addCorner(diamondOuter, 2)
+local dOuterStroke = new("UIStroke", diamondOuter, {
+    Thickness = 1,
+    Color = COLORS.goldBright,
+    Transparency = 0.15,
+    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+})
+local dOuterGrad = new("UIGradient", diamondOuter, {
+    Rotation = 135,
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, COLORS.goldBright),
+        ColorSequenceKeypoint.new(0.55, COLORS.goldMain),
+        ColorSequenceKeypoint.new(1, COLORS.goldDark),
+    }),
+})
+
+local diamondInner = new("Frame", diamondOuter, {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(6, 6),
+    Rotation = 0,
+    BackgroundColor3 = COLORS.background,
+})
+addCorner(diamondInner, 1)
+new("UIStroke", diamondInner, {
+    Thickness = 1,
+    Color = COLORS.goldDark,
+    Transparency = 0.25,
+    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+})
+
+local miniStatus = new("TextLabel", titleBar, {
+    Name = "MiniStatus",
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(40, 0),
+    Size = UDim2.fromOffset(98, MINI_HEIGHT),
+    Font = Enum.Font.GothamBold,
+    Text = "Auto Roll",
+    TextColor3 = COLORS.text,
+    TextSize = 14,
     TextTruncate = Enum.TextTruncate.AtEnd,
     TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Center,
     Visible = false,
 })
 
@@ -214,7 +270,7 @@ end
 local minimizeButton = makeTitleButton("-", WINDOW_WIDTH - 64)
 local closeButton    = makeTitleButton("×", WINDOW_WIDTH - 34)
 
-new("Frame", main, {
+local divider = new("Frame", main, {
     Name = "Divider",
     BackgroundColor3 = COLORS.rimBright,
     BackgroundTransparency = 0.72,
@@ -300,7 +356,7 @@ local toastContainer = new("Frame", toastGui, {
     BackgroundTransparency = 1,
     AnchorPoint = Vector2.new(1, 1),
     Position = UDim2.new(1, -20, 1, -20),
-    Size = UDim2.new(0, 350, 0, 0),
+    Size = UDim2.new(0, 300, 0, 0),
     AutomaticSize = Enum.AutomaticSize.Y,
 })
 
@@ -309,7 +365,7 @@ new("UIListLayout", toastContainer, {
     HorizontalAlignment = Enum.HorizontalAlignment.Right,
     VerticalAlignment = Enum.VerticalAlignment.Bottom,
     SortOrder = Enum.SortOrder.LayoutOrder,
-    Padding = UDim.new(0, 10),
+    Padding = UDim.new(0, 8),
 })
 
 local toastOrder = 0
@@ -349,27 +405,27 @@ local function notify(title, content, duration)
     })
 
     new("UIPadding", card, {
-        PaddingTop = UDim.new(0, 16),
-        PaddingBottom = UDim.new(0, 16),
-        PaddingLeft = UDim.new(0, 18),
-        PaddingRight = UDim.new(0, 18),
+        PaddingTop = UDim.new(0, 12),
+        PaddingBottom = UDim.new(0, 12),
+        PaddingLeft = UDim.new(0, 14),
+        PaddingRight = UDim.new(0, 14),
     })
 
     new("UIListLayout", card, {
         FillDirection = Enum.FillDirection.Vertical,
         SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 6),
+        Padding = UDim.new(0, 4),
     })
 
     local titleLbl = new("TextLabel", card, {
         LayoutOrder = 1,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 22),
+        Size = UDim2.new(1, 0, 0, 20),
         Font = Enum.Font.GothamBold,
         Text = tostring(title or ""),
         TextColor3 = COLORS.text,
         TextTransparency = 1,
-        TextSize = 17,
+        TextSize = 15,
         TextXAlignment = Enum.TextXAlignment.Left,
     })
 
@@ -382,7 +438,7 @@ local function notify(title, content, duration)
         Text = tostring(content or ""),
         TextColor3 = COLORS.muted,
         TextTransparency = 1,
-        TextSize = 15,
+        TextSize = 13,
         TextWrapped = true,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Top,
@@ -2840,8 +2896,12 @@ end
 local dragStartMouse = Vector2.new(0, 0)
 local dragStartPos   = Vector2.new(0, 0)
 
+local function currentWidth()
+    return minimized and MINI_WIDTH or WINDOW_WIDTH
+end
+
 local function currentHeight()
-    return minimized and TITLE_HEIGHT or FULL_HEIGHT
+    return minimized and MINI_HEIGHT or FULL_HEIGHT
 end
 
 local function getWindowPixelPos()
@@ -2854,16 +2914,72 @@ end
 
 local function clampWindow(pos)
     local area = screenGui.AbsoluteSize
-    local x = math.clamp(pos.X, 0, math.max(0, area.X - WINDOW_WIDTH))
+    local x = math.clamp(pos.X, 0, math.max(0, area.X - currentWidth()))
     local y = math.clamp(pos.Y, 0, math.max(0, area.Y - currentHeight()))
     main.Position = UDim2.fromOffset(x, y)
 end
 
+local function snapTopCenter()
+    local area = screenGui.AbsoluteSize
+    local topY = 54
+    pcall(function()
+        local inset = GuiService:GetGuiInset()
+        if inset and inset.Y then
+            topY = math.max(inset.Y + 12, 48)
+        end
+    end)
+    main.Position = UDim2.fromOffset(
+        math.floor((area.X - MINI_WIDTH) / 2),
+        math.floor(topY)
+    )
+end
+
+local function centerFullWindow()
+    local area = screenGui.AbsoluteSize
+    main.Position = UDim2.fromOffset(
+        math.floor((area.X - WINDOW_WIDTH) / 2),
+        math.floor((area.Y - FULL_HEIGHT) / 2)
+    )
+end
+
 local function refreshLayout()
-    main.Size = UDim2.fromOffset(WINDOW_WIDTH, currentHeight())
+    local w, h = currentWidth(), currentHeight()
+    main.Size = UDim2.fromOffset(w, h)
+    titleBar.Size = UDim2.fromOffset(w, h)
     body.Visible = not minimized
+    divider.Visible = not minimized
+    titleLabel.Visible = not minimized
+    closeButton.Visible = not minimized
+    miniIcon.Visible = minimized
     miniStatus.Visible = minimized
-    minimizeButton.Text = minimized and "+" or "-"
+
+    if minimized then
+        mainCorner.CornerRadius = UDim.new(1, 0)
+        minimizeButton.Position = UDim2.fromOffset(MINI_WIDTH - 32, 7)
+        minimizeButton.Size = UDim2.fromOffset(24, 24)
+        minimizeButton.Text = "+"
+        main.BackgroundColor3 = COLORS.control
+        if mainStrokeGrad then
+            mainStrokeGrad.Enabled = false
+        end
+        if mainStroke then
+            mainStroke.Color = COLORS.goldStroke
+            mainStroke.Transparency = 0.25
+        end
+    else
+        mainCorner.CornerRadius = UDim.new(0, 12)
+        minimizeButton.Position = UDim2.fromOffset(WINDOW_WIDTH - 64, 5)
+        minimizeButton.Size = UDim2.fromOffset(26, 26)
+        minimizeButton.Text = "-"
+        main.BackgroundColor3 = COLORS.background
+        if mainStrokeGrad then
+            mainStrokeGrad.Enabled = true
+        end
+        if mainStroke then
+            mainStroke.Color = Color3.fromRGB(255, 255, 255)
+            mainStroke.Transparency = 0.25
+        end
+    end
 end
 
 table.insert(connections, titleBar.InputBegan:Connect(function(input)
@@ -2914,9 +3030,14 @@ closeButton.MouseLeave:Connect(function()
 end)
 
 minimizeButton.MouseButton1Click:Connect(function()
+    closeDropdown()
     minimized = not minimized
     refreshLayout()
-    clampWindow(getWindowPixelPos())
+    if minimized then
+        snapTopCenter()
+    else
+        centerFullWindow()
+    end
 end)
 
 local function closeMenu()
@@ -2949,3 +3070,4 @@ table.insert(connections, workspace:GetPropertyChangedSignal("CurrentCamera"):Co
 
 showTab("Styles")
 refreshLayout()
+centerFullWindow()
