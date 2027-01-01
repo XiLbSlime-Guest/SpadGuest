@@ -20,7 +20,7 @@ local genv      = (type(getgenv) == "function" and getgenv()) or _G
 
 local WINDOW_WIDTH   = 300
 local TITLE_HEIGHT   = 36
-local CONTENT_HEIGHT = 220
+local CONTENT_HEIGHT = 270
 local BODY_HEIGHT    = 44 + CONTENT_HEIGHT
 local FULL_HEIGHT    = TITLE_HEIGHT + BODY_HEIGHT
 
@@ -297,8 +297,8 @@ local toastContainer = new("Frame", toastGui, {
     Name = "ToastContainer",
     BackgroundTransparency = 1,
     AnchorPoint = Vector2.new(1, 1),
-    Position = UDim2.new(1, -16, 1, -16),
-    Size = UDim2.new(0, 290, 0, 0),
+    Position = UDim2.new(1, -20, 1, -20),
+    Size = UDim2.new(0, 350, 0, 0),
     AutomaticSize = Enum.AutomaticSize.Y,
 })
 
@@ -307,7 +307,7 @@ new("UIListLayout", toastContainer, {
     HorizontalAlignment = Enum.HorizontalAlignment.Right,
     VerticalAlignment = Enum.VerticalAlignment.Bottom,
     SortOrder = Enum.SortOrder.LayoutOrder,
-    Padding = UDim.new(0, 8),
+    Padding = UDim.new(0, 10),
 })
 
 local toastOrder = 0
@@ -337,7 +337,7 @@ local function notify(title, content, duration)
         BackgroundTransparency = 1,
         ClipsDescendants = false,
     })
-    addCorner(card, 8)
+    addCorner(card, 10)
 
     local stroke = new("UIStroke", card, {
         Color = COLORS.rimBright,
@@ -347,27 +347,27 @@ local function notify(title, content, duration)
     })
 
     new("UIPadding", card, {
-        PaddingTop = UDim.new(0, 12),
-        PaddingBottom = UDim.new(0, 12),
-        PaddingLeft = UDim.new(0, 14),
-        PaddingRight = UDim.new(0, 14),
+        PaddingTop = UDim.new(0, 16),
+        PaddingBottom = UDim.new(0, 16),
+        PaddingLeft = UDim.new(0, 18),
+        PaddingRight = UDim.new(0, 18),
     })
 
     new("UIListLayout", card, {
         FillDirection = Enum.FillDirection.Vertical,
         SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 4),
+        Padding = UDim.new(0, 6),
     })
 
     local titleLbl = new("TextLabel", card, {
         LayoutOrder = 1,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 18),
+        Size = UDim2.new(1, 0, 0, 22),
         Font = Enum.Font.GothamBold,
         Text = tostring(title or ""),
         TextColor3 = COLORS.text,
         TextTransparency = 1,
-        TextSize = 14,
+        TextSize = 17,
         TextXAlignment = Enum.TextXAlignment.Left,
     })
 
@@ -380,7 +380,7 @@ local function notify(title, content, duration)
         Text = tostring(content or ""),
         TextColor3 = COLORS.muted,
         TextTransparency = 1,
-        TextSize = 12,
+        TextSize = 15,
         TextWrapped = true,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Top,
@@ -980,7 +980,7 @@ local function forceDataBackNow()
         end
     end)
 end
---[[ PART 4: SOURCE AUTO SEASON + TOKEN ROLL + ROLL CONTROLLER + AUTO DAILY + UI HELPERS ]]
+--[[ PART 4A: SOURCE AUTO SEASON + TOKEN ROLL ]]
 
 local Season = {}
 
@@ -1269,15 +1269,10 @@ do
             if not after then
                 CFG.season.token = false
                 saveCfg(true)
+                refreshStartBtn()
                 notify("Token Roll", "Out of tokens / unchanged after " .. rolls .. " rolls: rejoining to save.", 4)
                 task.wait(2)
                 sRejoin(my, false)
-                sStopped = true
-                gen = gen + 1
-                sRejoining = false
-                run.kind = nil
-                run.token = run.token + 1
-                refreshStartBtn()
                 return
             elseif after > before then
                 rolls = rolls + 1
@@ -1316,6 +1311,10 @@ do
         local my = gen
         task.spawn(function()
             while ok(my) do
+                if not CFG.season.token then
+                    sStopped = true
+                    break
+                end
                 local success, err = pcall(runTokenCycle, my)
                 if not success then warn("[Token Roll]", err) end
                 while sRejoining and ok(my) do
@@ -1332,6 +1331,7 @@ do
         sRejoining = false
     end
 end
+--[[ PART 4B: ROLL CONTROLLER (STYLE + ABILITY) ]]
 
 local function stopAll(message)
     run.kind = nil
@@ -1429,8 +1429,8 @@ local function runSpin(kind, my)
     end
     endCycle(my, K.title, rolls, outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match"))
 end
+--[[ PART 4C: AUTO DAILY (FROM SOURCE) ]]
 
--- ===================== AUTO DAILY (from source) =====================
 local function findTaskList()
     local pg = player:FindFirstChild("PlayerGui")
     if not pg then return nil end
@@ -2003,6 +2003,7 @@ local function runDaily(my)
 
     endCycle(my, "Daily", rolls, outOfRerolls and "Out of rerolls" or ("Rerolled " .. rolls .. " times with no match"))
 end
+--[[ PART 4D: STARTKIND + UI HELPERS ]]
 
 local function startKind(kind)
     userStopped = false
@@ -2474,12 +2475,12 @@ local function applyDailyPreset(preset)
     saveCfg()
 end
 
-local _, updatePresetUI = makeDropdown(dailyPage, 0, 14, 276, presetOptions, CFG.daily.preset, applyDailyPreset)
+local _, updatePresetUI = makeDropdown(dailyPage, 0, 16, 276, presetOptions, CFG.daily.preset, applyDailyPreset)
 dailyUI.presetDropdown = updatePresetUI
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 44),
+    Position = UDim2.fromOffset(0, 50),
     Size = UDim2.fromOffset(276, 14),
     Font = Enum.Font.GothamMedium,
     Text = "Target Daily (Yen / Gem / MasterySkip)",
@@ -2488,7 +2489,7 @@ new("TextLabel", dailyPage, {
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local dailyTargetBox = makeInputBox(dailyPage, 0, 58, 276, 24, CFG.daily.target, "MasterySkip, Gem")
+local dailyTargetBox = makeInputBox(dailyPage, 0, 64, 276, 24, CFG.daily.target, "MasterySkip, Gem")
 dailyUI.targetBox = dailyTargetBox
 dailyTargetBox.FocusLost:Connect(function()
     CFG.daily.target = dailyTargetBox.Text
@@ -2505,7 +2506,7 @@ end)
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 86),
+    Position = UDim2.fromOffset(0, 96),
     Size = UDim2.fromOffset(120, 14),
     Font = Enum.Font.GothamMedium,
     Text = "Min Amount",
@@ -2514,7 +2515,7 @@ new("TextLabel", dailyPage, {
     TextXAlignment = Enum.TextXAlignment.Left,
 })
 
-local minAmountBox = makeInputBox(dailyPage, 0, 100, 120, 24, tostring(CFG.daily.minAmount), "1", true)
+local minAmountBox = makeInputBox(dailyPage, 0, 110, 120, 24, tostring(CFG.daily.minAmount), "1", true)
 dailyUI.minAmountBox = minAmountBox
 minAmountBox.FocusLost:Connect(function()
     local n = tonumber(minAmountBox.Text)
@@ -2527,7 +2528,7 @@ end)
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(132, 86),
+    Position = UDim2.fromOffset(132, 96),
     Size = UDim2.fromOffset(144, 14),
     Font = Enum.Font.GothamMedium,
     Text = "Slot",
@@ -2541,15 +2542,15 @@ local slotOptions = {
     { label = "Slot 2", value = 2 },
     { label = "Slot 3", value = 3 },
 }
-makeDropdown(dailyPage, 132, 100, 144, slotOptions, CFG.daily.slot, function(val)
+makeDropdown(dailyPage, 132, 110, 144, slotOptions, CFG.daily.slot, function(val)
     CFG.daily.slot = val
     saveCfg()
 end)
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 132),
-    Size = UDim2.fromOffset(210, 18),
+    Position = UDim2.fromOffset(0, 146),
+    Size = UDim2.fromOffset(210, 22),
     Font = Enum.Font.GothamMedium,
     Text = "All Slots",
     TextColor3 = COLORS.text,
@@ -2558,15 +2559,15 @@ new("TextLabel", dailyPage, {
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-makeSwitch(dailyPage, 230, 129, CFG.daily.all, function(state)
+makeSwitch(dailyPage, 230, 145, CFG.daily.all, function(state)
     CFG.daily.all = state
     saveCfg()
 end)
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 156),
-    Size = UDim2.fromOffset(210, 18),
+    Position = UDim2.fromOffset(0, 176),
+    Size = UDim2.fromOffset(210, 22),
     Font = Enum.Font.GothamMedium,
     Text = "Skip Completed",
     TextColor3 = COLORS.text,
@@ -2575,15 +2576,15 @@ new("TextLabel", dailyPage, {
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-makeSwitch(dailyPage, 230, 153, CFG.daily.skipCompleted, function(state)
+makeSwitch(dailyPage, 230, 175, CFG.daily.skipCompleted, function(state)
     CFG.daily.skipCompleted = state
     saveCfg()
 end)
 
 new("TextLabel", dailyPage, {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 180),
-    Size = UDim2.fromOffset(210, 18),
+    Position = UDim2.fromOffset(0, 206),
+    Size = UDim2.fromOffset(210, 22),
     Font = Enum.Font.GothamMedium,
     Text = "Auto Roll Daily",
     TextColor3 = COLORS.text,
@@ -2592,7 +2593,7 @@ new("TextLabel", dailyPage, {
     TextYAlignment = Enum.TextYAlignment.Center,
 })
 
-local _, setDailySwitch = makeSwitch(dailyPage, 230, 177, run.kind == "daily", function(state)
+local _, setDailySwitch = makeSwitch(dailyPage, 230, 205, run.kind == "daily", function(state)
     if state then
         startKind("daily")
     else
