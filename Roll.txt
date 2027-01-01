@@ -176,6 +176,64 @@ local main = new("Frame", screenGui, {
 local mainCorner = addCorner(main, 12)
 local mainStroke, mainStrokeGrad = addRimStroke(main, 0.25)
 
+-- ================= MENU TOGGLE ANIMATION SETUP =================
+local menuUIScale = main:FindFirstChildOfClass("UIScale")
+if not menuUIScale then
+    menuUIScale = Instance.new("UIScale")
+    menuUIScale.Parent = main
+end
+menuUIScale.Scale = 1
+
+local menuDefaultBgTrans = main.BackgroundTransparency
+local menuDefaultStrokeTrans = mainStroke and mainStroke.Transparency or 0
+local menuAnimBusy = false
+
+local menuOpenTween  = TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local menuCloseTween = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+
+local function menuAnimOpen()
+    if menuAnimBusy then return end
+    menuAnimBusy = true
+
+    menuUIScale.Scale = 0.88
+    main.BackgroundTransparency = 1
+    if mainStroke then mainStroke.Transparency = 1 end
+    main.Visible = true
+
+    local scaleUp = TweenService:Create(menuUIScale, menuOpenTween, {Scale = 1})
+    local fadeIn  = TweenService:Create(main, menuOpenTween, {BackgroundTransparency = menuDefaultBgTrans})
+    if mainStroke then
+        TweenService:Create(mainStroke, menuOpenTween, {Transparency = menuDefaultStrokeTrans}):Play()
+    end
+    scaleUp:Play()
+    fadeIn:Play()
+    scaleUp.Completed:Connect(function()
+        menuAnimBusy = false
+    end)
+end
+
+local function menuAnimClose()
+    if menuAnimBusy then return end
+    if not main.Visible then return end
+    menuAnimBusy = true
+
+    local scaleDown = TweenService:Create(menuUIScale, menuCloseTween, {Scale = 0.88})
+    local fadeOut   = TweenService:Create(main, menuCloseTween, {BackgroundTransparency = 1})
+    if mainStroke then
+        TweenService:Create(mainStroke, menuCloseTween, {Transparency = 1}):Play()
+    end
+    scaleDown:Play()
+    fadeOut:Play()
+    scaleDown.Completed:Connect(function()
+        main.Visible = false
+        menuUIScale.Scale = 1
+        main.BackgroundTransparency = menuDefaultBgTrans
+        if mainStroke then mainStroke.Transparency = menuDefaultStrokeTrans end
+        menuAnimBusy = false
+    end)
+end
+-- ================= END MENU TOGGLE ANIMATION SETUP =================
+
 local titleBar = new("Frame", main, {
     Name = "TitleBar",
     BackgroundTransparency = 1,
@@ -243,12 +301,12 @@ do
     pillGui.IgnoreGuiInset = true
     pillGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     pillGui.DisplayOrder = 250
-    pillGui.Enabled = false        -- ẨN LÚC ĐẦU — chỉ hiện khi bấm dấu -
+    pillGui.Enabled = false
     pillGui.Parent = guiParent
 
     local PillFrame = Instance.new("Frame")
     PillFrame.Name = "PillToggle"
-    PillFrame.Size = UDim2.new(0, 177, 0, 51)
+    PillFrame.Size = UDim2.new(0, 177, 0, 50)         -- cao 50 (trước là 51)
     PillFrame.Position = UDim2.new(0.49, -88, 0, 10)
     PillFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 13)
     PillFrame.BackgroundTransparency = 0.14
@@ -256,11 +314,11 @@ do
     PillFrame.Parent = pillGui
 
     local PillCorner = Instance.new("UICorner")
-    PillCorner.CornerRadius = UDim.new(1, 0)   -- CAPSULE: bo tròn hết 2 đầu như ảnh
+    PillCorner.CornerRadius = UDim.new(1, 0)          -- capsule tròn 2 đầu như viên thuốc
     PillCorner.Parent = PillFrame
 
     local PillStroke = Instance.new("UIStroke")
-    PillStroke.Color = Color3.fromRGB(238, 238, 242)   -- viền trắng xám như bản cũ
+    PillStroke.Color = Color3.fromRGB(238, 238, 242)
     PillStroke.Thickness = 1.6
     PillStroke.Transparency = 0.15
     PillStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -347,13 +405,11 @@ do
         end
     end)
 
-    -- Bấm pill -> hiện menu
     ClickBtn.MouseButton1Click:Connect(function()
         if pMoved then return end
-        TargetMenu.Visible = true
+        menuAnimOpen()
     end)
 
-    -- Tự đồng bộ: main ẩn -> pill hiện / main hiện -> pill ẩn
     TargetMenu:GetPropertyChangedSignal("Visible"):Connect(function()
         pillGui.Enabled = not TargetMenu.Visible
     end)
@@ -868,8 +924,7 @@ do
             end)
         end)
     end)
-end
---[[ PART 3: PANEL DETECTION + DATA BACK + REJOIN (source mechanism) ]]
+end--[[ PART 3: PANEL DETECTION + DATA BACK + REJOIN (source mechanism) ]]
 
 local function isPanelOpen(panelName)
     local ok, res = pcall(function()
@@ -3077,10 +3132,10 @@ closeButton.MouseLeave:Connect(function()
     TweenService:Create(closeButton, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.field}):Play()
 end)
 
--- Minimize: ẩn menu; pill toggle sẽ bật lại
+-- Minimize: ẩn menu có hoạt ảnh; pill toggle sẽ bật lại sau khi thu nhỏ xong
 minimizeButton.MouseButton1Click:Connect(function()
     closeDropdown()
-    main.Visible = false
+    menuAnimClose()
 end)
 
 local function closeMenu()
@@ -3099,7 +3154,126 @@ local function closeMenu()
     if pill then pill:Destroy() end
 end
 
-closeButton.MouseButton1Click:Connect(closeMenu)
+-- ================= CONFIRM CLOSE DIALOG =================
+local confirmOverlay = new("TextButton", main, {
+    Name = "ConfirmOverlay",
+    Size = UDim2.fromScale(1, 1),
+    BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+    BackgroundTransparency = 0.45,
+    Text = "",
+    AutoButtonColor = false,
+    Visible = false,
+    ZIndex = 80,
+})
+
+local confirmFrame = new("Frame", main, {
+    Name = "ConfirmFrame",
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(260, 140),
+    BackgroundColor3 = COLORS.panel,
+    Visible = false,
+    Active = true,
+    ZIndex = 81,
+})
+addCorner(confirmFrame, 12)
+addRimStroke(confirmFrame, 0.15)
+
+new("TextLabel", confirmFrame, {
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(16, 14),
+    Size = UDim2.new(1, -32, 0, 22),
+    Font = Enum.Font.GothamBold,
+    Text = "Đóng menu",
+    TextColor3 = COLORS.text,
+    TextSize = 15,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ZIndex = 82,
+})
+
+new("TextLabel", confirmFrame, {
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(16, 42),
+    Size = UDim2.new(1, -32, 0, 40),
+    Font = Enum.Font.GothamMedium,
+    Text = "Bạn có chắc muốn đóng menu không?",
+    TextColor3 = COLORS.muted,
+    TextSize = 12,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    ZIndex = 82,
+})
+
+local cancelBtn = new("TextButton", confirmFrame, {
+    Position = UDim2.fromOffset(16, 92),
+    Size = UDim2.fromOffset(110, 34),
+    BackgroundColor3 = COLORS.field,
+    AutoButtonColor = false,
+    Font = Enum.Font.GothamBold,
+    Text = "Hủy",
+    TextColor3 = COLORS.text,
+    TextSize = 12,
+    ZIndex = 82,
+})
+addCorner(cancelBtn, 8)
+addRimStroke(cancelBtn, 0.55)
+
+local closeConfirmBtn = new("TextButton", confirmFrame, {
+    Position = UDim2.fromOffset(134, 92),
+    Size = UDim2.fromOffset(110, 34),
+    BackgroundColor3 = COLORS.danger,
+    AutoButtonColor = false,
+    Font = Enum.Font.GothamBold,
+    Text = "Đóng menu",
+    TextColor3 = COLORS.text,
+    TextSize = 12,
+    ZIndex = 82,
+})
+addCorner(closeConfirmBtn, 8)
+addRimStroke(closeConfirmBtn, 0.45)
+
+cancelBtn.MouseEnter:Connect(function()
+    TweenService:Create(cancelBtn, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.elevated}):Play()
+end)
+cancelBtn.MouseLeave:Connect(function()
+    TweenService:Create(cancelBtn, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.field}):Play()
+end)
+
+closeConfirmBtn.MouseEnter:Connect(function()
+    TweenService:Create(closeConfirmBtn, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(200, 60, 70)}):Play()
+end)
+closeConfirmBtn.MouseLeave:Connect(function()
+    TweenService:Create(closeConfirmBtn, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.danger}):Play()
+end)
+
+local function openConfirm()
+    confirmOverlay.Visible = true
+    confirmFrame.Visible = true
+end
+
+local function closeConfirm()
+    confirmOverlay.Visible = false
+    confirmFrame.Visible = false
+end
+
+cancelBtn.MouseButton1Click:Connect(closeConfirm)
+confirmOverlay.MouseButton1Click:Connect(closeConfirm)
+closeConfirmBtn.MouseButton1Click:Connect(function()
+    closeConfirm()
+    closeMenu()
+end)
+
+closeButton.MouseButton1Click:Connect(openConfirm)
+
+main:GetPropertyChangedSignal("Visible"):Connect(function()
+    if not main.Parent then return end
+    if not main.Visible then
+        confirmOverlay.Visible = false
+        confirmFrame.Visible = false
+    end
+end)
+-- ================= END CONFIRM CLOSE DIALOG =================
 
 local cameraConn = nil
 local function watchCamera()
