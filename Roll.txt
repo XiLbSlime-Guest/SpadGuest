@@ -1,4 +1,4 @@
---[[ PART 1: WINDUI BOOTSTRAP + 5 TABS ]]
+--[[ PART 1: HEADER + WINDUI BOOTSTRAP + 5 TABS ]]
 
 local Players            = game:GetService("Players")
 local UserInputService   = game:GetService("UserInputService")
@@ -19,16 +19,10 @@ end
 local playerGui = player:WaitForChild("PlayerGui")
 local genv      = (type(getgenv) == "function" and getgenv()) or _G
 
-local WINDUI_URL = "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"
+-- ============ WINDUI BOOTSTRAP (đúng code bạn đưa) ============
+local WindUI = loadstring(game:HttpGet("https://githubusercontent.com"))()
 
-local okLoad, WindUI = pcall(function()
-    return loadstring(game:HttpGet(WINDUI_URL))()
-end)
-if not okLoad or not WindUI then
-    warn("[SlimesRoll] Không load được WindUI từ " .. WINDUI_URL .. " — " .. tostring(WindUI))
-    return
-end
-
+-- 1. KHỞI TẠO CỬA SỔ WINDUI CHUẨN GỐC
 local Hub = WindUI:CreateWindow({
     Title = "Slimes Roll",
     Author = "Mobile",
@@ -39,45 +33,59 @@ local Hub = WindUI:CreateWindow({
     NewElements = true,
 })
 
--- EditOpenButton: source v1.6.65 không có tên này trong hàm public.
--- Thử gọi nếu tồn tại; nếu không, fallback sang EditToggleButton hoặc bỏ qua.
-pcall(function()
-    local cfg = {
-        Title = "Slimes Roll",
-        Icon = "door-open",
-        CornerRadius = UDim.new(1, 0),
-        StrokeThickness = 2,
-        Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0.00, Color3.fromHex("E2E4EC")),
-            ColorSequenceKeypoint.new(0.45, Color3.fromHex("5A5E6E")),
-            ColorSequenceKeypoint.new(1.00, Color3.fromHex("23252E")),
-        }),
-        OnlyMobile = false,
-        Enabled = true,
-        Draggable = true,
-    }
-    if Hub.EditOpenButton then
-        Hub:EditOpenButton(cfg)
-    elseif Hub.EditToggleButton then
-        Hub:EditToggleButton(cfg)
-    else
-        warn("[SlimesRoll] WindUI không có EditOpenButton/EditToggleButton — dùng pill mặc định.")
-    end
-end)
+-- 2. NÚT TOGGLE VIÊN THUỐC CHUYỂN MÀU VIỀN
+Hub:EditOpenButton({
+    Title = "Slimes Roll",
+    Icon = "door-open",
+    CornerRadius = UDim.new(1, 0),
+    StrokeThickness = 2,
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0.00, Color3.fromHex("E2E4EC")),
+        ColorSequenceKeypoint.new(0.45, Color3.fromHex("5A5E6E")),
+        ColorSequenceKeypoint.new(1.00, Color3.fromHex("23252E")),
+    }),
+    OnlyMobile = false,
+    Enabled = true,
+    Draggable = true,
+})
 
-local RollStylesTab      = Hub:Tab({ Title = "Roll Styles",       Icon = "sparkles" })
-local RollAbilityTab     = Hub:Tab({ Title = "Roll Ability",      Icon = "zap" })
-local RollDailyTasksTab  = Hub:Tab({ Title = "Roll Daily Tasks",  Icon = "calendar-check" })
-local RollSeasonPassTab  = Hub:Tab({ Title = "Roll Season Pass",  Icon = "award" })
-local SettingTab         = Hub:Tab({ Title = "Setting",           Icon = "settings" })
+-- 3. TẠO 5 TAB THEO ĐÚNG THỨ TỰ YÊU CẦU
+local RollStylesTab = Hub:Tab({
+    Title = "Roll Styles",
+    Icon = "sparkles",
+})
 
--- Stubs giữ tương thích cho Parts 2–4
+local RollAbilityTab = Hub:Tab({
+    Title = "Roll Ability",
+    Icon = "zap",
+})
+
+local RollDailyTasksTab = Hub:Tab({
+    Title = "Roll Daily Tasks",
+    Icon = "calendar-check",
+})
+
+local RollSeasonPassTab = Hub:Tab({
+    Title = "Roll Season Pass",
+    Icon = "award",
+})
+
+local SettingTab = Hub:Tab({
+    Title = "Setting",
+    Icon = "settings",
+})
+
+-- ============ STUBS (giữ tương thích Parts 2–4) ============
 local COLORS = {}
 local closed = false
+local dragging = false
+local dragMoved = false
+local connections = {}
 local openDropdown = nil
 local function closeDropdown() end
 local function addRimStroke() return nil, nil end
 local function addCorner() return nil end
+local function addPadding() end
 
 local function notify(title, content)
     pcall(function()
@@ -88,6 +96,31 @@ local function notify(title, content)
         })
     end)
 end
+
+-- ============ DATA CONSTANTS (dùng cho reward matching) ============
+local REWARD_ASSET_MAP = {
+    ["88928317881727"]  = "MasterySkip",
+    ["140161083217291"] = "Gem",
+    ["85819038158646"]  = "Yen",
+}
+
+local REWARD_ALIASES = {
+    maskip = "masteryskip",
+    masteryskip = "masteryskip",
+    mastery = "masteryskip",
+    skip = "masteryskip",
+    gem = "gem",
+    gems = "gem",
+    yen = "yen",
+    yens = "yen",
+    cash = "yen",
+    money = "yen",
+}
+
+local STEP_ICONS = {
+    Up   = "rbxassetid://10709797622",
+    Down = "rbxassetid://10709796864",
+}
 --[[ PART 2: CONFIG + PERSISTENCE + STATS/DAILIES LISTENER + HELPERS ]]
 
 local CFG_FOLDER  = "StargonHub"
@@ -205,48 +238,21 @@ local function saveCfg(force)
 end
 
 local run = { token = 0, kind = nil }
-local styleUI = {
-    targetBox      = nil,
-    autoRollSwitch = nil,
-    updateSpinUI   = nil,
-}
-local abilityUI = {
-    targetBox      = nil,
-    autoRollSwitch = nil,
-    updateSpinUI   = nil,
-}
-local dailyUI = {
-    autoRollSwitch = nil,
-    presetDropdown = nil,
-    targetBox      = nil,
-    minAmountBox   = nil,
-    slotDropdown   = nil,
-}
-local seasonUI = {
-    autoRollSwitch = nil,
-    tokenSwitch    = nil,
-}
+local styleUI = { targetBox = nil, autoRollSwitch = nil, updateSpinUI = nil }
+local abilityUI = { targetBox = nil, autoRollSwitch = nil, updateSpinUI = nil }
+local dailyUI = { autoRollSwitch = nil, presetDropdown = nil, targetBox = nil, minAmountBox = nil, slotDropdown = nil }
+local seasonUI = { autoRollSwitch = nil, tokenSwitch = nil }
 
 local function alive(my)
     return run.token == my and run.kind ~= nil
 end
 
 local function refreshStartBtn()
-    if styleUI.autoRollSwitch then
-        pcall(styleUI.autoRollSwitch, run.kind == "style")
-    end
-    if abilityUI.autoRollSwitch then
-        pcall(abilityUI.autoRollSwitch, run.kind == "ability")
-    end
-    if dailyUI.autoRollSwitch then
-        pcall(dailyUI.autoRollSwitch, run.kind == "daily")
-    end
-    if seasonUI.autoRollSwitch then
-        pcall(seasonUI.autoRollSwitch, run.kind == "season")
-    end
-    if seasonUI.tokenSwitch then
-        pcall(seasonUI.tokenSwitch, run.kind == "token")
-    end
+    if styleUI.autoRollSwitch then pcall(styleUI.autoRollSwitch, run.kind == "style") end
+    if abilityUI.autoRollSwitch then pcall(abilityUI.autoRollSwitch, run.kind == "ability") end
+    if dailyUI.autoRollSwitch then pcall(dailyUI.autoRollSwitch, run.kind == "daily") end
+    if seasonUI.autoRollSwitch then pcall(seasonUI.autoRollSwitch, run.kind == "season") end
+    if seasonUI.tokenSwitch then pcall(seasonUI.tokenSwitch, run.kind == "token") end
 end
 
 local function normalize(s) return (tostring(s or ""):lower():gsub("[^%w]", "")) end
@@ -418,7 +424,7 @@ do
         end)
     end)
 end
---[[ PART 3: PANEL DETECTION + DATA BACK + REJOIN (source mechanism) ]]
+--[[ PART 3: PANEL DETECTION + DATA BACK + REJOIN ]]
 
 local function isPanelOpen(panelName)
     local ok, res = pcall(function()
@@ -1111,7 +1117,7 @@ local function runSpin(kind, my)
     end
     endCycle(my, K.title, rolls, outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match"))
 end
---[[ PART 4C: AUTO DAILY (FROM SOURCE) ]]
+--[[ PART 4C: AUTO DAILY ]]
 
 local function findTaskList()
     local pg = player:FindFirstChild("PlayerGui")
@@ -1984,8 +1990,7 @@ dailyUI.autoRollSwitch = function(active)
     end)
 end
 
-refreshStartBtn()
---[[ PART 6: WINDUI — ROLL SEASON PASS + SETTING + AUTO-START ]]
+refreshStartBtn()--[[ PART 6: WINDUI — ROLL SEASON PASS + SETTING + AUTO-START ]]
 
 -- ============ ROLL SEASON PASS ============
 local seasonSection = RollSeasonPassTab:Section({ Title = "Roll Season Pass" })
