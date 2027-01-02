@@ -16,18 +16,12 @@ local player = Players.LocalPlayer
 while not player do task.wait(0.1) player = Players.LocalPlayer end
 local genv   = (type(getgenv) == "function" and getgenv()) or _G
 
--- URL raw GitHub để auto-exec sau rejoin
 local SELF_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll2.txt"
 
 if SELF_URL == "" and not (type(genv.AUTOROLL_URL) == "string" and genv.AUTOROLL_URL ~= "") then
     warn("[SlimesRoll] SELF_URL trống & AUTOROLL_URL chưa set — sau rejoin script sẽ KHÔNG tự load lại!")
 end
 
--- ============================================================
--- FIX 5: WindUI cache — đọc file trước, HttpGet sau
--- Lần đầu: HttpGet + cache. Lần sau: đọc file (instant).
--- Force refresh: xoá StargonHub/WindUI.lua
--- ============================================================
 local WINDUI_CACHE_FOLDER = "StargonHub"
 local WINDUI_CACHE_FILE   = WINDUI_CACHE_FOLDER .. "/WindUI.lua"
 
@@ -41,21 +35,16 @@ do
         if ok and type(res) == "table" then return res end
         return nil
     end
-
-    -- 1. Đọc từ cache file
     if type(isfile) == "function" and type(readfile) == "function" and isfile(WINDUI_CACHE_FILE) then
         local ok, src = pcall(readfile, WINDUI_CACHE_FILE)
         if ok then WindUI = loadFrom(src) end
     end
-
-    -- 2. Fallback HttpGet
     if not WindUI then
         local ok, src = pcall(function()
             return game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua", true)
         end)
         if ok then
             WindUI = loadFrom(src)
-            -- Cache vào file nếu lần đầu
             if WindUI and type(writefile) == "function" then
                 pcall(function()
                     if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(WINDUI_CACHE_FOLDER) then
@@ -66,7 +55,6 @@ do
             end
         end
     end
-
     if not WindUI then
         warn("[SlimesRoll] Load WindUI thất bại (cả cache lẫn HttpGet)")
         return
@@ -75,7 +63,7 @@ end
 
 local Hub = WindUI:CreateWindow({
     Title        = "Slimes Roll",
-    Author       = "Mobile",
+    Author       = "by XiLb",   -- FIX: "Mobile" -> "by XiLb"
     Folder       = "SlimesRoll",
     Size         = UDim2.fromOffset(460, 300),
     Theme        = "Dark",
@@ -352,7 +340,7 @@ local function saveCfg(force)
     end)
 end
 
--- FIX: Cache source script lần đầu (tăng tốc rejoin)
+-- Cache source script lần đầu (tăng tốc rejoin)
 task.spawn(function()
     if type(writefile) ~= "function" then return end
     if type(getgenv) == "function" then
@@ -558,7 +546,7 @@ local function isVisibleOnScreen(gui)
     return true
 end
 
--- FIX 3: Throttle per-panel (không dùng global stamp)
+-- FIX 2: throttle 0.6 -> 1.0s (per-panel)
 local panelBtnCache = {}
 local panelScanStamp = {}
 
@@ -567,10 +555,9 @@ local function findPanelButton(panelName, keywords)
     if cached and cached.Parent and isVisibleOnScreen(cached) then
         return cached
     end
-    -- Nếu cache miss nhưng chưa quá 0.6s từ lần scan cuối của panel này → skip
     local now = os.clock()
     local lastStamp = panelScanStamp[panelName] or 0
-    if now - lastStamp < 0.6 then return nil end
+    if now - lastStamp < 1.0 then return nil end
     panelScanStamp[panelName] = now
 
     local pg = player:FindFirstChild("PlayerGui")
@@ -586,7 +573,7 @@ local function findPanelButton(panelName, keywords)
                 local parentLow = obj.Parent and obj.Parent.Name:lower() or ""
                 local textLow   = (obj:IsA("TextButton") and obj.Text or ""):lower()
                 local childTextLow = ""
-                for _, child in ipairs(obj:GetChildren()) do  -- GetChildren thay vì GetDescendants
+                for _, child in ipairs(obj:GetChildren()) do
                     if child:IsA("TextLabel") and child.Text ~= "" then
                         childTextLow = childTextLow .. " " .. child.Text:lower()
                     end
@@ -660,7 +647,7 @@ local function ensurePanelOpenLoop(kind, my)
                 lastHint = os.clock()
                 notify(K.title, "Waiting for black screen to clear & loading " .. K.title .. " UI...", 3)
             end
-            task.wait(0.3)  -- FIX 4: 0.8s → 0.3s
+            task.wait(0.3)
         end
     end
     return nil
@@ -724,7 +711,7 @@ local function rejoin()
     queueSelf()
     task.spawn(function()
         local attempt = 0
-        while not userStopped and attempt < 10 do  -- FIX 7: giới hạn 10 lần thử
+        while not userStopped and attempt < 10 do
             attempt = attempt + 1
             local ok1 = pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
             if not ok1 then pcall(function() TeleportService:Teleport(game.PlaceId) end) end
@@ -1118,7 +1105,6 @@ local function foundIt(kind, text, rolls)
     notify("Obtained " .. (KIND[kind] and KIND[kind].title or "Daily"), tostring(text) .. "  (after " .. rolls .. " rolls)", 8)
 end
 
--- FIX 7: dataBack timeout 30s
 local function endCycle(my, label, rolls, reason)
     if not alive(my) then return end
     if not CFG.rollback then
@@ -1193,35 +1179,29 @@ local function runSpin(kind, my)
     end
     endCycle(my, K.title, rolls, outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match"))
 end
---[[ PHẦN 4C: AUTO DAILY ]]
+--[[ PHẦN 4C: AUTO DAILY (COMPACT) ]]
 
--- FIX 1: Cache TaskList (regression từ SlimesRoll gốc)
-local cachedTaskList = nil
+local cachedTaskList, lastTaskListScan = nil, 0
+local cachedDailyBtn, lastDailyBtnScan = nil, 0
 
 local function findTaskList()
-    if cachedTaskList and cachedTaskList.Parent then
-        return cachedTaskList
-    end
+    if cachedTaskList and cachedTaskList.Parent then return cachedTaskList end
     cachedTaskList = nil
-
+    local now = os.clock()
+    if now - lastTaskListScan < 1.5 then return nil end
+    lastTaskListScan = now
     local pg = player:FindFirstChild("PlayerGui")
     if not pg then return nil end
-
-    for _, desc in ipairs(pg:GetDescendants()) do
-        if desc.Name == "TaskHolder" then
-            local tl = desc:FindFirstChild("TaskList")
+    for _, d in ipairs(pg:GetDescendants()) do
+        if d.Name == "TaskHolder" then
+            local tl = d:FindFirstChild("TaskList")
             if tl then cachedTaskList = tl return tl end
         end
     end
-    for _, desc in ipairs(pg:GetDescendants()) do
-        if desc.Name == "TaskList" then cachedTaskList = desc return desc end
+    for _, d in ipairs(pg:GetDescendants()) do
+        if d.Name == "TaskList" then cachedTaskList = d return d end
     end
-    return nil
 end
-
--- FIX 2: Cache Daily toggle button (throttle 1s)
-local cachedDailyBtn = nil
-local lastDailyBtnScan = 0
 
 local function findDailyToggleButton()
     if cachedDailyBtn and cachedDailyBtn.Parent and isVisibleOnScreen(cachedDailyBtn) then
@@ -1229,63 +1209,48 @@ local function findDailyToggleButton()
     end
     cachedDailyBtn = nil
     local now = os.clock()
-    if now - lastDailyBtnScan < 1.0 then return nil end
+    if now - lastDailyBtnScan < 2.0 then return nil end
     lastDailyBtnScan = now
-
     local pg = player:FindFirstChild("PlayerGui")
     local iface = pg and pg:FindFirstChild("Interface")
     if not iface then return nil end
     local tl = findTaskList()
-    local taskHolder = tl and tl.Parent
-    local keywords = { "daily", "quest", "quests", "task" }
-
+    local holder = tl and tl.Parent
     for _, obj in ipairs(iface:GetDescendants()) do
-        if obj:IsA("GuiButton") and isVisibleOnScreen(obj) then
-            if not (taskHolder and obj:IsDescendantOf(taskHolder)) then
-                local nameLow = obj.Name:lower()
-                if not nameLow:find("reroll", 1, true) and not nameLow:find("refresh", 1, true) then
-                    local parentLow = obj.Parent and obj.Parent.Name:lower() or ""
-                    local textLow = (obj:IsA("TextButton") and obj.Text or ""):lower()
-                    local childTextLow = ""
-                    for _, child in ipairs(obj:GetChildren()) do
-                        if child:IsA("TextLabel") and child.Text ~= "" then
-                            childTextLow = childTextLow .. " " .. child.Text:lower()
-                        end
-                    end
-                    for _, kw in ipairs(keywords) do
-                        if nameLow:find(kw, 1, true)
-                            or parentLow:find(kw, 1, true)
-                            or textLow:find(kw, 1, true)
-                            or childTextLow:find(kw, 1, true) then
-                            cachedDailyBtn = obj
-                            return obj
-                        end
+        if obj:IsA("GuiButton") and isVisibleOnScreen(obj)
+            and not (holder and obj:IsDescendantOf(holder)) then
+            local nm = obj.Name:lower()
+            if not nm:find("reroll") and not nm:find("refresh") then
+                local txt = (obj:IsA("TextButton") and obj.Text or ""):lower()
+                local pL = obj.Parent and obj.Parent.Name:lower() or ""
+                local cT = ""
+                for _, c in ipairs(obj:GetChildren()) do
+                    if c:IsA("TextLabel") then cT = cT.." "..c.Text:lower() end
+                end
+                for _, kw in ipairs({"daily","quest","task"}) do
+                    if nm:find(kw) or pL:find(kw) or txt:find(kw) or cT:find(kw) then
+                        cachedDailyBtn = obj
+                        return obj
                     end
                 end
             end
         end
     end
-    return nil
 end
 
 local function clickDailyButton(btn)
-    if type(firesignal) == "function" then
+    if type(firesignal)=="function" then
         pcall(firesignal, btn.Activated)
         pcall(firesignal, btn.MouseButton1Click)
     end
     task.wait(0.15)
     local tl = findTaskList()
     if tl and isVisibleOnScreen(tl) then return true end
-
-    local pos = btn.AbsolutePosition
-    local size = btn.AbsoluteSize
-    local inset = GuiService:GetGuiInset()
-    local x = pos.X + (size.X / 2)
-    local y = pos.Y + (size.Y / 2) + inset.Y
+    local p, s, i = btn.AbsolutePosition, btn.AbsoluteSize, GuiService:GetGuiInset()
     pcall(function()
-        VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
+        VirtualInputManager:SendMouseButtonEvent(p.X+s.X/2, p.Y+s.Y/2+i.Y, 0, true, game, 1)
         task.wait(0.05)
-        VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
+        VirtualInputManager:SendMouseButtonEvent(p.X+s.X/2, p.Y+s.Y/2+i.Y, 0, false, game, 1)
     end)
     task.wait(0.2)
     tl = findTaskList()
@@ -1293,23 +1258,16 @@ local function clickDailyButton(btn)
 end
 
 local function parseAmountFromText(txt)
-    local clean = tostring(txt or ""):gsub(",", ""):match("^%s*(.-)%s*$")
-    if clean == "" then return nil end
-    if clean:find("/", 1, true) then return nil end
-    local numStr = clean:match("^[xX\195\151+%s]*(%d+)[xX\195\151%s]*$") or clean:match("(%d+)")
-    if numStr and tonumber(numStr) then return tonumber(numStr) end
-    return nil
+    local c = tostring(txt or ""):gsub(",", ""):match("^%s*(.-)%s*$")
+    if c == "" or c:find("/", 1, true) then return nil end
+    local n = c:match("^[xX\195\151+%s]*(%d+)[xX\195\151%s]*$") or c:match("(%d+)")
+    return n and tonumber(n) or nil
 end
 
-local function isDecorativeImage(imgObj)
-    local lowName = imgObj.Name:lower()
-    if lowName:find("check", 1, true) or lowName:find("bg", 1, true)
-        or lowName:find("background", 1, true) or lowName:find("shadow", 1, true)
-        or lowName:find("stroke", 1, true) or lowName:find("gradient", 1, true)
-        or lowName:find("border", 1, true) or lowName:find("reroll", 1, true)
-        or lowName:find("refresh", 1, true) then
-        return true
-    end
+local DECOR = {"check","bg","background","shadow","stroke","gradient","border","reroll","refresh"}
+local function isDecorativeImage(img)
+    local n = img.Name:lower()
+    for _, k in ipairs(DECOR) do if n:find(k, 1, true) then return true end end
     return false
 end
 
@@ -1317,13 +1275,9 @@ local function isInsideRewardContainer(obj, stopAt)
     local cur = obj.Parent
     while cur and cur ~= stopAt do
         local n = cur.Name:lower()
-        if n:find("reward", 1, true) or n:find("prize", 1, true)
-            or n:find("item", 1, true) or n:find("drop", 1, true) then
-            return true
-        end
+        if n:find("reward") or n:find("prize") or n:find("item") or n:find("drop") then return true end
         cur = cur.Parent
     end
-    return false
 end
 
 local function extractServerRewards(q)
@@ -1331,159 +1285,112 @@ local function extractServerRewards(q)
     if type(q) ~= "table" then return out end
     local function addOne(r)
         if type(r) == "string" and r ~= "" then
-            out[#out + 1] = { reward = r, assetId = "", amount = 1 }
+            out[#out+1] = {reward=r, assetId="", amount=1}
         elseif type(r) == "table" then
-            local rName = r.Type or r.Currency or r.Item or r.Name or r.Reward
-            local rAmt = tonumber(r.Amount or r.Value or r.Count or r.Quantity) or 1
-            if rName and tostring(rName) ~= "" then
-                out[#out + 1] = { reward = tostring(rName), assetId = "", amount = rAmt }
+            local rn = r.Type or r.Currency or r.Item or r.Name or r.Reward
+            local ra = tonumber(r.Amount or r.Value or r.Count or r.Quantity) or 1
+            if rn and tostring(rn) ~= "" then
+                out[#out+1] = {reward=tostring(rn), assetId="", amount=ra}
             else
                 for k, v in pairs(r) do
-                    if type(k) == "string" and tonumber(v) then
-                        out[#out + 1] = { reward = k, assetId = "", amount = tonumber(v) }
+                    if type(k)=="string" and tonumber(v) then
+                        out[#out+1] = {reward=k, assetId="", amount=tonumber(v)}
                     end
                 end
             end
         end
     end
-    if type(q.Rewards) == "table" then
-        for _, item in pairs(q.Rewards) do addOne(item) end
-    end
+    if type(q.Rewards)=="table" then for _,it in pairs(q.Rewards) do addOne(it) end end
     if q.Reward ~= nil then
-        if type(q.Reward) == "table" and #q.Reward > 0 then
-            for _, item in ipairs(q.Reward) do addOne(item) end
-        else
-            addOne(q.Reward)
-        end
+        if type(q.Reward)=="table" and #q.Reward>0 then
+            for _,it in ipairs(q.Reward) do addOne(it) end
+        else addOne(q.Reward) end
     end
     return out
 end
 
--- FIX 6: single GetDescendants() thay vì 4×
-local function parseTaskSlotGui(taskFrame, slotIndex)
-    local completed = false
-    local questTitle = ""
-    local descs = taskFrame:GetDescendants()  -- 1× duy nhất
-
-    for _, desc in ipairs(descs) do
-        if desc:IsA("TextLabel") and desc.Visible and desc.Text ~= "" then
-            local lowName = desc.Name:lower()
-            local txt = desc.Text
-            if not lowName:find("amount", 1, true)
-                and not lowName:find("count", 1, true)
-                and not lowName:find("progress", 1, true)
-                and not txt:find("/", 1, true)
-                and not txt:match("^[xX\195\151+%s]*%d+$") then
+local function parseTaskSlotGui(frame, slotIdx)
+    local completed, questTitle = false, ""
+    local descs = frame:GetDescendants()
+    local amts, icons = {}, {}
+    for _, d in ipairs(descs) do
+        if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
+            local ln, txt = d.Name:lower(), d.Text
+            if not (ln:find("amount") or ln:find("count") or ln:find("progress"))
+                and not txt:find("/", 1, true) and not txt:match("^[xX\195\151+%s]*%d+$") then
                 if #txt > #questTitle then questTitle = txt end
             end
-        end
-    end
-
-    local amountLabels = {}
-    for _, desc in ipairs(descs) do
-        if desc:IsA("TextLabel") and desc.Visible then
-            local lowName = desc.Name:lower()
-            local txt = tostring(desc.Text or "")
-            local isAmtName = lowName:find("amount", 1, true) or lowName:find("count", 1, true) or lowName:find("qty", 1, true)
-            local isAmtPattern = txt:gsub(",", ""):match("^[xX\195\151+%s]*%d+$") ~= nil
-            if isAmtName or isAmtPattern then
-                local val = parseAmountFromText(txt)
-                if val ~= nil then
-                    amountLabels[#amountLabels + 1] = {
-                        obj = desc, val = val,
-                        pos = desc.AbsolutePosition + (desc.AbsoluteSize * 0.5),
-                        used = false,
-                    }
-                end
+            local isAN = ln:find("amount") or ln:find("count") or ln:find("qty")
+            local isAP = txt:gsub(",",""):match("^[xX\195\151+%s]*%d+$") ~= nil
+            if isAN or isAP then
+                local v = parseAmountFromText(txt)
+                if v then amts[#amts+1] = {obj=d, val=v, pos=d.AbsolutePosition + d.AbsoluteSize*0.5, used=false} end
             end
-        end
-    end
-
-    local iconEntries = {}
-    for _, desc in ipairs(descs) do
-        if (desc:IsA("ImageLabel") or desc:IsA("ImageButton")) and desc.Visible and not isDecorativeImage(desc) then
-            local img = tostring(desc.Image or "")
-            local id = img:match("(%d+)")
+        elseif (d:IsA("ImageLabel") or d:IsA("ImageButton")) and d.Visible and not isDecorativeImage(d) then
+            local id = tostring(d.Image or ""):match("(%d+)")
             if id and id ~= "" then
                 local mapped = REWARD_ASSET_MAP[id]
-                local hasLocalAmount = false
-                if desc.Parent and desc.Parent ~= taskFrame then
-                    for _, sib in ipairs(desc.Parent:GetChildren()) do
-                        if sib:IsA("TextLabel") and parseAmountFromText(sib.Text) ~= nil then
-                            hasLocalAmount = true
-                            break
-                        end
+                local hasLocal = false
+                if d.Parent and d.Parent ~= frame then
+                    for _, s in ipairs(d.Parent:GetChildren()) do
+                        if s:IsA("TextLabel") and parseAmountFromText(s.Text) then hasLocal=true break end
                     end
                 end
-                if mapped or isInsideRewardContainer(desc, taskFrame) or hasLocalAmount then
-                    iconEntries[#iconEntries + 1] = {
-                        obj = desc, id = id,
-                        reward = mapped or ("Unknown_" .. id),
-                        pos = desc.AbsolutePosition + (desc.AbsoluteSize * 0.5),
-                    }
+                if mapped or isInsideRewardContainer(d, frame) or hasLocal then
+                    icons[#icons+1] = {obj=d, id=id, reward=mapped or ("Unknown_"..id),
+                                       pos=d.AbsolutePosition + d.AbsoluteSize*0.5}
                 end
             end
         end
     end
-
-    table.sort(iconEntries, function(a, b)
-        if math.abs(a.pos.X - b.pos.X) > 4 then return a.pos.X < b.pos.X end
+    table.sort(icons, function(a,b)
+        if math.abs(a.pos.X-b.pos.X) > 4 then return a.pos.X < b.pos.X end
         return a.pos.Y < b.pos.Y
     end)
-
     local rewards = {}
-    for _, ic in ipairs(iconEntries) do
-        local matchedAmt = nil
-        if ic.obj.Parent and ic.obj.Parent ~= taskFrame then
-            local bestDist = math.huge
-            local bestItem = nil
-            for _, al in ipairs(amountLabels) do
+    for _, ic in ipairs(icons) do
+        local matched
+        if ic.obj.Parent and ic.obj.Parent ~= frame then
+            local bd, bi = math.huge, nil
+            for _, al in ipairs(amts) do
                 if not al.used and al.obj:IsDescendantOf(ic.obj.Parent) then
                     local d = (al.pos - ic.pos).Magnitude
-                    if d < bestDist then bestDist = d bestItem = al end
+                    if d < bd then bd, bi = d, al end
                 end
             end
-            if bestItem then bestItem.used = true matchedAmt = bestItem.val end
+            if bi then bi.used = true matched = bi.val end
         end
-        if matchedAmt == nil then
-            local bestDist = math.huge
-            local bestItem = nil
-            for _, al in ipairs(amountLabels) do
+        if matched == nil then
+            local bd, bi = math.huge, nil
+            for _, al in ipairs(amts) do
                 if not al.used then
                     local d = (al.pos - ic.pos).Magnitude
-                    if d < bestDist then bestDist = d bestItem = al end
+                    if d < bd then bd, bi = d, al end
                 end
             end
-            if bestItem and bestDist <= 140 then bestItem.used = true matchedAmt = bestItem.val end
+            if bi and bd <= 140 then bi.used = true matched = bi.val end
         end
-        rewards[#rewards + 1] = { reward = ic.reward, assetId = ic.id, amount = matchedAmt or 1 }
+        rewards[#rewards+1] = {reward=ic.reward, assetId=ic.id, amount=matched or 1}
     end
-
-    for _, desc in ipairs(descs) do
-        if desc:IsA("GuiObject") then
-            local lowName = desc.Name:lower()
-            if (lowName:find("check", 1, true) or lowName:find("complete", 1, true) or lowName:find("claimed", 1, true))
-                and desc.Visible then
-                if desc:IsA("ImageLabel") or desc:IsA("TextLabel") then
-                    completed = true
-                    break
-                end
+    for _, d in ipairs(descs) do
+        if d:IsA("GuiObject") and d.Visible then
+            local ln = d.Name:lower()
+            if (ln:find("check") or ln:find("complete") or ln:find("claimed"))
+                and (d:IsA("ImageLabel") or d:IsA("TextLabel")) then
+                completed = true break
             end
         end
     end
-
-    if dailies and type(dailies.Quests) == "table" and type(dailies.Quests[slotIndex]) == "table" then
-        local q = dailies.Quests[slotIndex]
-        if q.Completed == true or q.Claimed == true then completed = true end
-        local srvRewards = extractServerRewards(q)
-        if #rewards == 0 and #srvRewards > 0 then
-            rewards = srvRewards
-        elseif #srvRewards > #rewards then
-            for idx = #rewards + 1, #srvRewards do rewards[#rewards + 1] = srvRewards[idx] end
+    if dailies and type(dailies.Quests)=="table" and type(dailies.Quests[slotIdx])=="table" then
+        local q = dailies.Quests[slotIdx]
+        if q.Completed or q.Claimed then completed = true end
+        local sr = extractServerRewards(q)
+        if #rewards == 0 and #sr > 0 then rewards = sr
+        elseif #sr > #rewards then
+            for i = #rewards+1, #sr do rewards[#rewards+1] = sr[i] end
         end
     end
-
-    return { slot = slotIndex, title = questTitle, rewards = rewards, completed = completed }
+    return {slot=slotIdx, title=questTitle, rewards=rewards, completed=completed}
 end
 
 local function readAllDailyTasks()
@@ -1491,16 +1398,15 @@ local function readAllDailyTasks()
     local tl = findTaskList()
     if tl then
         local items = {}
-        for _, child in ipairs(tl:GetChildren()) do
-            if child:IsA("GuiObject") and child.Visible
-                and not child:IsA("UIListLayout") and not child:IsA("UIGridLayout") and not child:IsA("UIPadding") then
-                local nLow = child.Name:lower()
-                if not nLow:find("template", 1, true) then items[#items + 1] = child end
+        for _, c in ipairs(tl:GetChildren()) do
+            if c:IsA("GuiObject") and c.Visible
+                and not c:IsA("UIListLayout") and not c:IsA("UIGridLayout") and not c:IsA("UIPadding")
+                and not c.Name:lower():find("template", 1, true) then
+                items[#items+1] = c
             end
         end
-        table.sort(items, function(a, b)
-            local na = tonumber(a.Name:match("(%d+)"))
-            local nb = tonumber(b.Name:match("(%d+)"))
+        table.sort(items, function(a,b)
+            local na, nb = tonumber(a.Name:match("(%d+)")), tonumber(b.Name:match("(%d+)"))
             if na and nb and na ~= nb then return na < nb end
             if a.LayoutOrder ~= b.LayoutOrder then return a.LayoutOrder < b.LayoutOrder end
             if math.abs(a.AbsolutePosition.Y - b.AbsolutePosition.Y) > 5 then
@@ -1508,19 +1414,16 @@ local function readAllDailyTasks()
             end
             return a.AbsolutePosition.X < b.AbsolutePosition.X
         end)
-        for idx = 1, math.min(3, #items) do
-            results[idx] = parseTaskSlotGui(items[idx], idx)
-        end
+        for i = 1, math.min(3, #items) do results[i] = parseTaskSlotGui(items[i], i) end
     end
-    if dailies and type(dailies.Quests) == "table" then
-        for idx = 1, 3 do
-            local q = dailies.Quests[idx]
-            if type(q) == "table" and not results[idx] then
-                results[idx] = {
-                    slot = idx,
-                    title = tostring(q.Id or q.Category or ""),
-                    rewards = extractServerRewards(q),
-                    completed = (q.Completed == true or q.Claimed == true),
+    if dailies and type(dailies.Quests)=="table" then
+        for i = 1, 3 do
+            local q = dailies.Quests[i]
+            if type(q)=="table" and not results[i] then
+                results[i] = {
+                    slot=i, title=tostring(q.Id or q.Category or ""),
+                    rewards=extractServerRewards(q),
+                    completed=(q.Completed==true or q.Claimed==true),
                 }
             end
         end
@@ -1529,27 +1432,25 @@ local function readAllDailyTasks()
 end
 
 local function formatRewardsList(rewards)
-    if type(rewards) ~= "table" or #rewards == 0 then return "Loading..." end
-    local parts = {}
+    if type(rewards)~="table" or #rewards==0 then return "Loading..." end
+    local p = {}
     for _, r in ipairs(rewards) do
-        parts[#parts + 1] = string.format("%s x%d", tostring(r.reward), tonumber(r.amount) or 1)
+        p[#p+1] = string.format("%s x%d", tostring(r.reward), tonumber(r.amount) or 1)
     end
-    return table.concat(parts, " + ")
+    return table.concat(p, " + ")
 end
 
 local function areTargetSlotsLoaded(tasks)
     if type(tasks) ~= "table" then return false end
     if CFG.daily.all then
-        local loadedCount = 0
-        for idx = 1, 3 do
-            if tasks[idx] and type(tasks[idx].rewards) == "table" and #tasks[idx].rewards > 0 then
-                loadedCount = loadedCount + 1
-            end
+        local n = 0
+        for i = 1, 3 do
+            if tasks[i] and type(tasks[i].rewards)=="table" and #tasks[i].rewards>0 then n = n + 1 end
         end
-        return loadedCount >= 1
+        return n >= 1
     end
     local t = tasks[CFG.daily.slot]
-    return t ~= nil and type(t.rewards) == "table" and #t.rewards > 0
+    return t ~= nil and type(t.rewards)=="table" and #t.rewards > 0
 end
 
 local function ensureDailyReadyLoop(my, aliveFn)
@@ -1570,63 +1471,54 @@ local function ensureDailyReadyLoop(my, aliveFn)
             lastHint = os.clock()
             notify("Auto Daily", "Waiting for black screen to clear & loading Daily icons...", 3)
         end
-        task.wait(0.4)
+        task.wait(0.5)
     end
-    return nil
 end
 
 local function slotSignature(info)
     if not info then return "nil" end
-    local rParts = {}
+    local p = {}
     for _, r in ipairs(info.rewards or {}) do
-        rParts[#rParts + 1] = tostring(r.reward) .. ":" .. tostring(r.assetId) .. ":" .. tostring(r.amount)
+        p[#p+1] = tostring(r.reward)..":"..tostring(r.assetId)..":"..tostring(r.amount)
     end
-    return tostring(info.title or "") .. "#" .. table.concat(rParts, ",")
+    return tostring(info.title or "") .. "#" .. table.concat(p, ",")
 end
 
 local function findMatchingSlot(tasks, targets)
-    local function checkSlot(idx)
-        local info = tasks[idx]
+    local function check(i)
+        local info = tasks[i]
         if not info then return nil end
         if CFG.daily.skipCompleted and info.completed then return nil end
         for _, r in ipairs(info.rewards or {}) do
             if isRewardMatch(r.reward, r.assetId, targets) and (r.amount or 1) >= CFG.daily.minAmount then
-                return { slot = idx, matched = r, allRewards = info.rewards }
+                return {slot=i, matched=r, allRewards=info.rewards}
             end
         end
-        return nil
     end
     if CFG.daily.all then
-        for idx = 1, 3 do
-            local hit = checkSlot(idx)
-            if hit then return hit end
+        for i = 1, 3 do
+            local h = check(i)
+            if h then return h end
         end
         return nil
     end
-    return checkSlot(CFG.daily.slot)
+    return check(CFG.daily.slot)
 end
 
 local function runDaily(my)
     local targets = parseDailyTargets(CFG.daily.target)
-    if #targets == 0 then
-        stopAll("No Daily target entered (Yen / Gem / MasterySkip)!")
-        return
-    end
-
+    if #targets == 0 then stopAll("No Daily target entered (Yen / Gem / MasterySkip)!") return end
     local tasks = ensureDailyReadyLoop(my, alive)
     if not alive(my) or not tasks then return end
-
-    local preHit = findMatchingSlot(tasks, targets)
-    if preHit then
-        stopAll(string.format("Already matched in Slot %d: %s", preHit.slot, formatRewardsList(preHit.allRewards)))
+    local pre = findMatchingSlot(tasks, targets)
+    if pre then
+        stopAll(string.format("Already matched in Slot %d: %s", pre.slot, formatRewardsList(pre.allRewards)))
         return
     end
-
     if not CFG.daily.all and CFG.daily.skipCompleted and tasks[CFG.daily.slot] and tasks[CFG.daily.slot].completed then
-        stopAll("Slot " .. tostring(CFG.daily.slot) .. " is already completed! Select another slot or disable 'Skip Completed Slots'.")
+        stopAll("Slot "..tostring(CFG.daily.slot).." is already completed! Select another slot or disable 'Skip Completed Slots'.")
         return
     end
-
     local Reroll = waitForRF("DailyRewardService", "RerollDailyTask", function() return alive(my) end)
     if not alive(my) or not Reroll then return end
 
@@ -1637,16 +1529,14 @@ local function runDaily(my)
             beforeTasks = ensureDailyReadyLoop(my, alive) or {}
             if not alive(my) then return end
         end
-
-        local safetyHit = findMatchingSlot(beforeTasks, targets)
-        if safetyHit then
-            foundIt("daily", string.format("Slot %d: %s", safetyHit.slot, formatRewardsList(safetyHit.allRewards)), rolls)
+        local safety = findMatchingSlot(beforeTasks, targets)
+        if safety then
+            foundIt("daily", string.format("Slot %d: %s", safety.slot, formatRewardsList(safety.allRewards)), rolls)
             return
         end
 
         local seq0 = dailySeq
         local sig0 = slotSignature(beforeTasks[CFG.daily.slot])
-
         local ok, res = pcall(function() return Reroll:InvokeServer(CFG.daily.slot) end)
         if not alive(my) then return end
 
@@ -1655,25 +1545,31 @@ local function runDaily(my)
             if fails >= 3 then outOfRerolls = true break end
             task.wait(0.2)
         else
+            -- Event-driven wait: 20fps × O(1) check; parse chỉ khi dailySeq đổi / mỗi 0.5s
             local t1 = os.clock()
-            local afterTasks = readAllDailyTasks()
-            while alive(my)
-                and dailySeq == seq0
-                and slotSignature(afterTasks[CFG.daily.slot]) == sig0
-                and (os.clock() - t1) < 2.5 do
-                RunService.Heartbeat:Wait()
-                afterTasks = readAllDailyTasks()
+            local afterTasks = beforeTasks
+            local lastRead = t1
+            while alive(my) and (os.clock() - t1) < 2.5 do
+                task.wait(0.05)
+                if not alive(my) then return end
+                if dailySeq ~= seq0 then
+                    afterTasks = readAllDailyTasks()
+                    lastRead = os.clock()
+                    break
+                end
+                if (os.clock() - lastRead) >= 0.5 then
+                    afterTasks = readAllDailyTasks()
+                    lastRead = os.clock()
+                    if slotSignature(afterTasks[CFG.daily.slot]) ~= sig0 then break end
+                end
             end
             if not alive(my) then return end
-
             task.wait(0.12)
             afterTasks = readAllDailyTasks()
-
             if not areTargetSlotsLoaded(afterTasks) then
                 afterTasks = ensureDailyReadyLoop(my, alive) or afterTasks
                 if not alive(my) then return end
             end
-
             if dailySeq == seq0 and slotSignature(afterTasks[CFG.daily.slot]) == sig0 and res == nil then
                 fails = fails + 1
                 if fails >= 3 then outOfRerolls = true break end
@@ -1686,21 +1582,19 @@ local function runDaily(my)
                 end
                 local curInfo = afterTasks[CFG.daily.slot]
                 if rolls % 2 == 0 or CFG.max <= 5 then
-                    local curText = curInfo and formatRewardsList(curInfo.rewards) or "?"
-                    notify("Auto Daily", string.format("Roll %d/%d (Slot %d): %s", rolls, CFG.max, CFG.daily.slot, curText), 1.8)
+                    local curTxt = curInfo and formatRewardsList(curInfo.rewards) or "?"
+                    notify("Auto Daily", string.format("Roll %d/%d (Slot %d): %s", rolls, CFG.max, CFG.daily.slot, curTxt), 1.8)
                 end
             end
         end
-
         if CFG.delay > 0 then task.wait(CFG.delay) end
     end
-
-    endCycle(my, "Daily", rolls, outOfRerolls and "Out of rerolls" or ("Rerolled " .. rolls .. " times with no match"))
+    endCycle(my, "Daily", rolls, outOfRerolls and "Out of rerolls" or ("Rerolled "..rolls.." times with no match"))
 end
 --[[ PHẦN 4D: STARTKIND ]]
 
 local function startKind(kind)
-    userStopped = false  -- FIX 8: reset trạng thái stop
+    userStopped = false
     isRejoining = false
     run.kind = nil
     run.token = run.token + 1
