@@ -9,20 +9,29 @@ local RunService         = game:GetService("RunService")
 local GuiService         = game:GetService("GuiService")
 local TweenService       = game:GetService("TweenService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
-local CoreGui            = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
-while not player do
-    task.wait(0.1)
-    player = Players.LocalPlayer
-end
+while not player do task.wait(0.1) player = Players.LocalPlayer end
 local playerGui = player:WaitForChild("PlayerGui")
 local genv      = (type(getgenv) == "function" and getgenv()) or _G
 
--- ============ WINDUI BOOTSTRAP (đúng code bạn đưa) ============
-local WindUI = loadstring(game:HttpGet("https://githubusercontent.com"))()
+-- ============ WINDUI BOOTSTRAP ============
+local WINDUI_URL = "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"
+local WindUI
+do
+    local ok, res = pcall(function()
+        local src = game:HttpGet(WINDUI_URL)
+        local fn  = loadstring(src)
+        if not fn then error("WindUI source không phải Lua hợp lệ (redirect/chặn)") end
+        return fn()
+    end)
+    if not ok or type(res) ~= "table" then
+        warn("[SlimesRoll] Load WindUI thất bại: " .. tostring(res))
+        return
+    end
+    WindUI = res
+end
 
--- 1. KHỞI TẠO CỬA SỔ WINDUI CHUẨN GỐC
 local Hub = WindUI:CreateWindow({
     Title = "Slimes Roll",
     Author = "Mobile",
@@ -33,7 +42,6 @@ local Hub = WindUI:CreateWindow({
     NewElements = true,
 })
 
--- 2. NÚT TOGGLE VIÊN THUỐC CHUYỂN MÀU VIỀN
 Hub:EditOpenButton({
     Title = "Slimes Roll",
     Icon = "door-open",
@@ -49,43 +57,11 @@ Hub:EditOpenButton({
     Draggable = true,
 })
 
--- 3. TẠO 5 TAB THEO ĐÚNG THỨ TỰ YÊU CẦU
-local RollStylesTab = Hub:Tab({
-    Title = "Roll Styles",
-    Icon = "sparkles",
-})
-
-local RollAbilityTab = Hub:Tab({
-    Title = "Roll Ability",
-    Icon = "zap",
-})
-
-local RollDailyTasksTab = Hub:Tab({
-    Title = "Roll Daily Tasks",
-    Icon = "calendar-check",
-})
-
-local RollSeasonPassTab = Hub:Tab({
-    Title = "Roll Season Pass",
-    Icon = "award",
-})
-
-local SettingTab = Hub:Tab({
-    Title = "Setting",
-    Icon = "settings",
-})
-
--- ============ STUBS (giữ tương thích Parts 2–4) ============
-local COLORS = {}
-local closed = false
-local dragging = false
-local dragMoved = false
-local connections = {}
-local openDropdown = nil
-local function closeDropdown() end
-local function addRimStroke() return nil, nil end
-local function addCorner() return nil end
-local function addPadding() end
+local RollStylesTab     = Hub:Tab({ Title = "Roll Styles",       Icon = "sparkles" })
+local RollAbilityTab    = Hub:Tab({ Title = "Roll Ability",      Icon = "zap" })
+local RollDailyTasksTab = Hub:Tab({ Title = "Roll Daily Tasks",  Icon = "calendar-check" })
+local RollSeasonPassTab = Hub:Tab({ Title = "Roll Season Pass",  Icon = "award" })
+local SettingTab        = Hub:Tab({ Title = "Setting",           Icon = "settings" })
 
 local function notify(title, content)
     pcall(function()
@@ -97,7 +73,6 @@ local function notify(title, content)
     end)
 end
 
--- ============ DATA CONSTANTS (dùng cho reward matching) ============
 local REWARD_ASSET_MAP = {
     ["88928317881727"]  = "MasterySkip",
     ["140161083217291"] = "Gem",
@@ -105,23 +80,18 @@ local REWARD_ASSET_MAP = {
 }
 
 local REWARD_ALIASES = {
-    maskip = "masteryskip",
-    masteryskip = "masteryskip",
-    mastery = "masteryskip",
-    skip = "masteryskip",
-    gem = "gem",
-    gems = "gem",
-    yen = "yen",
-    yens = "yen",
-    cash = "yen",
-    money = "yen",
+    maskip = "masteryskip", masteryskip = "masteryskip",
+    mastery = "masteryskip", skip = "masteryskip",
+    gem = "gem", gems = "gem",
+    yen = "yen", yens = "yen",
+    cash = "yen", money = "yen",
 }
 
 local STEP_ICONS = {
     Up   = "rbxassetid://10709797622",
     Down = "rbxassetid://10709796864",
 }
---[[ PART 2: CONFIG + PERSISTENCE + STATS/DAILIES LISTENER + HELPERS ]]
+--[[ PART 2: CONFIG + PERSISTENCE + LISTENER + HELPERS ]]
 
 local CFG_FOLDER  = "StargonHub"
 local CFG_FILE    = CFG_FOLDER .. "/AutoRollAll.json"
@@ -130,27 +100,18 @@ local DEFAULT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest
 local DELAYS      = { 0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 }
 local MAX_ROLL_MIN, MAX_ROLL_MAX = 1, 999999999
 local PRESET_TARGETS = {
-    "MasterySkip (Maskip)",
-    "Gem",
-    "Yen",
-    "MasterySkip, Gem",
-    "MasterySkip, Gem, Yen",
-    "Custom (Input below)",
+    "MasterySkip (Maskip)", "Gem", "Yen",
+    "MasterySkip, Gem", "MasterySkip, Gem, Yen", "Custom (Input below)",
 }
 
 local CFG = {
-    style = { target = "", lucky = false, on = false },
+    style   = { target = "", lucky = false, on = false },
     ability = { target = "", lucky = false, on = false },
-    daily = {
-        preset = "MasterySkip (Maskip)",
-        target = "MasterySkip",
-        minAmount = 1,
-        slot = 1,
-        all = false,
-        skipCompleted = true,
-        on = false,
+    daily   = {
+        preset = "MasterySkip (Maskip)", target = "MasterySkip",
+        minAmount = 1, slot = 1, all = false, skipCompleted = true, on = false,
     },
-    season = { on = false, token = false },
+    season  = { on = false, token = false },
     max         = 10,
     delay       = 0,
     rollback    = true,
@@ -168,7 +129,7 @@ pcall(function()
         if type(data[k]) == "table" then
             if type(data[k].target) == "string" then CFG[k].target = data[k].target end
             CFG[k].lucky = data[k].lucky == true
-            CFG[k].on = data[k].on == true
+            CFG[k].on    = data[k].on == true
         end
     end
     if type(data.daily) == "table" then
@@ -187,7 +148,7 @@ pcall(function()
         CFG.daily.on = data.daily.on == true
     end
     if type(data.season) == "table" then
-        CFG.season.on = data.season.on == true
+        CFG.season.on    = data.season.on == true
         CFG.season.token = data.season.token == true
     end
     if tonumber(data.max) then
@@ -216,18 +177,15 @@ local function saveCfg(force)
             local ok, d = pcall(function() return HttpService:JSONDecode(readfile(CFG_FILE)) end)
             if ok and type(d) == "table" then data = d end
         end
-        data.style = { target = CFG.style.target, lucky = CFG.style.lucky, on = CFG.style.on }
+        data.style   = { target = CFG.style.target, lucky = CFG.style.lucky, on = CFG.style.on }
         data.ability = { target = CFG.ability.target, lucky = CFG.ability.lucky, on = CFG.ability.on }
-        data.daily = {
-            preset = CFG.daily.preset,
-            target = CFG.daily.target,
-            minAmount = CFG.daily.minAmount,
-            slot = CFG.daily.slot,
-            all = CFG.daily.all,
-            skipCompleted = CFG.daily.skipCompleted,
+        data.daily   = {
+            preset = CFG.daily.preset, target = CFG.daily.target,
+            minAmount = CFG.daily.minAmount, slot = CFG.daily.slot,
+            all = CFG.daily.all, skipCompleted = CFG.daily.skipCompleted,
             on = CFG.daily.on,
         }
-        data.season = { on = CFG.season.on, token = CFG.season.token }
+        data.season      = { on = CFG.season.on, token = CFG.season.token }
         data.max         = CFG.max
         data.delay       = CFG.delay
         data.rollback    = CFG.rollback
@@ -238,21 +196,19 @@ local function saveCfg(force)
 end
 
 local run = { token = 0, kind = nil }
-local styleUI = { targetBox = nil, autoRollSwitch = nil, updateSpinUI = nil }
+local styleUI   = { targetBox = nil, autoRollSwitch = nil, updateSpinUI = nil }
 local abilityUI = { targetBox = nil, autoRollSwitch = nil, updateSpinUI = nil }
-local dailyUI = { autoRollSwitch = nil, presetDropdown = nil, targetBox = nil, minAmountBox = nil, slotDropdown = nil }
-local seasonUI = { autoRollSwitch = nil, tokenSwitch = nil }
+local dailyUI   = { autoRollSwitch = nil, presetDropdown = nil, targetBox = nil, minAmountBox = nil, slotDropdown = nil }
+local seasonUI  = { autoRollSwitch = nil, tokenSwitch = nil }
 
-local function alive(my)
-    return run.token == my and run.kind ~= nil
-end
+local function alive(my) return run.token == my and run.kind ~= nil end
 
 local function refreshStartBtn()
-    if styleUI.autoRollSwitch then pcall(styleUI.autoRollSwitch, run.kind == "style") end
+    if styleUI.autoRollSwitch   then pcall(styleUI.autoRollSwitch,   run.kind == "style")   end
     if abilityUI.autoRollSwitch then pcall(abilityUI.autoRollSwitch, run.kind == "ability") end
-    if dailyUI.autoRollSwitch then pcall(dailyUI.autoRollSwitch, run.kind == "daily") end
-    if seasonUI.autoRollSwitch then pcall(seasonUI.autoRollSwitch, run.kind == "season") end
-    if seasonUI.tokenSwitch then pcall(seasonUI.tokenSwitch, run.kind == "token") end
+    if dailyUI.autoRollSwitch   then pcall(dailyUI.autoRollSwitch,   run.kind == "daily")   end
+    if seasonUI.autoRollSwitch  then pcall(seasonUI.autoRollSwitch,  run.kind == "season")  end
+    if seasonUI.tokenSwitch     then pcall(seasonUI.tokenSwitch,     run.kind == "token")   end
 end
 
 local function normalize(s) return (tostring(s or ""):lower():gsub("[^%w]", "")) end
@@ -269,34 +225,24 @@ end
 local function isMatch(value, targets)
     local v = normalize(value)
     if v == "" then return false end
-    for _, t in ipairs(targets) do
-        if v == t then return true end
-    end
+    for _, t in ipairs(targets) do if v == t then return true end end
     return false
 end
 
 local function canonicalReward(raw)
     local n = normalize(raw)
     if n == "" then return "" end
-    if REWARD_ALIASES[n] then
-        return REWARD_ALIASES[n]
-    end
+    if REWARD_ALIASES[n] then return REWARD_ALIASES[n] end
     local digits = tostring(raw or ""):match("(%d+)")
-    if digits and REWARD_ASSET_MAP[digits] then
-        return normalize(REWARD_ASSET_MAP[digits])
-    end
+    if digits and REWARD_ASSET_MAP[digits] then return normalize(REWARD_ASSET_MAP[digits]) end
     return n
 end
 
 local function parseDailyTargets(text)
-    local list = {}
-    local seen = {}
+    local list, seen = {}, {}
     for part in tostring(text or ""):gmatch("[^,;\n]+") do
         local c = canonicalReward(part)
-        if c ~= "" and not seen[c] then
-            seen[c] = true
-            list[#list + 1] = c
-        end
+        if c ~= "" and not seen[c] then seen[c] = true list[#list + 1] = c end
     end
     return list
 end
@@ -305,23 +251,19 @@ local function isRewardMatch(rewardName, assetId, targets)
     local cName = canonicalReward(rewardName)
     local cId = tostring(assetId or ""):match("(%d+)") or ""
     for _, t in ipairs(targets) do
-        if cName ~= "" and (cName == t or cName:find(t, 1, true)) then
-            return true
-        end
-        if cId ~= "" and cId == t then
-            return true
-        end
+        if cName ~= "" and (cName == t or cName:find(t, 1, true)) then return true end
+        if cId ~= "" and cId == t then return true end
     end
     return false
 end
 
 local function knitService(name)
     local ok, svc = pcall(function()
-        return ReplicatedStorage:WaitForChild("Packages", 10):WaitForChild("_Index", 10):WaitForChild("sleitnick_knit@1.7.0", 10)
-            :WaitForChild("knit", 10):WaitForChild("Services", 10):WaitForChild(name, 10)
+        return ReplicatedStorage:WaitForChild("Packages", 10):WaitForChild("_Index", 10)
+            :WaitForChild("sleitnick_knit@1.7.0", 10):WaitForChild("knit", 10)
+            :WaitForChild("Services", 10):WaitForChild(name, 10)
     end)
     if ok and svc then return svc end
-
     local ok2, svc2 = pcall(function()
         local packages = ReplicatedStorage:FindFirstChild("Packages")
         local index = packages and packages:FindFirstChild("_Index")
@@ -378,28 +320,19 @@ end
 
 local KIND = {
     style = {
-        title = "Style",
-        service = "StyleService",
-        panel = "Styles",
-        luckyKey = "StyleLuckySpins",
-        keywords = { "style", "styles" },
+        title = "Style", service = "StyleService", panel = "Styles",
+        luckyKey = "StyleLuckySpins", keywords = { "style", "styles" },
     },
     ability = {
-        title = "Ability",
-        service = "AbilityService",
-        panel = "Abilities",
-        luckyKey = "AbilityLuckySpins",
-        keywords = { "ability", "abilities" },
+        title = "Ability", service = "AbilityService", panel = "Abilities",
+        luckyKey = "AbilityLuckySpins", keywords = { "ability", "abilities" },
     },
 }
 
 do
     task.spawn(function()
         local svc = knitService("DataService")
-        while not svc do
-            task.wait(1)
-            svc = knitService("DataService")
-        end
+        while not svc do task.wait(1) svc = knitService("DataService") end
         pcall(function()
             local ev = svc:WaitForChild("RE", 15):WaitForChild("ProfileUpdated", 15)
             ev.OnClientEvent:Connect(function(key, value)
@@ -411,9 +344,7 @@ do
                         for k, v in pairs(value) do
                             if k == "Quests" and type(v) == "table" and type(dailies.Quests) == "table" then
                                 for idx, q in pairs(v) do dailies.Quests[idx] = q end
-                            else
-                                dailies[k] = v
-                            end
+                            else dailies[k] = v end
                         end
                     end
                     dailySeq = dailySeq + 1
@@ -490,13 +421,11 @@ local function clickButtonForPanel(btn, panelName)
     end
     task.wait(0.25)
     if isPanelOpen(panelName) then return true end
-
     local pos   = btn.AbsolutePosition
     local size  = btn.AbsoluteSize
     local inset = GuiService:GetGuiInset()
     local x = pos.X + (size.X / 2)
     local y = pos.Y + (size.Y / 2) + inset.Y
-
     pcall(function()
         VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
         task.wait(0.05)
@@ -521,7 +450,6 @@ local function ensurePanelOpenLoop(kind, my)
             local cur = readCurrent(K.panel)
             if cur ~= nil then return cur end
         end
-
         local btn = findPanelButton(K.panel, K.keywords)
         if btn then
             clickButtonForPanel(btn, K.panel)
@@ -600,30 +528,20 @@ local function queueSelf()
     pcall(queueFn, payload)
 end
 
-local userStopped = false
-local isRejoining = false
+local userStopped, isRejoining = false, false
 local function rejoin()
     if isRejoining or userStopped then return end
     isRejoining = true
     queueSelf()
-
     task.spawn(function()
         local attempt = 0
         while not userStopped do
             attempt = attempt + 1
-            local ok1 = pcall(function()
-                TeleportService:Teleport(game.PlaceId, player)
-            end)
-            if not ok1 then
-                pcall(function()
-                    TeleportService:Teleport(game.PlaceId)
-                end)
-            end
+            local ok1 = pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+            if not ok1 then pcall(function() TeleportService:Teleport(game.PlaceId) end) end
             task.wait(3)
             if attempt >= 2 and not userStopped then
-                pcall(function()
-                    TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
-                end)
+                pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player) end)
             end
         end
         isRejoining = false
@@ -634,11 +552,8 @@ local function forceDataBackNow()
     local prevKind = run.kind
     run.token = run.token + 1
     run.kind = nil
-    if prevKind == "token" then
-        CFG.season.token = true
-    elseif prevKind then
-        CFG[prevKind].on = true
-    end
+    if prevKind == "token" then CFG.season.token = true
+    elseif prevKind then CFG[prevKind].on = true end
     saveCfg(true)
     refreshStartBtn()
     notify("Data Back", "Rolling back data and rejoining...", 4)
@@ -650,25 +565,17 @@ local function forceDataBackNow()
         local attempt = 0
         while attempt < 3 do
             attempt = attempt + 1
-            local ok1 = pcall(function()
-                TeleportService:Teleport(game.PlaceId, player)
-            end)
-            if not ok1 then
-                pcall(function()
-                    TeleportService:Teleport(game.PlaceId)
-                end)
-            end
+            local ok1 = pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+            if not ok1 then pcall(function() TeleportService:Teleport(game.PlaceId) end) end
             task.wait(3)
             if attempt >= 2 then
-                pcall(function()
-                    TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
-                end)
+                pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player) end)
                 task.wait(3)
             end
         end
     end)
 end
---[[ PART 4A: SOURCE AUTO SEASON + TOKEN ROLL ]]
+--[[ PART 4A: SEASON + TOKEN ROLL ]]
 
 local Season = {}
 
@@ -678,9 +585,7 @@ do
     local sRejoining = false
     local SUFFIX = { k = 1e3, m = 1e6, b = 1e9, t = 1e12 }
 
-    local function ok(my)
-        return gen == my and not sStopped
-    end
+    local function ok(my) return gen == my and not sStopped end
 
     local function sRejoin(my, withDataBack)
         if sRejoining or not ok(my) then return end
@@ -692,14 +597,10 @@ do
             while ok(my) do
                 attempt = attempt + 1
                 if withDataBack then pcall(dataBack) end
-                pcall(function()
-                    TeleportService:Teleport(game.PlaceId, player)
-                end)
+                pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
                 task.wait(3)
                 if attempt >= 2 and ok(my) then
-                    pcall(function()
-                        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
-                    end)
+                    pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player) end)
                     task.wait(3)
                 end
             end
@@ -767,7 +668,6 @@ do
         end
         task.wait(0.25)
         if isSeasonOpen() then return true end
-
         if btn:IsA("GuiObject") then
             local pos = btn.AbsolutePosition
             local size = btn.AbsoluteSize
@@ -782,7 +682,6 @@ do
         end
         task.wait(0.3)
         if isSeasonOpen() then return true end
-
         pressKey(btn)
         task.wait(0.3)
         return isSeasonOpen()
@@ -854,9 +753,7 @@ do
         while os.clock() - t0 < timeout do
             if not ok(my) then return nil end
             local now = readTokens(label)
-            if now and now ~= before then
-                return now
-            end
+            if now and now ~= before then return now end
             task.wait(0.5)
         end
         return nil
@@ -984,9 +881,7 @@ do
             while ok(my) do
                 local success, err = pcall(runCycle, my)
                 if not success then warn("[Season Roll]", err) end
-                while sRejoining and ok(my) do
-                    task.wait(1)
-                end
+                while sRejoining and ok(my) do task.wait(1) end
                 task.wait(1)
             end
         end)
@@ -1005,9 +900,7 @@ do
                 end
                 local success, err = pcall(runTokenCycle, my)
                 if not success then warn("[Token Roll]", err) end
-                while sRejoining and ok(my) do
-                    task.wait(1)
-                end
+                while sRejoining and ok(my) do task.wait(1) end
                 task.wait(1)
             end
         end)
@@ -1045,9 +938,7 @@ local function endCycle(my, label, rolls, reason)
         return
     end
     notify(label, reason .. ". Rolling back data and rejoining...", 4)
-    while alive(my) and not dataBack() do
-        task.wait(0.5)
-    end
+    while alive(my) and not dataBack() do task.wait(0.5) end
     if not alive(my) then return end
     if not CFG.autoExecute then
         CFG.style.on, CFG.ability.on, CFG.daily.on = false, false, false
@@ -1111,7 +1002,9 @@ local function runSpin(kind, my)
             if after == cur and (a == false or a == nil) then stale = stale + 1 else stale = 0 end
             if stale >= 8 then outOfSpins = true break end
             cur = after or cur
-            if rolls % 5 == 0 then notify(K.title, "Roll " .. rolls .. "/" .. CFG.max .. ": " .. tostring(after or "?"), 1.5) end
+            if rolls % 5 == 0 then
+                notify(K.title, "Roll " .. rolls .. "/" .. CFG.max .. ": " .. tostring(after or "?"), 1.5)
+            end
         end
         if CFG.delay > 0 then task.wait(CFG.delay) end
     end
@@ -1122,20 +1015,15 @@ end
 local function findTaskList()
     local pg = player:FindFirstChild("PlayerGui")
     if not pg then return nil end
-
     for _, desc in ipairs(pg:GetDescendants()) do
         if desc.Name == "TaskHolder" then
             local tl = desc:FindFirstChild("TaskList")
             if tl then return tl end
         end
     end
-
     for _, desc in ipairs(pg:GetDescendants()) do
-        if desc.Name == "TaskList" then
-            return desc
-        end
+        if desc.Name == "TaskList" then return desc end
     end
-
     return nil
 end
 
@@ -1143,10 +1031,8 @@ local function findDailyToggleButton()
     local pg = player:FindFirstChild("PlayerGui")
     local iface = pg and pg:FindFirstChild("Interface")
     if not iface then return nil end
-
     local tl = findTaskList()
     local taskHolder = tl and tl.Parent
-
     local keywords = { "daily", "quest", "quests", "task" }
     for _, obj in ipairs(iface:GetDescendants()) do
         if obj:IsA("GuiButton") and isVisibleOnScreen(obj) then
@@ -1155,14 +1041,12 @@ local function findDailyToggleButton()
                 if not nameLow:find("reroll", 1, true) and not nameLow:find("refresh", 1, true) then
                     local parentLow = obj.Parent and obj.Parent.Name:lower() or ""
                     local textLow = (obj:IsA("TextButton") and obj.Text or ""):lower()
-
                     local childTextLow = ""
                     for _, child in ipairs(obj:GetDescendants()) do
                         if child:IsA("TextLabel") and child.Text ~= "" then
                             childTextLow = childTextLow .. " " .. child.Text:lower()
                         end
                     end
-
                     for _, kw in ipairs(keywords) do
                         if nameLow:find(kw, 1, true)
                             or parentLow:find(kw, 1, true)
@@ -1186,13 +1070,11 @@ local function clickDailyButton(btn)
     task.wait(0.25)
     local tl = findTaskList()
     if tl and isVisibleOnScreen(tl) then return true end
-
     local pos = btn.AbsolutePosition
     local size = btn.AbsoluteSize
     local inset = GuiService:GetGuiInset()
     local x = pos.X + (size.X / 2)
     local y = pos.Y + (size.Y / 2) + inset.Y
-
     pcall(function()
         VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
         task.wait(0.05)
@@ -1208,9 +1090,7 @@ local function parseAmountFromText(txt)
     if clean == "" then return nil end
     if clean:find("/", 1, true) then return nil end
     local numStr = clean:match("^[xX\195\151+%s]*(%d+)[xX\195\151%s]*$") or clean:match("(%d+)")
-    if numStr and tonumber(numStr) then
-        return tonumber(numStr)
-    end
+    if numStr and tonumber(numStr) then return tonumber(numStr) end
     return nil
 end
 
@@ -1245,7 +1125,6 @@ end
 local function extractServerRewards(q)
     local out = {}
     if type(q) ~= "table" then return out end
-
     local function addOne(r)
         if type(r) == "string" and r ~= "" then
             out[#out + 1] = { reward = r, assetId = "", amount = 1 }
@@ -1263,17 +1142,12 @@ local function extractServerRewards(q)
             end
         end
     end
-
     if type(q.Rewards) == "table" then
-        for _, item in pairs(q.Rewards) do
-            addOne(item)
-        end
+        for _, item in pairs(q.Rewards) do addOne(item) end
     end
     if q.Reward ~= nil then
         if type(q.Reward) == "table" and #q.Reward > 0 then
-            for _, item in ipairs(q.Reward) do
-                addOne(item)
-            end
+            for _, item in ipairs(q.Reward) do addOne(item) end
         else
             addOne(q.Reward)
         end
@@ -1294,9 +1168,7 @@ local function parseTaskSlotGui(taskFrame, slotIndex)
                 and not lowName:find("progress", 1, true)
                 and not txt:find("/", 1, true)
                 and not txt:match("^[xX\195\151+%s]*%d+$") then
-                if #txt > #questTitle then
-                    questTitle = txt
-                end
+                if #txt > #questTitle then questTitle = txt end
             end
         end
     end
@@ -1312,8 +1184,7 @@ local function parseTaskSlotGui(taskFrame, slotIndex)
                 local val = parseAmountFromText(txt)
                 if val ~= nil then
                     amountLabels[#amountLabels + 1] = {
-                        obj = desc,
-                        val = val,
+                        obj = desc, val = val,
                         pos = desc.AbsolutePosition + (desc.AbsoluteSize * 0.5),
                         used = false,
                     }
@@ -1338,11 +1209,9 @@ local function parseTaskSlotGui(taskFrame, slotIndex)
                         end
                     end
                 end
-
                 if mapped or isInsideRewardContainer(desc, taskFrame) or hasLocalAmount then
                     iconEntries[#iconEntries + 1] = {
-                        obj = desc,
-                        id = id,
+                        obj = desc, id = id,
                         reward = mapped or ("Unknown_" .. id),
                         pos = desc.AbsolutePosition + (desc.AbsoluteSize * 0.5),
                     }
@@ -1352,57 +1221,36 @@ local function parseTaskSlotGui(taskFrame, slotIndex)
     end
 
     table.sort(iconEntries, function(a, b)
-        if math.abs(a.pos.X - b.pos.X) > 4 then
-            return a.pos.X < b.pos.X
-        end
+        if math.abs(a.pos.X - b.pos.X) > 4 then return a.pos.X < b.pos.X end
         return a.pos.Y < b.pos.Y
     end)
 
     local rewards = {}
     for _, ic in ipairs(iconEntries) do
         local matchedAmt = nil
-
         if ic.obj.Parent and ic.obj.Parent ~= taskFrame then
             local bestDist = math.huge
             local bestItem = nil
             for _, al in ipairs(amountLabels) do
                 if not al.used and al.obj:IsDescendantOf(ic.obj.Parent) then
                     local d = (al.pos - ic.pos).Magnitude
-                    if d < bestDist then
-                        bestDist = d
-                        bestItem = al
-                    end
+                    if d < bestDist then bestDist = d bestItem = al end
                 end
             end
-            if bestItem then
-                bestItem.used = true
-                matchedAmt = bestItem.val
-            end
+            if bestItem then bestItem.used = true matchedAmt = bestItem.val end
         end
-
         if matchedAmt == nil then
             local bestDist = math.huge
             local bestItem = nil
             for _, al in ipairs(amountLabels) do
                 if not al.used then
                     local d = (al.pos - ic.pos).Magnitude
-                    if d < bestDist then
-                        bestDist = d
-                        bestItem = al
-                    end
+                    if d < bestDist then bestDist = d bestItem = al end
                 end
             end
-            if bestItem and bestDist <= 140 then
-                bestItem.used = true
-                matchedAmt = bestItem.val
-            end
+            if bestItem and bestDist <= 140 then bestItem.used = true matchedAmt = bestItem.val end
         end
-
-        rewards[#rewards + 1] = {
-            reward = ic.reward,
-            assetId = ic.id,
-            amount = matchedAmt or 1,
-        }
+        rewards[#rewards + 1] = { reward = ic.reward, assetId = ic.id, amount = matchedAmt or 1 }
     end
 
     for _, desc in ipairs(taskFrame:GetDescendants()) do
@@ -1420,66 +1268,44 @@ local function parseTaskSlotGui(taskFrame, slotIndex)
 
     if dailies and type(dailies.Quests) == "table" and type(dailies.Quests[slotIndex]) == "table" then
         local q = dailies.Quests[slotIndex]
-        if q.Completed == true or q.Claimed == true then
-            completed = true
-        end
+        if q.Completed == true or q.Claimed == true then completed = true end
         local srvRewards = extractServerRewards(q)
         if #rewards == 0 and #srvRewards > 0 then
             rewards = srvRewards
         elseif #srvRewards > #rewards then
-            for idx = #rewards + 1, #srvRewards do
-                rewards[#rewards + 1] = srvRewards[idx]
-            end
+            for idx = #rewards + 1, #srvRewards do rewards[#rewards + 1] = srvRewards[idx] end
         end
     end
 
-    return {
-        slot = slotIndex,
-        title = questTitle,
-        rewards = rewards,
-        completed = completed,
-    }
+    return { slot = slotIndex, title = questTitle, rewards = rewards, completed = completed }
 end
 
 local function readAllDailyTasks()
     local results = {}
     local tl = findTaskList()
-
     if tl then
         local items = {}
         for _, child in ipairs(tl:GetChildren()) do
-            if child:IsA("GuiObject")
-                and child.Visible
-                and not child:IsA("UIListLayout")
-                and not child:IsA("UIGridLayout")
-                and not child:IsA("UIPadding") then
+            if child:IsA("GuiObject") and child.Visible
+                and not child:IsA("UIListLayout") and not child:IsA("UIGridLayout") and not child:IsA("UIPadding") then
                 local nLow = child.Name:lower()
-                if not nLow:find("template", 1, true) then
-                    items[#items + 1] = child
-                end
+                if not nLow:find("template", 1, true) then items[#items + 1] = child end
             end
         end
-
         table.sort(items, function(a, b)
             local na = tonumber(a.Name:match("(%d+)"))
             local nb = tonumber(b.Name:match("(%d+)"))
-            if na and nb and na ~= nb then
-                return na < nb
-            end
-            if a.LayoutOrder ~= b.LayoutOrder then
-                return a.LayoutOrder < b.LayoutOrder
-            end
+            if na and nb and na ~= nb then return na < nb end
+            if a.LayoutOrder ~= b.LayoutOrder then return a.LayoutOrder < b.LayoutOrder end
             if math.abs(a.AbsolutePosition.Y - b.AbsolutePosition.Y) > 5 then
                 return a.AbsolutePosition.Y < b.AbsolutePosition.Y
             end
             return a.AbsolutePosition.X < b.AbsolutePosition.X
         end)
-
         for idx = 1, math.min(3, #items) do
             results[idx] = parseTaskSlotGui(items[idx], idx)
         end
     end
-
     if dailies and type(dailies.Quests) == "table" then
         for idx = 1, 3 do
             local q = dailies.Quests[idx]
@@ -1493,14 +1319,11 @@ local function readAllDailyTasks()
             end
         end
     end
-
     return results
 end
 
 local function formatRewardsList(rewards)
-    if type(rewards) ~= "table" or #rewards == 0 then
-        return "Loading..."
-    end
+    if type(rewards) ~= "table" or #rewards == 0 then return "Loading..." end
     local parts = {}
     for _, r in ipairs(rewards) do
         parts[#parts + 1] = string.format("%s x%d", tostring(r.reward), tonumber(r.amount) or 1)
@@ -1527,22 +1350,16 @@ local function ensureDailyReadyLoop(my, aliveFn)
     local lastHint = 0
     while aliveFn(my) do
         local tasks = readAllDailyTasks()
-        if areTargetSlotsLoaded(tasks) then
-            return tasks
-        end
-
+        if areTargetSlotsLoaded(tasks) then return tasks end
         local tl = findTaskList()
         if not (tl and isVisibleOnScreen(tl)) then
             local btn = findDailyToggleButton()
             if btn then
                 clickDailyButton(btn)
                 tasks = readAllDailyTasks()
-                if areTargetSlotsLoaded(tasks) then
-                    return tasks
-                end
+                if areTargetSlotsLoaded(tasks) then return tasks end
             end
         end
-
         if os.clock() - lastHint >= 10 then
             lastHint = os.clock()
             notify("Auto Daily", "Waiting for black screen to clear & loading Daily icons...", 3)
@@ -1568,16 +1385,11 @@ local function findMatchingSlot(tasks, targets)
         if CFG.daily.skipCompleted and info.completed then return nil end
         for _, r in ipairs(info.rewards or {}) do
             if isRewardMatch(r.reward, r.assetId, targets) and (r.amount or 1) >= CFG.daily.minAmount then
-                return {
-                    slot = idx,
-                    matched = r,
-                    allRewards = info.rewards,
-                }
+                return { slot = idx, matched = r, allRewards = info.rewards }
             end
         end
         return nil
     end
-
     if CFG.daily.all then
         for idx = 1, 3 do
             local hit = checkSlot(idx)
@@ -1585,7 +1397,6 @@ local function findMatchingSlot(tasks, targets)
         end
         return nil
     end
-
     return checkSlot(CFG.daily.slot)
 end
 
@@ -1630,17 +1441,12 @@ local function runDaily(my)
         local seq0 = dailySeq
         local sig0 = slotSignature(beforeTasks[CFG.daily.slot])
 
-        local ok, res = pcall(function()
-            return Reroll:InvokeServer(CFG.daily.slot)
-        end)
+        local ok, res = pcall(function() return Reroll:InvokeServer(CFG.daily.slot) end)
         if not alive(my) then return end
 
         if not ok or res == false then
             fails = fails + 1
-            if fails >= 3 then
-                outOfRerolls = true
-                break
-            end
+            if fails >= 3 then outOfRerolls = true break end
             task.wait(0.2)
         else
             local t1 = os.clock()
@@ -1664,10 +1470,7 @@ local function runDaily(my)
 
             if dailySeq == seq0 and slotSignature(afterTasks[CFG.daily.slot]) == sig0 and res == nil then
                 fails = fails + 1
-                if fails >= 3 then
-                    outOfRerolls = true
-                    break
-                end
+                if fails >= 3 then outOfRerolls = true break end
             else
                 fails, rolls = 0, rolls + 1
                 local hit = findMatchingSlot(afterTasks, targets)
@@ -1675,7 +1478,6 @@ local function runDaily(my)
                     foundIt("daily", string.format("Slot %d: %s", hit.slot, formatRewardsList(hit.allRewards)), rolls)
                     return
                 end
-
                 local curInfo = afterTasks[CFG.daily.slot]
                 if rolls % 2 == 0 or CFG.max <= 5 then
                     local curText = curInfo and formatRewardsList(curInfo.rewards) or "?"
@@ -1684,9 +1486,7 @@ local function runDaily(my)
             end
         end
 
-        if CFG.delay > 0 then
-            task.wait(CFG.delay)
-        end
+        if CFG.delay > 0 then task.wait(CFG.delay) end
     end
 
     endCycle(my, "Daily", rolls, outOfRerolls and "Out of rerolls" or ("Rerolled " .. rolls .. " times with no match"))
@@ -1718,53 +1518,20 @@ local function startKind(kind)
 end
 --[[ PART 5: WINDUI — ROLL STYLES + ROLL ABILITY + ROLL DAILY TASKS ]]
 
--- ============ DIAGNOSTIC: in ra những gì Tab có ============
-do
-    local methods = {}
-    for k, v in pairs(RollStylesTab) do
-        if type(v) == "function" then
-            methods[#methods + 1] = k
-        end
-    end
-    local mt = getmetatable(RollStylesTab)
-    if mt and type(mt.__index) == "table" then
-        for k, v in pairs(mt.__index) do
-            if type(v) == "function" then
-                methods[#methods + 1] = k .. " (mt)"
-            end
-        end
-    end
-    table.sort(methods)
-    print("[SlimesRoll] Tab methods: " .. table.concat(methods, ", "))
-    print("[SlimesRoll] Tab.Section = " .. type(RollStylesTab.Section))
-    print("[SlimesRoll] Tab.Tabbox = " .. type(RollStylesTab.Tabbox))
-end
-
--- ============ SAFE SECTION HELPER ============
--- Thử Tab:Section, fallback Tab:Tabbox, fallback dùng Tab trực tiếp
 local function safeContainer(tab)
     if type(tab.Section) == "function" then
-        local ok, sec = pcall(function()
-            return tab:Section({ Title = "" })
-        end)
-        if ok and sec then
-            return sec, "Section"
-        end
+        local ok, sec = pcall(function() return tab:Section({ Title = "" }) end)
+        if ok and sec then return sec, "Section" end
         warn("[SlimesRoll] tab:Section failed: " .. tostring(sec))
     end
     if type(tab.Tabbox) == "function" then
-        local ok, tb = pcall(function()
-            return tab:Tabbox({ Title = "" })
-        end)
-        if ok and tb then
-            return tb, "Tabbox"
-        end
+        local ok, tb = pcall(function() return tab:Tabbox({ Title = "" }) end)
+        if ok and tb then return tb, "Tabbox" end
         warn("[SlimesRoll] tab:Tabbox failed: " .. tostring(tb))
     end
     return tab, "Tab-direct"
 end
 
--- ============ DIAGNOSTIC BUTTON (test element API) ============
 do
     local ok, err = pcall(function()
         local sec = RollStylesTab:Section({ Title = "★ TEST ★" })
@@ -1774,23 +1541,20 @@ do
             for k, v in pairs(sec) do
                 if type(v) == "function" then m[#m + 1] = k end
             end
-            error("Section has no Button method. Section methods: " .. table.concat(m, ", "))
+            error("Section has no Button method. Methods: " .. table.concat(m, ", "))
         end
         sec:Button({
             Title = "TEST BUTTON — tap me",
             Callback = function()
                 notify("TEST OK", "Section:Button hoạt động — API đúng.")
-                print("[SlimesRoll] TEST BUTTON CLICKED — Section:Button OK")
+                print("[SlimesRoll] TEST BUTTON CLICKED")
             end,
         })
-        print("[SlimesRoll] TEST BUTTON ADDED — Section:Button OK")
+        print("[SlimesRoll] TEST BUTTON ADDED")
     end)
-    if not ok then
-        warn("[SlimesRoll] TEST BUTTON FAILED: " .. tostring(err))
-    end
+    if not ok then warn("[SlimesRoll] TEST BUTTON FAILED: " .. tostring(err)) end
 end
 
--- ============ ROLL STYLES ============
 do
     local ok, err = pcall(function()
         local s, mode = safeContainer(RollStylesTab)
@@ -1829,18 +1593,12 @@ do
             Title = "Auto Roll Styles",
             Value = false,
             Callback = function(state)
-                if state then
-                    startKind("style")
-                else
-                    stopAll("Stopped by user")
-                end
+                if state then startKind("style") else stopAll("Stopped by user") end
             end,
         })
         styleUI.autoRollSwitch = function(active)
             pcall(function()
-                if autoT and autoT.Set then
-                    autoT:Set(active == true)
-                end
+                if autoT and autoT.Set then autoT:Set(active == true) end
             end)
         end
 
@@ -1853,22 +1611,15 @@ do
             Title = "Check Current Style",
             Callback = function()
                 local cur = readCurrent("Styles")
-                if cur then
-                    notify("Current Style", cur)
-                else
-                    notify("Current Style", "Styles panel chưa mở / chưa load.")
-                end
+                if cur then notify("Current Style", cur)
+                else notify("Current Style", "Styles panel chưa mở / chưa load.") end
             end,
         })
     end)
-    if not ok then
-        warn("[SlimesRoll] Roll Styles build FAILED: " .. tostring(err))
-    else
-        print("[SlimesRoll] Roll Styles built OK")
-    end
+    if not ok then warn("[SlimesRoll] Roll Styles build FAILED: " .. tostring(err))
+    else print("[SlimesRoll] Roll Styles built OK") end
 end
 
--- ============ ROLL ABILITY ============
 do
     local ok, err = pcall(function()
         local s, mode = safeContainer(RollAbilityTab)
@@ -1907,18 +1658,12 @@ do
             Title = "Auto Roll Ability",
             Value = false,
             Callback = function(state)
-                if state then
-                    startKind("ability")
-                else
-                    stopAll("Stopped by user")
-                end
+                if state then startKind("ability") else stopAll("Stopped by user") end
             end,
         })
         abilityUI.autoRollSwitch = function(active)
             pcall(function()
-                if autoT and autoT.Set then
-                    autoT:Set(active == true)
-                end
+                if autoT and autoT.Set then autoT:Set(active == true) end
             end)
         end
 
@@ -1931,22 +1676,15 @@ do
             Title = "Check Current Ability",
             Callback = function()
                 local cur = readCurrent("Abilities")
-                if cur then
-                    notify("Current Ability", cur)
-                else
-                    notify("Current Ability", "Abilities panel chưa mở / chưa load.")
-                end
+                if cur then notify("Current Ability", cur)
+                else notify("Current Ability", "Abilities panel chưa mở / chưa load.") end
             end,
         })
     end)
-    if not ok then
-        warn("[SlimesRoll] Roll Ability build FAILED: " .. tostring(err))
-    else
-        print("[SlimesRoll] Roll Ability built OK")
-    end
+    if not ok then warn("[SlimesRoll] Roll Ability build FAILED: " .. tostring(err))
+    else print("[SlimesRoll] Roll Ability built OK") end
 end
 
--- ============ ROLL DAILY TASKS ============
 do
     local ok, err = pcall(function()
         local s, mode = safeContainer(RollDailyTasksTab)
@@ -1965,22 +1703,14 @@ do
             Callback = function(preset)
                 CFG.daily.preset = preset
                 if preset ~= "Custom (Input below)" then
-                    if preset == "MasterySkip (Maskip)" then
-                        CFG.daily.target = "MasterySkip"
-                    elseif preset == "Gem" then
-                        CFG.daily.target = "Gem"
-                    elseif preset == "Yen" then
-                        CFG.daily.target = "Yen"
-                    elseif preset == "MasterySkip, Gem" then
-                        CFG.daily.target = "MasterySkip, Gem"
-                    elseif preset == "MasterySkip, Gem, Yen" then
-                        CFG.daily.target = "MasterySkip, Gem, Yen"
-                    end
+                    if preset == "MasterySkip (Maskip)" then CFG.daily.target = "MasterySkip"
+                    elseif preset == "Gem" then CFG.daily.target = "Gem"
+                    elseif preset == "Yen" then CFG.daily.target = "Yen"
+                    elseif preset == "MasterySkip, Gem" then CFG.daily.target = "MasterySkip, Gem"
+                    elseif preset == "MasterySkip, Gem, Yen" then CFG.daily.target = "MasterySkip, Gem, Yen" end
                     pcall(function()
-                        if dailyTargetInput then
-                            if dailyTargetInput.Set then
-                                dailyTargetInput:Set(CFG.daily.target)
-                            end
+                        if dailyTargetInput and dailyTargetInput.Set then
+                            dailyTargetInput:Set(CFG.daily.target)
                         end
                     end)
                 end
@@ -2010,8 +1740,7 @@ do
                 elseif CFG.daily.target == "Gem" then matchedPreset = "Gem"
                 elseif CFG.daily.target == "Yen" then matchedPreset = "Yen"
                 elseif CFG.daily.target == "MasterySkip, Gem" then matchedPreset = "MasterySkip, Gem"
-                elseif CFG.daily.target == "MasterySkip, Gem, Yen" then matchedPreset = "MasterySkip, Gem, Yen"
-                end
+                elseif CFG.daily.target == "MasterySkip, Gem, Yen" then matchedPreset = "MasterySkip, Gem, Yen" end
                 CFG.daily.preset = matchedPreset
                 if dailyUI.presetDropdown then dailyUI.presetDropdown() end
                 saveCfg()
@@ -2025,9 +1754,7 @@ do
             Value = tostring(CFG.daily.minAmount),
             Callback = function(text)
                 local n = tonumber(text)
-                if n and n >= 1 then
-                    CFG.daily.minAmount = math.floor(n)
-                end
+                if n and n >= 1 then CFG.daily.minAmount = math.floor(n) end
                 pcall(function()
                     if dailyMinInput and dailyMinInput.Set then
                         dailyMinInput:Set(tostring(CFG.daily.minAmount))
@@ -2053,51 +1780,35 @@ do
         s:Toggle({
             Title = "All Slots",
             Value = CFG.daily.all,
-            Callback = function(state)
-                CFG.daily.all = state
-                saveCfg()
-            end,
+            Callback = function(state) CFG.daily.all = state saveCfg() end,
         })
 
         s:Toggle({
             Title = "Skip Completed",
             Value = CFG.daily.skipCompleted,
-            Callback = function(state)
-                CFG.daily.skipCompleted = state
-                saveCfg()
-            end,
+            Callback = function(state) CFG.daily.skipCompleted = state saveCfg() end,
         })
 
         local autoT = s:Toggle({
             Title = "Auto Roll Daily",
             Value = false,
             Callback = function(state)
-                if state then
-                    startKind("daily")
-                else
-                    stopAll("Stopped by user")
-                end
+                if state then startKind("daily") else stopAll("Stopped by user") end
             end,
         })
         dailyUI.autoRollSwitch = function(active)
             pcall(function()
-                if autoT and autoT.Set then
-                    autoT:Set(active == true)
-                end
+                if autoT and autoT.Set then autoT:Set(active == true) end
             end)
         end
     end)
-    if not ok then
-        warn("[SlimesRoll] Roll Daily Tasks build FAILED: " .. tostring(err))
-    else
-        print("[SlimesRoll] Roll Daily Tasks built OK")
-    end
+    if not ok then warn("[SlimesRoll] Roll Daily Tasks build FAILED: " .. tostring(err))
+    else print("[SlimesRoll] Roll Daily Tasks built OK") end
 end
 
 refreshStartBtn()
 --[[ PART 6: WINDUI — ROLL SEASON PASS + SETTING + AUTO-START ]]
 
--- ============ ROLL SEASON PASS ============
 do
     local ok, err = pcall(function()
         local s, mode = safeContainer(RollSeasonPassTab)
@@ -2107,18 +1818,12 @@ do
             Title = "Auto Roll Season",
             Value = false,
             Callback = function(state)
-                if state then
-                    startKind("season")
-                else
-                    stopAll("Stopped by user")
-                end
+                if state then startKind("season") else stopAll("Stopped by user") end
             end,
         })
         seasonUI.autoRollSwitch = function(active)
             pcall(function()
-                if seasonT and seasonT.Set then
-                    seasonT:Set(active == true)
-                end
+                if seasonT and seasonT.Set then seasonT:Set(active == true) end
             end)
         end
 
@@ -2126,18 +1831,12 @@ do
             Title = "Auto Roll Token",
             Value = false,
             Callback = function(state)
-                if state then
-                    startKind("token")
-                else
-                    stopAll("Stopped by user")
-                end
+                if state then startKind("token") else stopAll("Stopped by user") end
             end,
         })
         seasonUI.tokenSwitch = function(active)
             pcall(function()
-                if tokenT and tokenT.Set then
-                    tokenT:Set(active == true)
-                end
+                if tokenT and tokenT.Set then tokenT:Set(active == true) end
             end)
         end
 
@@ -2146,14 +1845,10 @@ do
             Callback = function() stopAll("Stopped immediately") end,
         })
     end)
-    if not ok then
-        warn("[SlimesRoll] Roll Season Pass build FAILED: " .. tostring(err))
-    else
-        print("[SlimesRoll] Roll Season Pass built OK")
-    end
+    if not ok then warn("[SlimesRoll] Roll Season Pass build FAILED: " .. tostring(err))
+    else print("[SlimesRoll] Roll Season Pass built OK") end
 end
 
--- ============ SETTING ============
 do
     local ok, err = pcall(function()
         local s, mode = safeContainer(SettingTab)
@@ -2169,9 +1864,7 @@ do
                     CFG.max = math.clamp(math.floor(n), MAX_ROLL_MIN, MAX_ROLL_MAX)
                 end
                 pcall(function()
-                    if maxInput and maxInput.Set then
-                        maxInput:Set(tostring(CFG.max))
-                    end
+                    if maxInput and maxInput.Set then maxInput:Set(tostring(CFG.max)) end
                 end)
                 saveCfg()
             end,
@@ -2190,10 +1883,7 @@ do
                 local n = tonumber(val)
                 if n then
                     for _, d in ipairs(DELAYS) do
-                        if math.abs(d - n) < 0.001 then
-                            CFG.delay = d
-                            break
-                        end
+                        if math.abs(d - n) < 0.001 then CFG.delay = d break end
                     end
                 end
                 saveCfg()
@@ -2203,10 +1893,7 @@ do
         s:Toggle({
             Title = "Data Back + Rejoin",
             Value = CFG.rollback,
-            Callback = function(state)
-                CFG.rollback = state
-                saveCfg()
-            end,
+            Callback = function(state) CFG.rollback = state saveCfg() end,
         })
 
         s:Toggle({
@@ -2225,14 +1912,10 @@ do
             Callback = function() forceDataBackNow() end,
         })
     end)
-    if not ok then
-        warn("[SlimesRoll] Setting build FAILED: " .. tostring(err))
-    else
-        print("[SlimesRoll] Setting built OK")
-    end
+    if not ok then warn("[SlimesRoll] Setting build FAILED: " .. tostring(err))
+    else print("[SlimesRoll] Setting built OK") end
 end
 
--- ============ AUTO-START ============
 if CFG.autoExecute then
     if CFG.style.on and CFG.style.target ~= "" then
         task.spawn(function()
