@@ -1,4 +1,4 @@
---[[ PHẦN 1: SERVICES + WINDUI + WINDOW + THEME + 5 TABS NGAY + OPEN BUTTON ]]
+--[[ PHẦN 1: SERVICES + WINDUI + WINDOW + THEME + OPEN BUTTON ]]
 
 local Players             = game:GetService("Players")
 local UserInputService    = game:GetService("UserInputService")
@@ -64,9 +64,9 @@ local Hub = WindUI:CreateWindow({
     Folder       = "SlimesRoll",
     Size         = UDim2.fromOffset(460, 300),
     Theme        = "Dark",
-    Transparent  = false,   -- đổi false để thân cửa sổ không bị trong suốt mất tab
+    Transparent  = false,
     NewElements  = true,
-    SideBarWidth = 180,
+    SideBarWidth = 175,
 })
 task.wait(0.15)
 
@@ -89,18 +89,6 @@ pcall(function()
     })
 end)
 
--- TẠO 5 TAB NGAY LẬP TỨC (trước mọi thứ khác để không bao giờ mất tab)
-local RollStylesTab     = Hub:Tab({ Title = "Roll Styles",      Icon = "sparkles" });       task.wait(0.08)
-local RollAbilityTab    = Hub:Tab({ Title = "Roll Ability",     Icon = "zap" });            task.wait(0.08)
-local RollDailyTasksTab = Hub:Tab({ Title = "Roll Daily Tasks", Icon = "calendar-check" }); task.wait(0.08)
-local RollSeasonPassTab = Hub:Tab({ Title = "Roll Season Pass", Icon = "award" });          task.wait(0.08)
-local SettingTab        = Hub:Tab({ Title = "Setting",          Icon = "settings" });       task.wait(0.08)
-
-pcall(function()
-    if Hub.SelectTab then Hub:SelectTab("Roll Styles")
-    elseif RollStylesTab and RollStylesTab.Select then RollStylesTab:Select() end
-end)
-
 pcall(function()
     Hub:EditOpenButton({
         Title = "Auto Roll",
@@ -117,23 +105,6 @@ pcall(function()
         Draggable  = true,
     })
 end)
-
-local REWARD_ASSET_MAP = {
-    ["88928317881727"]  = "MasterySkip",
-    ["140161083217291"] = "Gem",
-    ["85819038158646"]  = "Yen",
-}
-local REWARD_ALIASES = {
-    maskip = "masteryskip", masteryskip = "masteryskip",
-    mastery = "masteryskip", skip = "masteryskip",
-    gem = "gem", gems = "gem",
-    yen = "yen", yens = "yen",
-    cash = "yen", money = "yen",
-}
-local STEP_ICONS = {
-    Up   = "rbxassetid://10709797622",
-    Down = "rbxassetid://10709796864",
-}
 --[[ PHẦN 2: RESTYLE TOGGLE SWITCH (VIỀN TÍM #9B5DE5) ]]
 
 local T_STYLE = {
@@ -429,7 +400,7 @@ local function restyleToggle(autoT, titleText, initialValue)
         end)
     end)
 end
---[[ PHẦN 3: NOTIFICATION + TABS + MAPS ]]
+--[[ PHẦN 3: NOTIFICATION + 5 TABS + MAPS ]]
 
 local NotifyColors = {
     panel     = Color3.fromRGB(18, 20, 29),
@@ -1429,7 +1400,7 @@ do
         sRejoining = false
     end
 end
---[[ PHẦN 7: ROLL CONTROLLER + STARTKIND ]]
+--[[ PHẦN 7: ROLL CONTROLLER ]]
 
 local function stopAll(message, silent)
     run.kind = nil
@@ -1520,32 +1491,6 @@ local function runSpin(kind, my)
         if CFG.delay > 0 then task.wait(CFG.delay) end
     end
     endCycle(my, K.title, rolls, outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match"))
-end
-
-local function startKind(kind)
-    userStopped = false
-    isRejoining = false
-    run.kind = nil
-    run.token = run.token + 1
-    run.kind = kind
-    local my = run.token
-
-    CFG.style.on, CFG.ability.on, CFG.daily.on = false, false, false
-    CFG.season.on, CFG.season.token = false, false
-    Season.halt()
-
-    if kind == "token" then CFG.season.token = true
-    elseif CFG[kind] then CFG[kind].on = true end
-    saveCfg(true)
-    refreshStartBtn()
-
-    if kind == "season" then Season.start()
-    elseif kind == "token" then Season.startToken()
-    else
-        task.spawn(function()
-            if kind == "daily" then runDaily(my) else runSpin(kind, my) end
-        end)
-    end
 end
 --[[ PHẦN 8A: DAILY HELPERS 1 ]]
 
@@ -1967,6 +1912,33 @@ local function runDaily(my)
         if CFG.delay > 0 then task.wait(CFG.delay) end
     end
     endCycle(my, "Daily", rolls, outOfRerolls and "Out of rerolls" or ("Rerolled " .. rolls .. " times with no match"))
+end
+--[[ PHẦN 8C: STARTKIND ]]
+
+local function startKind(kind)
+    userStopped = false
+    isRejoining = false
+    run.kind = nil
+    run.token = run.token + 1
+    run.kind = kind
+    local my = run.token
+
+    CFG.style.on, CFG.ability.on, CFG.daily.on = false, false, false
+    CFG.season.on, CFG.season.token = false, false
+    Season.halt()
+
+    if kind == "token" then CFG.season.token = true
+    elseif CFG[kind] then CFG[kind].on = true end
+    saveCfg(true)
+    refreshStartBtn()
+
+    if kind == "season" then Season.start()
+    elseif kind == "token" then Season.startToken()
+    else
+        task.spawn(function()
+            if kind == "daily" then runDaily(my) else runSpin(kind, my) end
+        end)
+    end
 end
 --[[ PHẦN 9A: UI STYLES + ABILITY ]]
 
