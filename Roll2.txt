@@ -1,4 +1,4 @@
---[[ 1A: SERVICES + WINDUI CACHE ]]
+--[[ PHẦN 1: SERVICES + WINDUI + WINDOW + THEME + OPEN BUTTON ]]
 
 local Players             = game:GetService("Players")
 local UserInputService    = game:GetService("UserInputService")
@@ -59,7 +59,6 @@ do
         return
     end
 end
---[[ 1B: WINDOW + THEME ]]
 
 local Hub = WindUI:CreateWindow({
     Title        = "Auto Roll",
@@ -69,7 +68,7 @@ local Hub = WindUI:CreateWindow({
     Theme        = "Dark",
     Transparent  = true,
     NewElements  = true,
-    SideBarWidth = 155,
+    SideBarWidth = 165,
 })
 task.wait(0.15)
 
@@ -88,7 +87,24 @@ pcall(function()
         { "Element", "SubText",             Color3.fromRGB(138, 146, 170) },
     })
 end)
---[[ 1C: TOGGLE HELPERS ]]
+
+pcall(function()
+    Hub:EditOpenButton({
+        Title = "Auto Roll",
+        Icon  = "door-open",
+        CornerRadius    = UDim.new(1, 0),
+        StrokeThickness = 2,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0.00, Color3.fromHex("00F5D4")),
+            ColorSequenceKeypoint.new(0.50, Color3.fromHex("00BBF9")),
+            ColorSequenceKeypoint.new(1.00, Color3.fromHex("9B5DE5")),
+        }),
+        OnlyMobile = false,
+        Enabled    = true,
+        Draggable  = true,
+    })
+end)
+--[[ PHẦN 2: RESTYLE TOGGLE SWITCH ]]
 
 local T_STYLE = {
     trackOff  = Color3.fromRGB(40, 43, 52),
@@ -195,7 +211,6 @@ local function findTrackKnob(titleText)
         end
     end
 end
---[[ 1D: RESTYLE TOGGLE ]]
 
 local function restyleToggle(autoT, titleText, initialValue)
     task.spawn(function()
@@ -384,25 +399,7 @@ local function restyleToggle(autoT, titleText, initialValue)
         end)
     end)
 end
---[[ 1E: OPEN BUTTON ]]
-
-pcall(function()
-    Hub:EditOpenButton({
-        Title = "Auto Roll",
-        Icon  = "door-open",
-        CornerRadius    = UDim.new(1, 0),
-        StrokeThickness = 2,
-        Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0.00, Color3.fromHex("00F5D4")),
-            ColorSequenceKeypoint.new(0.50, Color3.fromHex("00BBF9")),
-            ColorSequenceKeypoint.new(1.00, Color3.fromHex("9B5DE5")),
-        }),
-        OnlyMobile = false,
-        Enabled    = true,
-        Draggable  = true,
-    })
-end)
---[[ 1F: FLOATING NOTIFICATION ]]
+--[[ PHẦN 3: NOTIFICATION + TABS + MAPS ]]
 
 local NotifyColors = {
     panel     = Color3.fromRGB(18, 20, 29),
@@ -448,7 +445,7 @@ local function ensureToastGui()
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(1, 1),
         Position = UDim2.new(1, -20, 1, -20),
-        Size = UDim2.new(0, 320, 0, 0),
+        Size = UDim2.new(0, 345, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
     })
     notifNew("UIListLayout", toastContainer, {
@@ -498,14 +495,14 @@ local function notify(title, content, duration)
 
     local titleLbl = notifNew("TextLabel", card, {
         LayoutOrder = 1, BackgroundTransparency = 1,
-        Size = UDim2.new(0, 283, 0, 20),
+        Size = UDim2.new(0, 295, 0, 20),
         Font = Enum.Font.GothamBold, Text = tostring(title or ""),
         TextColor3 = NotifyColors.text, TextTransparency = 1,
         TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left,
     })
     local contentLbl = notifNew("TextLabel", card, {
         LayoutOrder = 2, BackgroundTransparency = 1,
-        Size = UDim2.new(0, 280, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        Size = UDim2.new(0, 287, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
         Font = Enum.Font.GothamMedium, Text = tostring(content or ""),
         TextColor3 = NotifyColors.muted, TextTransparency = 1,
         TextSize = 13, TextWrapped = true,
@@ -531,7 +528,6 @@ local function notify(title, content, duration)
         end)
     end)
 end
---[[ 1G: TABS + MAPS ]]
 
 local RollStylesTab     = Hub:Tab({ Title = "Roll Styles",      Icon = "sparkles" });       task.wait(0.08)
 local RollAbilityTab    = Hub:Tab({ Title = "Roll Ability",     Icon = "zap" });            task.wait(0.08)
@@ -555,7 +551,7 @@ local STEP_ICONS = {
     Up   = "rbxassetid://10709797622",
     Down = "rbxassetid://10709796864",
 }
---[[ 2A: CONFIG + XOÁ CACHE CŨ ]]
+--[[ PHẦN 4A: CONFIG + CACHE + SAVE ]]
 
 local CFG_FOLDER  = "StargonHub"
 local CFG_FILE    = CFG_FOLDER .. "/SlimesRoll_XiLb.json"
@@ -629,7 +625,6 @@ pcall(function()
     if data.autoExecute == false then CFG.autoExecute = false end
     if data.autoCache   == false then CFG.autoCache   = false end
 end)
---[[ 2B: SAVE CFG + CACHE SOURCE ]]
 
 local function saveCfg(force)
     if not force and not CFG.autoCache then return end
@@ -688,7 +683,7 @@ task.spawn(function()
         end
     end)
 end)
---[[ 2C: STATE + HELPERS ]]
+--[[ PHẦN 4B: STATE + HELPERS + KNIT ]]
 
 local run = { token = 0, kind = nil }
 local styleUI   = { targetBox = nil, autoRollSwitch = nil, updateSpinUI = nil }
@@ -754,7 +749,6 @@ local function isRewardMatch(rewardName, assetId, targets)
     end
     return false
 end
---[[ 2D: KNIT + KIND + PROFILE LISTENER ]]
 
 local function knitService(name)
     local ok, svc = pcall(function()
@@ -847,7 +841,7 @@ task.spawn(function()
         end)
     end)
 end)
---[[ 3A: PANEL DETECTION ]]
+--[[ PHẦN 5: PANEL + DATA BACK + REJOIN ]]
 
 local function isPanelOpen(panelName)
     local ok, res = pcall(function()
@@ -942,7 +936,6 @@ local function clickButtonForPanel(btn, panelName)
     end
     return false
 end
---[[ 3B: PANEL LOOP + NAME ]]
 
 local function readCurrent(panel)
     local ok, text = pcall(function()
@@ -999,7 +992,6 @@ local function nameFromResult(...)
     end
     return nil
 end
---[[ 3C: DATA BACK + REJOIN ]]
 
 local queueFn = queue_on_teleport or queueonteleport
     or (type(syn) == "table" and syn.queue_on_teleport)
@@ -1076,7 +1068,7 @@ local function forceDataBackNow()
         end
     end)
 end
---[[ 4A-1: SEASON HELPERS 1 ]]
+--[[ PHẦN 6A: SEASON HELPERS ]]
 
 local Season = {}
 
@@ -1161,111 +1153,114 @@ do
         if not opener then return nil end
         return opener:IsA("GuiButton") and opener or opener:FindFirstChildWhichIsA("GuiButton", true) or opener
     end
+    --[[ PHẦN 6B: SEASON RUN + START/HALT ]]
+
     local function clickSeasonOpener(btn)
-    if type(firesignal) == "function" and btn:IsA("GuiButton") then
-        pcall(firesignal, btn.Activated)
-        pcall(firesignal, btn.MouseButton1Click)
-    end
-    task.wait(0.25)
-    if isSeasonOpen() then return true end
-    if btn:IsA("GuiObject") then
-        local pos = btn.AbsolutePosition
-        local size = btn.AbsoluteSize
-        local inset = GuiService:GetGuiInset()
-        local x = pos.X + (size.X / 2)
-        local y = pos.Y + (size.Y / 2) + inset.Y
-        pcall(function()
-            VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
-            task.wait(0.05)
-            VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
-        end)
-    end
-    task.wait(0.3)
-    if isSeasonOpen() then return true end
-    pressKey(btn)
-    task.wait(0.3)
-    return isSeasonOpen()
-end
-
-local function waitFor(my, fn)
-    local lastHint = 0
-    while ok(my) do
-        local v = fn()
-        if v then return v end
-        if os.clock() - lastHint >= 10 then
-            lastHint = os.clock()
-            notify("Season Roll", "Waiting for black screen to clear & loading UI...", 3)
+        if type(firesignal) == "function" and btn:IsA("GuiButton") then
+            pcall(firesignal, btn.Activated)
+            pcall(firesignal, btn.MouseButton1Click)
         end
-        task.wait(0.6)
+        task.wait(0.25)
+        if isSeasonOpen() then return true end
+        if btn:IsA("GuiObject") then
+            local pos = btn.AbsolutePosition
+            local size = btn.AbsoluteSize
+            local inset = GuiService:GetGuiInset()
+            local x = pos.X + (size.X / 2)
+            local y = pos.Y + (size.Y / 2) + inset.Y
+            pcall(function()
+                VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
+                task.wait(0.05)
+                VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
+            end)
+        end
+        task.wait(0.3)
+        if isSeasonOpen() then return true end
+        pressKey(btn)
+        task.wait(0.3)
+        return isSeasonOpen()
     end
-    return nil
-end
 
-local function openSeasonPass(my)
-    while ok(my) do
-        if isSeasonOpen() then return getSeasonPass() end
-        local btn = findSeasonOpener()
-        if btn then
-            clickSeasonOpener(btn)
+    local function waitFor(my, fn)
+        local lastHint = 0
+        while ok(my) do
+            local v = fn()
+            if v then return v end
+            if os.clock() - lastHint >= 10 then
+                lastHint = os.clock()
+                notify("Season Roll", "Waiting for black screen to clear & loading UI...", 3)
+            end
+            task.wait(0.6)
+        end
+        return nil
+    end
+
+    local function openSeasonPass(my)
+        while ok(my) do
             if isSeasonOpen() then return getSeasonPass() end
+            local btn = findSeasonOpener()
+            if btn then
+                clickSeasonOpener(btn)
+                if isSeasonOpen() then return getSeasonPass() end
+            end
+            task.wait(0.6)
         end
-        task.wait(0.6)
+        return nil
     end
-    return nil
-end
 
-local function getTokenLabel(seasonPass)
-    local container = seasonPass:FindFirstChild("Container")
-    local currency = container and container:FindFirstChild("Currency")
-    return currency and currency:FindFirstChild("Amount")
-end
-
-local function getBuyButton(seasonPass)
-    local container = seasonPass:FindFirstChild("Container")
-    local crates = container and container:FindFirstChild("Crates")
-    return crates and crates:FindFirstChild("BuyButton")
-end
-
-local function readTokens(label)
-    if not label then return nil end
-    local clean = tostring(label.Text):gsub(",", ""):gsub("%s", "")
-    local num, suffix = clean:match("(%d+%.?%d*)(%a?)")
-    local value = tonumber(num)
-    if not value then return nil end
-    local mult = SUFFIX[string.lower(suffix or "")]
-    if mult then value = value * mult end
-    return math.floor(value + 0.5)
-end
-
-local function isAbbreviated(label)
-    if not label then return false end
-    local clean = tostring(label.Text):gsub(",", ""):gsub("%s", "")
-    local _, suffix = clean:match("(%d+%.?%d*)(%a?)")
-    return SUFFIX[string.lower(suffix or "")] ~= nil
-end
-
-local function waitTokenChange(my, label, before, timeout)
-    local t0 = os.clock()
-    while os.clock() - t0 < timeout do
-        if not ok(my) then return nil end
-        local now = readTokens(label)
-        if now and now ~= before then return now end
-        task.wait(0.5)
+    local function getTokenLabel(seasonPass)
+        local container = seasonPass:FindFirstChild("Container")
+        local currency = container and container:FindFirstChild("Currency")
+        return currency and currency:FindFirstChild("Amount")
     end
-    return nil
-end
 
-local function readStableTokens(my, label)
-    local last = nil
-    for _ = 1, 10 do
-        if not ok(my) then return nil end
-        local now = readTokens(label)
-        if now and now == last then return now end
-        last = now
-        task.wait(0.5)
+    local function getBuyButton(seasonPass)
+        local container = seasonPass:FindFirstChild("Container")
+        local crates = container and container:FindFirstChild("Crates")
+        return crates and crates:FindFirstChild("BuyButton")
     end
-    return last
-end
+
+    local function readTokens(label)
+        if not label then return nil end
+        local clean = tostring(label.Text):gsub(",", ""):gsub("%s", "")
+        local num, suffix = clean:match("(%d+%.?%d*)(%a?)")
+        local value = tonumber(num)
+        if not value then return nil end
+        local mult = SUFFIX[string.lower(suffix or "")]
+        if mult then value = value * mult end
+        return math.floor(value + 0.5)
+    end
+
+    local function isAbbreviated(label)
+        if not label then return false end
+        local clean = tostring(label.Text):gsub(",", ""):gsub("%s", "")
+        local _, suffix = clean:match("(%d+%.?%d*)(%a?)")
+        return SUFFIX[string.lower(suffix or "")] ~= nil
+    end
+
+    local function waitTokenChange(my, label, before, timeout)
+        local t0 = os.clock()
+        while os.clock() - t0 < timeout do
+            if not ok(my) then return nil end
+            local now = readTokens(label)
+            if now and now ~= before then return now end
+            task.wait(0.5)
+        end
+        return nil
+    end
+
+    local function readStableTokens(my, label)
+        local last = nil
+        for _ = 1, 10 do
+            if not ok(my) then return nil end
+            local now = readTokens(label)
+            if now and now == last then return now end
+            last = now
+            task.wait(0.5)
+        end
+        return last
+    end
+
     local function runCycle(my)
         local iface = waitFor(my, function()
             local gui = player:FindFirstChild("PlayerGui")
@@ -1404,7 +1399,7 @@ end
         sRejoining = false
     end
 end
---[[ 4B: ROLL CONTROLLER ]]
+--[[ PHẦN 7: ROLL CONTROLLER + STARTKIND ]]
 
 local function stopAll(message, silent)
     run.kind = nil
@@ -1496,7 +1491,33 @@ local function runSpin(kind, my)
     end
     endCycle(my, K.title, rolls, outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match"))
 end
---[[ 4C-1: DAILY HELPERS 1 ]]
+
+local function startKind(kind)
+    userStopped = false
+    isRejoining = false
+    run.kind = nil
+    run.token = run.token + 1
+    run.kind = kind
+    local my = run.token
+
+    CFG.style.on, CFG.ability.on, CFG.daily.on = false, false, false
+    CFG.season.on, CFG.season.token = false, false
+    Season.halt()
+
+    if kind == "token" then CFG.season.token = true
+    elseif CFG[kind] then CFG[kind].on = true end
+    saveCfg(true)
+    refreshStartBtn()
+
+    if kind == "season" then Season.start()
+    elseif kind == "token" then Season.startToken()
+    else
+        task.spawn(function()
+            if kind == "daily" then runDaily(my) else runSpin(kind, my) end
+        end)
+    end
+end
+--[[ PHẦN 8A: DAILY HELPERS 1 ]]
 
 local cachedTaskList, lastTaskListScan = nil, 0
 local cachedDailyBtn, lastDailyBtnScan = nil, 0
@@ -1582,7 +1603,6 @@ local function clickDailyButton(btn)
     tl = findTaskList()
     return tl ~= nil and isVisibleOnScreen(tl)
 end
---[[ 4C-2: DAILY HELPERS 2 ]]
 
 local function parseAmountFromText(txt)
     local c = tostring(txt or ""):gsub(",", ""):match("^%s*(.-)%s*$")
@@ -1719,7 +1739,7 @@ local function parseTaskSlotGui(frame, slotIdx)
     end
     return {slot = slotIdx, title = questTitle, rewards = rewards, completed = completed}
 end
---[[ 4C-3: DAILY READ + MATCH + RUN ]]
+--[[ PHẦN 8B: DAILY READ + MATCH + RUN ]]
 
 local function readAllDailyTasks()
     local results = {}
@@ -1918,34 +1938,7 @@ local function runDaily(my)
     end
     endCycle(my, "Daily", rolls, outOfRerolls and "Out of rerolls" or ("Rerolled " .. rolls .. " times with no match"))
 end
---[[ 4D: STARTKIND ]]
-
-local function startKind(kind)
-    userStopped = false
-    isRejoining = false
-    run.kind = nil
-    run.token = run.token + 1
-    run.kind = kind
-    local my = run.token
-
-    CFG.style.on, CFG.ability.on, CFG.daily.on = false, false, false
-    CFG.season.on, CFG.season.token = false, false
-    Season.halt()
-
-    if kind == "token" then CFG.season.token = true
-    elseif CFG[kind] then CFG[kind].on = true end
-    saveCfg(true)
-    refreshStartBtn()
-
-    if kind == "season" then Season.start()
-    elseif kind == "token" then Season.startToken()
-    else
-        task.spawn(function()
-            if kind == "daily" then runDaily(my) else runSpin(kind, my) end
-        end)
-    end
-end
---[[ 5A: UI HELPER + STYLES ]]
+--[[ PHẦN 9A: UI STYLES + ABILITY ]]
 
 local function reportError(tag, err)
     warn("[" .. tostring(tag) .. "] " .. tostring(err))
@@ -2012,7 +2005,6 @@ do
     end)
     if not ok then reportError("Roll Styles", err) end
 end
---[[ 5B: ABILITY TAB ]]
 
 do
     local ok, err = pcall(function()
@@ -2059,7 +2051,7 @@ do
     end)
     if not ok then reportError("Roll Ability", err) end
 end
---[[ 5C: DAILY TAB ]]
+--[[ PHẦN 9B: UI DAILY ]]
 
 do
     local ok, err = pcall(function()
@@ -2164,7 +2156,7 @@ do
 end
 
 refreshStartBtn()
---[[ 6A: SEASON TAB ]]
+--[[ PHẦN 10: UI SEASON + SETTING + AUTO-START ]]
 
 do
     local ok, err = pcall(function()
@@ -2200,7 +2192,6 @@ do
     end)
     if not ok then reportError("Roll Season Pass", err) end
 end
---[[ 6B: SETTING TAB ]]
 
 do
     local ok, err = pcall(function()
@@ -2253,7 +2244,6 @@ do
     end)
     if not ok then reportError("Setting", err) end
 end
---[[ 6C: AUTO-START ]]
 
 task.spawn(function()
     task.wait(0.5)
