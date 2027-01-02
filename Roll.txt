@@ -1,64 +1,79 @@
---[[ PHẦN 6: UI ROLL SEASON PASS + SETTING + AUTO-START ]]
+--[[ PHẦN 1: HEADER + WINDUI + 5 TABS ]]
+
+local Players            = game:GetService("Players")
+local UserInputService   = game:GetService("UserInputService")
+local ReplicatedStorage  = game:GetService("ReplicatedStorage")
+local HttpService        = game:GetService("HttpService")
+local TeleportService    = game:GetService("TeleportService")
+local RunService         = game:GetService("RunService")
+local GuiService         = game:GetService("GuiService")
+local TweenService       = game:GetService("TweenService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local player = Players.LocalPlayer
+while not player do task.wait(0.1) player = Players.LocalPlayer end
+local genv   = (type(getgenv) == "function" and getgenv()) or _G
+
+local WINDUI_URL = "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"
+local WindUI
 do
-    local ok, err = pcall(function()
-        local s = safeContainer(RollSeasonPassTab); task.wait(0.1)
-        local seasonT = s:Toggle({
-            Title = "Auto Roll Season", Value = false,
-            Callback = function(state) if state then startKind("season") else stopAll("Stopped by user") end end,
-        }); task.wait(0.1)
-        seasonUI.autoRollSwitch = function(active) pcall(function() if seasonT and seasonT.Set then seasonT:Set(active == true) end end) end
-        local tokenT = s:Toggle({
-            Title = "Auto Roll Token", Value = false,
-            Callback = function(state) if state then startKind("token") else stopAll("Stopped by user") end end,
-        }); task.wait(0.1)
-        seasonUI.tokenSwitch = function(active) pcall(function() if tokenT and tokenT.Set then tokenT:Set(active == true) end end) end
-        s:Button({ Title = "Stop Immediately", Callback = function() stopAll("Stopped immediately") end }); task.wait(0.1)
+    local ok, res = pcall(function()
+        local src = game:HttpGet(WINDUI_URL, true)
+        local fn  = loadstring(src)
+        if not fn then error("WindUI source không hợp lệ") end
+        return fn()
     end)
-    if not ok then warn("[SlimesRoll] Roll Season Pass build FAILED: " .. tostring(err)) end
+    if not ok or type(res) ~= "table" then
+        warn("[SlimesRoll] Load WindUI thất bại: " .. tostring(res))
+        return
+    end
+    WindUI = res
 end
 
-do
-    local ok, err = pcall(function()
-        local s = safeContainer(SettingTab); task.wait(0.1)
-        local maxInput = s:Input({
-            Title = "Max Rolls", Placeholder = "10", Value = tostring(CFG.max),
-            Callback = function(text)
-                local n = tonumber(text)
-                if n then CFG.max = math.clamp(math.floor(n), MAX_ROLL_MIN, MAX_ROLL_MAX) end
-                pcall(function() if maxInput and maxInput.Set then maxInput:Set(tostring(CFG.max)) end end)
-                saveCfg()
-            end,
-        }); task.wait(0.1)
-        local delayValues = {}
-        for _, d in ipairs(DELAYS) do delayValues[#delayValues + 1] = tostring(d) end
-        s:Dropdown({
-            Title = "Delay Between Rolls (s)", Values = delayValues, Value = tostring(CFG.delay),
-            Callback = function(val)
-                local n = tonumber(val)
-                if n then for _, d in ipairs(DELAYS) do if math.abs(d - n) < 0.001 then CFG.delay = d break end end end
-                saveCfg()
-            end,
-        }); task.wait(0.1)
-        s:Toggle({ Title = "Data Back + Rejoin", Value = CFG.rollback, Callback = function(state) CFG.rollback = state saveCfg() end }); task.wait(0.1)
-        s:Toggle({
-            Title = "Auto Executor + Save Cache", Value = CFG.autoExecute and CFG.autoCache,
-            Callback = function(state) CFG.autoExecute = state CFG.autoCache = state saveCfg(true) end,
-        }); task.wait(0.1)
-        s:Button({ Title = "Data Back Ngay", Icon = "pointer", Callback = function() forceDataBackNow() end }); task.wait(0.1)
+local Hub = WindUI:CreateWindow({
+    Title = "Slimes Roll",
+    Size  = UDim2.fromOffset(440, 280),
+})
+task.wait(0.2)
+
+local function notify(title, content)
+    pcall(function()
+        Hub:Notify({
+            Title   = tostring(title or ""),
+            Content = tostring(content or ""),
+            Duration = 4,
+        })
     end)
-    if not ok then warn("[SlimesRoll] Setting build FAILED: " .. tostring(err)) end
 end
 
-task.spawn(function()
-    task.wait(3)
-    if not CFG.autoExecute then return end
-    if run.kind ~= nil then return end
-    if CFG.style.on and CFG.style.target ~= "" then startKind("style")
-    elseif CFG.ability.on and CFG.ability.target ~= "" then startKind("ability")
-    elseif CFG.daily.on and CFG.daily.target ~= "" then startKind("daily")
-    elseif CFG.season.on then startKind("season")
-    elseif CFG.season.token then startKind("token") end
-end)
+notify("Slimes Roll", "Window ready")
+
+local RollStylesTab     = Hub:Tab({ Title = "Roll Styles",      Icon = "sparkles" });       task.wait(0.08)
+local RollAbilityTab    = Hub:Tab({ Title = "Roll Ability",     Icon = "zap" });            task.wait(0.08)
+local RollDailyTasksTab = Hub:Tab({ Title = "Roll Daily Tasks", Icon = "calendar-check" }); task.wait(0.08)
+local RollSeasonPassTab = Hub:Tab({ Title = "Roll Season Pass", Icon = "award" });          task.wait(0.08)
+local SettingTab        = Hub:Tab({ Title = "Setting",          Icon = "settings" });       task.wait(0.08)
+
+local REWARD_ASSET_MAP = {
+    ["88928317881727"]  = "MasterySkip",
+    ["140161083217291"] = "Gem",
+    ["85819038158646"]  = "Yen",
+}
+
+local REWARD_ALIASES = {
+    maskip = "masteryskip", masteryskip = "masteryskip",
+    mastery = "masteryskip", skip = "masteryskip",
+    gem = "gem", gems = "gem",
+    yen = "yen", yens = "yen",
+    cash = "yen", money = "yen",
+}
+
+local STEP_ICONS = {
+    Up   = "rbxassetid://10709797622",
+    Down = "rbxassetid://10709796864",
+}
 --[[ PHẦN 2: CONFIG + PERSISTENCE + LISTENER + HELPERS ]]
 
 local CFG_FOLDER  = "StargonHub"
