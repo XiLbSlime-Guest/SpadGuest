@@ -1,4 +1,4 @@
---[[ PHẦN 1: HEADER + WINDUI (CACHE) + THEME + PATCH KHUNG XÁM + 5 TABS + NOTIFY ]]
+--[[ PHẦN 1: HEADER + WINDUI + RESTYLE NATIVE TOGGLE + TABS + NOTIFY ]]
 
 local Players             = game:GetService("Players")
 local UserInputService    = game:GetService("UserInputService")
@@ -60,7 +60,6 @@ do
     end
 end
 
--- Cửa sổ chính: Auto Roll / XiLb
 local Hub = WindUI:CreateWindow({
     Title        = "Auto Roll",
     Author       = "XiLb",
@@ -73,7 +72,6 @@ local Hub = WindUI:CreateWindow({
 })
 task.wait(0.15)
 
--- Bảng màu tối đồng bộ viền cyan-tím của nút mở
 pcall(function()
     Hub:ModifyTheme({
         { "Element", "Accent",              Color3.fromRGB(248, 248, 252) },
@@ -87,90 +85,181 @@ pcall(function()
         { "Element", "Stroke",              Color3.fromRGB(54, 61, 84) },
         { "Element", "Text",                Color3.fromRGB(240, 243, 250) },
         { "Element", "SubText",             Color3.fromRGB(138, 146, 170) },
-        { "Group",   "Background",          Color3.fromRGB(11, 12, 17) },
-        { "Section", "Background",          Color3.fromRGB(11, 12, 17) },
-        { "Tab",     "Background",          Color3.fromRGB(11, 12, 17) },
     })
 end)
 
--- Patch trực tiếp khung Group/Section màu xám đặc bọc ngoài các hàng chức năng
-do
-    local HARMONIZE_TEXTS = {
-        "Target Styles", "Spin Type", "Auto Roll Styles", "Check Current Style",
-        "Target Ability", "Auto Roll Ability", "Check Current Ability",
-        "Preset", "Target Daily", "Min Amount", "Slot", "All Slots", "Skip Completed", "Auto Roll Daily",
-        "Auto Roll Season", "Auto Roll Token",
-        "Max Rolls", "Delay Between Rolls (s)", "Data Back + Rejoin",
-        "Auto Executor + Save Cache", "Data Back Ngay",
-        "Stop Immediately", "Youtube: Phong Roblox",
-    }
-    local wanted = {}
-    for _, t in ipairs(HARMONIZE_TEXTS) do wanted[t] = true end
+-- ============ RESTYLE NATIVE WINDUI TOGGLE SWITCH (Spin.txt style) ============
+local T_STYLE = {
+    trackOff = Color3.fromRGB(40, 43, 52),
+    trackOn  = Color3.fromRGB(248, 248, 252),
+    knobOff  = Color3.fromRGB(166, 170, 186),
+    knobOn   = Color3.fromRGB(18, 19, 24),
+    stroke   = Color3.fromRGB(124, 128, 144),
+    trackSize = UDim2.fromOffset(46, 24),
+    knobSize  = UDim2.fromOffset(18, 18),
+    offX = 3, onX = 25, y = 3,
+}
 
-    local function isGraySlab(c)
-        local r, g, b = c.R, c.G, c.B
-        local maxd = math.max(math.abs(r - g), math.abs(g - b), math.abs(r - b))
-        return maxd <= 0.05 and r >= 0.055 and r <= 0.35
-    end
+local function objSize(g)
+    local a = g.AbsoluteSize
+    if a and a.X > 0 and a.Y > 0 then return a end
+    local s = g.Size
+    return Vector2.new(s.X.Offset, s.Y.Offset)
+end
 
-    local function patchAncestors(obj)
-        local cur = obj.Parent
-        local depth = 0
-        while cur and cur ~= game and depth < 8 do
-            depth = depth + 1
-            if cur:IsA("GuiObject") then
-                local hasCorner = cur:FindFirstChildOfClass("UICorner") ~= nil
-                if hasCorner and cur.BackgroundTransparency < 0.95 and isGraySlab(cur.BackgroundColor3) then
-                    cur.BackgroundColor3 = Color3.fromRGB(11, 12, 17)
-                    cur.BackgroundTransparency = 0.65
-                    for _, d in ipairs(cur:GetChildren()) do
-                        if d:IsA("UIStroke") then
-                            d.Color = Color3.fromRGB(54, 61, 84)
-                            d.Transparency = 0.45
+local function isBright(c)
+    return c.R > 0.65 and c.G > 0.65 and c.B > 0.65
+end
+
+local function findTrackKnobIn(container, label)
+    local bestTrack, bestKnob = nil, nil
+    for _, d in ipairs(container:GetDescendants()) do
+        if d:IsA("GuiObject") and d ~= label and not d:IsDescendantOf(label) then
+            local sz = objSize(d)
+            if sz.X >= 26 and sz.X <= 90 and sz.Y >= 12 and sz.Y <= 40 and sz.X > sz.Y * 1.15 then
+                local knob
+                for _, ch in ipairs(d:GetDescendants()) do
+                    if ch:IsA("GuiObject") and ch ~= d then
+                        local ksz = objSize(ch)
+                        if ksz.X >= 8 and ksz.X <= 30 and ksz.Y >= 8 and ksz.Y <= 30
+                            and math.abs(ksz.X - ksz.Y) <= 8 then
+                            knob = ch
+                            break
                         end
                     end
                 end
-            end
-            cur = cur.Parent
-        end
-    end
-
-    local function scanRoot(root)
-        if not root then return end
-        for _, d in ipairs(root:GetDescendants()) do
-            if (d:IsA("TextLabel") or d:IsA("TextButton")) and wanted[d.Text] then
-                patchAncestors(d)
+                if knob and d:FindFirstChildOfClass("UICorner") then
+                    return d, knob
+                elseif knob and not bestTrack then
+                    bestTrack, bestKnob = d, knob
+                end
             end
         end
     end
-
-    local function harmonize()
-        pcall(function()
-            local pg = player:FindFirstChild("PlayerGui")
-            if pg then scanRoot(pg) end
-        end)
-        pcall(function()
-            local cg = game:GetService("CoreGui")
-            if cg then scanRoot(cg) end
-        end)
-        pcall(function()
-            if type(gethui) == "function" then
-                local h = gethui()
-                if h then scanRoot(h) end
-            end
-        end)
-    end
-
-    harmonize()
-    task.spawn(function()
-        while true do
-            task.wait(0.5)
-            harmonize()
-        end
-    end)
+    return bestTrack, bestKnob
 end
 
--- Nút mở viên thuốc viền cyan-tím
+local function findLabelInRoots(titleText)
+    local roots = {}
+    local pg = player:FindFirstChild("PlayerGui")
+    if pg then roots[#roots + 1] = pg end
+    pcall(function() roots[#roots + 1] = game:GetService("CoreGui") end)
+    pcall(function()
+        if type(gethui) == "function" then
+            local h = gethui()
+            if h then roots[#roots + 1] = h end
+        end
+    end)
+    for _, root in ipairs(roots) do
+        for _, d in ipairs(root:GetDescendants()) do
+            if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text == titleText then
+                return d
+            end
+        end
+    end
+end
+
+local function restyleToggle(autoT, titleText)
+    task.spawn(function()
+        local track, knob
+        local root = autoT and (autoT.Frame or autoT.Instance or autoT.Object or autoT.Window)
+        if root and root:IsA("GuiObject") then
+            local label
+            for _, d in ipairs(root:GetDescendants()) do
+                if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text == titleText then
+                    label = d break
+                end
+            end
+            track, knob = findTrackKnobIn(root, label)
+        end
+        if not (track and knob) then
+            for _ = 1, 40 do
+                local label = findLabelInRoots(titleText)
+                if label then
+                    local cur = label
+                    for _ = 1, 5 do
+                        cur = cur.Parent
+                        if not cur or not cur:IsA("GuiObject") then break end
+                        track, knob = findTrackKnobIn(cur, label)
+                        if track and knob then break end
+                    end
+                    if track and knob then break end
+                end
+                task.wait(0.1)
+            end
+        end
+        if not (track and knob) then return end
+
+        local applying = false
+        local state = isBright(track.BackgroundColor3)
+
+        local function apply(v)
+            applying = true
+            state = v and true or false
+
+            track.Size = T_STYLE.trackSize
+            track.BackgroundColor3 = state and T_STYLE.trackOn or T_STYLE.trackOff
+            track.BackgroundTransparency = 0
+            local tc = track:FindFirstChildOfClass("UICorner")
+            if not tc then tc = Instance.new("UICorner") tc.Parent = track end
+            tc.CornerRadius = UDim.new(0, 12)
+            local ts = track:FindFirstChildOfClass("UIStroke")
+            if not ts then
+                ts = Instance.new("UIStroke")
+                ts.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+                ts.Parent = track
+            end
+            ts.Color = T_STYLE.stroke
+            ts.Thickness = 1
+            ts.Transparency = state and 0.7 or 0.45
+
+            knob.Size = T_STYLE.knobSize
+            knob.AnchorPoint = Vector2.new(0, 0)
+            knob.Position = UDim2.fromOffset(state and T_STYLE.onX or T_STYLE.offX, T_STYLE.y)
+            knob.BackgroundColor3 = state and T_STYLE.knobOn or T_STYLE.knobOff
+            knob.BackgroundTransparency = 0
+            if knob:IsA("TextLabel") then knob.Text = "" knob.TextTransparency = 1 end
+            if knob:IsA("ImageLabel") then knob.ImageTransparency = 1 end
+            local kc = knob:FindFirstChildOfClass("UICorner")
+            if not kc then kc = Instance.new("UICorner") kc.Parent = knob end
+            kc.CornerRadius = UDim.new(0, 9)
+
+            applying = false
+        end
+
+        local origSet = autoT and autoT.Set
+        if type(origSet) == "function" then
+            autoT.Set = function(self, v, ...)
+                local res = origSet(self, v, ...)
+                apply(v == true)
+                return res
+            end
+        end
+
+        pcall(function()
+            track:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+                if applying then return end
+                apply(isBright(track.BackgroundColor3))
+            end)
+            track:GetPropertyChangedSignal("Size"):Connect(function()
+                if not applying then apply(state) end
+            end)
+            knob:GetPropertyChangedSignal("Position"):Connect(function()
+                if not applying then apply(state) end
+            end)
+            knob:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+                if not applying then apply(state) end
+            end)
+            knob:GetPropertyChangedSignal("Size"):Connect(function()
+                if not applying then apply(state) end
+            end)
+        end)
+
+        apply(state)
+    end)
+end
+-- ============================================================
+
 pcall(function()
     Hub:EditOpenButton({
         Title = "Auto Roll",
@@ -316,7 +405,6 @@ local function notify(title, content, duration)
         end)
     end)
 end
--- ================================================================
 
 local RollStylesTab     = Hub:Tab({ Title = "Roll Styles",      Icon = "sparkles" });       task.wait(0.08)
 local RollAbilityTab    = Hub:Tab({ Title = "Roll Ability",     Icon = "zap" });            task.wait(0.08)
@@ -472,7 +560,6 @@ local styleUI   = { targetBox = nil, autoRollSwitch = nil, updateSpinUI = nil }
 local abilityUI = { targetBox = nil, autoRollSwitch = nil, updateSpinUI = nil }
 local dailyUI   = { autoRollSwitch = nil, presetDropdown = nil, targetBox = nil, minAmountBox = nil, slotDropdown = nil }
 local seasonUI  = { autoRollSwitch = nil, tokenSwitch = nil }
-
 local suppressToggle = false
 
 local function alive(my) return run.token == my and run.kind ~= nil end
@@ -1771,7 +1858,8 @@ do
                 if suppressToggle then return end
                 if state then startKind("style") else stopAll("Stopped by user") end
             end,
-        }); task.wait(0.1)
+        })
+        restyleToggle(autoT, "Auto Roll Styles"); task.wait(0.1)
 
         styleUI.autoRollSwitch = function(active)
             pcall(function() if autoT and autoT.Set then autoT:Set(active == true) end end)
@@ -1816,7 +1904,8 @@ do
                 if suppressToggle then return end
                 if state then startKind("ability") else stopAll("Stopped by user") end
             end,
-        }); task.wait(0.1)
+        })
+        restyleToggle(autoT, "Auto Roll Ability"); task.wait(0.1)
 
         abilityUI.autoRollSwitch = function(active)
             pcall(function() if autoT and autoT.Set then autoT:Set(active == true) end end)
@@ -1910,11 +1999,13 @@ do
         }); task.wait(0.1)
         dailyUI.slotDropdown = slotDD
 
-        s:Toggle({ Title = "All Slots", Value = CFG.daily.all,
-            Callback = function(state) CFG.daily.all = state saveCfg() end }); task.wait(0.1)
+        local allT = s:Toggle({ Title = "All Slots", Value = CFG.daily.all,
+            Callback = function(state) CFG.daily.all = state saveCfg() end })
+        restyleToggle(allT, "All Slots"); task.wait(0.1)
 
-        s:Toggle({ Title = "Skip Completed", Value = CFG.daily.skipCompleted,
-            Callback = function(state) CFG.daily.skipCompleted = state saveCfg() end }); task.wait(0.1)
+        local skipT = s:Toggle({ Title = "Skip Completed", Value = CFG.daily.skipCompleted,
+            Callback = function(state) CFG.daily.skipCompleted = state saveCfg() end })
+        restyleToggle(skipT, "Skip Completed"); task.wait(0.1)
 
         local autoT = s:Toggle({
             Title = "Auto Roll Daily", Value = false,
@@ -1922,7 +2013,8 @@ do
                 if suppressToggle then return end
                 if state then startKind("daily") else stopAll("Stopped by user") end
             end,
-        }); task.wait(0.1)
+        })
+        restyleToggle(autoT, "Auto Roll Daily"); task.wait(0.1)
 
         dailyUI.autoRollSwitch = function(active)
             pcall(function() if autoT and autoT.Set then autoT:Set(active == true) end end)
@@ -1944,7 +2036,8 @@ do
                 if suppressToggle then return end
                 if state then startKind("season") else stopAll("Stopped by user") end
             end,
-        }); task.wait(0.1)
+        })
+        restyleToggle(seasonT, "Auto Roll Season"); task.wait(0.1)
 
         seasonUI.autoRollSwitch = function(active)
             pcall(function() if seasonT and seasonT.Set then seasonT:Set(active == true) end end)
@@ -1956,7 +2049,8 @@ do
                 if suppressToggle then return end
                 if state then startKind("token") else stopAll("Stopped by user") end
             end,
-        }); task.wait(0.1)
+        })
+        restyleToggle(tokenT, "Auto Roll Token"); task.wait(0.1)
 
         seasonUI.tokenSwitch = function(active)
             pcall(function() if tokenT and tokenT.Set then tokenT:Set(active == true) end end)
@@ -1998,10 +2092,11 @@ do
             end,
         }); task.wait(0.1)
 
-        s:Toggle({ Title = "Data Back + Rejoin", Value = CFG.rollback,
-            Callback = function(state) CFG.rollback = state saveCfg() end }); task.wait(0.1)
+        local rollbackT = s:Toggle({ Title = "Data Back + Rejoin", Value = CFG.rollback,
+            Callback = function(state) CFG.rollback = state saveCfg() end })
+        restyleToggle(rollbackT, "Data Back + Rejoin"); task.wait(0.1)
 
-        s:Toggle({
+        local cacheT = s:Toggle({
             Title = "Auto Executor + Save Cache",
             Value = CFG.autoExecute and CFG.autoCache,
             Callback = function(state)
@@ -2009,7 +2104,8 @@ do
                 CFG.autoCache = state
                 saveCfg(true)
             end,
-        }); task.wait(0.1)
+        })
+        restyleToggle(cacheT, "Auto Executor + Save Cache"); task.wait(0.1)
 
         s:Button({ Title = "Data Back Ngay", Icon = "pointer",
             Callback = function() forceDataBackNow() end }); task.wait(0.1)
