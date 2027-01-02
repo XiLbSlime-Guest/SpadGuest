@@ -18,7 +18,7 @@ local genv   = (type(getgenv) == "function" and getgenv()) or _G
 
 -- >>> ĐIỀN URL RAW GITHUB CỦA BẠN VÀO ĐÂY <<<
 -- Ví dụ: "https://raw.githubusercontent.com/USER/REPO/main/SlimesRoll.lua"
-local SELF_URL = ""
+local SELF_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll2.txt"
 
 if SELF_URL == "" and not (type(genv.AUTOROLL_URL) == "string" and genv.AUTOROLL_URL ~= "") then
     warn("[SlimesRoll] SELF_URL trống & AUTOROLL_URL chưa set — sau rejoin script sẽ KHÔNG tự load lại!")
