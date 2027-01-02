@@ -38,15 +38,163 @@ local Hub = WindUI:CreateWindow({
 })
 task.wait(0.2)
 
-local function notify(title, content)
-    pcall(function()
-        Hub:Notify({
-            Title   = tostring(title or ""),
-            Content = tostring(content or ""),
-            Duration = 4,
-        })
+-- ============ FLOATING NOTIFICATION (Sovereign-style) ============
+local NotifyGui = nil
+local NotifyContainer = nil
+local NotifyCounter = 0
+
+local NotifyTheme = {
+    CardTop       = Color3.fromRGB(27, 27, 32),
+    CardBottom    = Color3.fromRGB(19, 19, 23),
+    RimPeak       = Color3.fromRGB(242, 244, 255),
+    RimBright     = Color3.fromRGB(118, 120, 134),
+    RimDim        = Color3.fromRGB(26, 26, 32),
+    TextPrimary   = Color3.fromRGB(248, 248, 252),
+    TextSecondary = Color3.fromRGB(146, 148, 160),
+    AccentWhite   = Color3.fromRGB(248, 248, 252),
+}
+
+local function ensureNotifyGui()
+    if NotifyGui and NotifyGui.Parent then return true end
+    local pg = player:FindFirstChild("PlayerGui")
+    if not pg then return false end
+
+    NotifyGui = Instance.new("ScreenGui")
+    NotifyGui.Name = "StargonNotifyGui"
+    NotifyGui.ResetOnSpawn = false
+    NotifyGui.DisplayOrder = 999999
+    NotifyGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    NotifyGui.IgnoreGuiInset = true
+    NotifyGui.Parent = pg
+
+    NotifyContainer = Instance.new("Frame")
+    NotifyContainer.Name = "Container"
+    NotifyContainer.Size = UDim2.new(0, 360, 1, -32)
+    NotifyContainer.Position = UDim2.new(1, -16, 0, 16)
+    NotifyContainer.AnchorPoint = Vector2.new(1, 0)
+    NotifyContainer.BackgroundTransparency = 1
+    NotifyContainer.Parent = NotifyGui
+
+    local layout = Instance.new("UIListLayout")
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+    layout.VerticalAlignment = Enum.VerticalAlignment.Top
+    layout.Padding = UDim.new(0, 8)
+    layout.Parent = NotifyContainer
+
+    return true
+end
+
+local function showNotif(title, content, duration)
+    if not ensureNotifyGui() then return end
+    NotifyCounter = NotifyCounter + 1
+    local order = NotifyCounter
+
+    local card = Instance.new("Frame")
+    card.Size = UDim2.fromOffset(360, 88)
+    card.BackgroundColor3 = NotifyTheme.CardTop
+    card.BorderSizePixel = 0
+    card.ClipsDescendants = true
+    card.Parent = NotifyContainer
+    card.LayoutOrder = order
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = card
+
+    local bgGrad = Instance.new("UIGradient")
+    bgGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, NotifyTheme.CardTop),
+        ColorSequenceKeypoint.new(1, NotifyTheme.CardBottom),
+    })
+    bgGrad.Rotation = 90
+    bgGrad.Parent = card
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 1
+    stroke.Color = Color3.fromRGB(255, 255, 255)
+    stroke.Transparency = 0.12
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = card
+
+    local strokeGrad = Instance.new("UIGradient")
+    strokeGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, NotifyTheme.RimPeak),
+        ColorSequenceKeypoint.new(0.18, Color3.fromRGB(132, 136, 154)),
+        ColorSequenceKeypoint.new(0.45, NotifyTheme.RimDim),
+        ColorSequenceKeypoint.new(0.78, NotifyTheme.RimDim),
+        ColorSequenceKeypoint.new(1, NotifyTheme.RimBright),
+    })
+    strokeGrad.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0),
+        NumberSequenceKeypoint.new(0.22, 0.35),
+        NumberSequenceKeypoint.new(0.52, 0.72),
+        NumberSequenceKeypoint.new(0.82, 0.66),
+        NumberSequenceKeypoint.new(1, 0.35),
+    })
+    strokeGrad.Rotation = 0
+    strokeGrad.Parent = stroke
+
+    local accent = Instance.new("Frame")
+    accent.Size = UDim2.new(0, 3, 1, -16)
+    accent.Position = UDim2.fromOffset(0, 8)
+    accent.BackgroundColor3 = NotifyTheme.AccentWhite
+    accent.BorderSizePixel = 0
+    accent.Parent = card
+    local accentCorner = Instance.new("UICorner")
+    accentCorner.CornerRadius = UDim.new(0, 2)
+    accentCorner.Parent = accent
+
+    local titleLbl = Instance.new("TextLabel")
+    titleLbl.Size = UDim2.new(1, -30, 0, 22)
+    titleLbl.Position = UDim2.fromOffset(16, 10)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Text = tostring(title or "")
+    titleLbl.TextColor3 = NotifyTheme.TextPrimary
+    titleLbl.Font = Enum.Font.GothamBold
+    titleLbl.TextSize = 14
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    titleLbl.Parent = card
+
+    local contentLbl = Instance.new("TextLabel")
+    contentLbl.Size = UDim2.new(1, -30, 0, 42)
+    contentLbl.Position = UDim2.fromOffset(16, 34)
+    contentLbl.BackgroundTransparency = 1
+    contentLbl.Text = tostring(content or "")
+    contentLbl.TextColor3 = NotifyTheme.TextSecondary
+    contentLbl.Font = Enum.Font.GothamMedium
+    contentLbl.TextSize = 12
+    contentLbl.TextXAlignment = Enum.TextXAlignment.Left
+    contentLbl.TextYAlignment = Enum.TextYAlignment.Top
+    contentLbl.TextWrapped = true
+    contentLbl.Parent = card
+
+    card.Position = UDim2.new(0, 400, 0, 0)
+    local slideIn = TweenService:Create(
+        card,
+        TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+        { Position = UDim2.new(0, 0, 0, 0) }
+    )
+    slideIn:Play()
+
+    task.delay(duration or 4, function()
+        if not card or not card.Parent then return end
+        local slideOut = TweenService:Create(
+            card,
+            TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
+            { Position = UDim2.new(0, 400, 0, 0) }
+        )
+        slideOut:Play()
+        slideOut.Completed:Connect(function()
+            if card and card.Parent then card:Destroy() end
+        end)
     end)
 end
+
+local function notify(title, content, duration)
+    pcall(showNotif, title, content, duration or 4)
+end
+-- ================================================================
 
 notify("Slimes Roll", "Window ready")
 
@@ -105,7 +253,6 @@ local CFG = {
 local dailies, dailySeq, stats = nil, 0, {}
 local suppressToggle = false
 
--- cache để tránh quét GUI liên tục trên mobile
 local panelBtnCache = {}
 local cachedTaskList = nil
 local lastTaskListScan = 0
@@ -376,8 +523,9 @@ local function isVisibleOnScreen(gui)
     return true
 end
 
+-- FIXED: quét toàn bộ subtree của Interface (giống findDailyToggleButton),
+-- đọc text label con đệ quy -> nút Style/Ability luôn được tìm thấy.
 local function findPanelButton(panelName, keywords)
-    -- 1. Dùng cache trước
     local cached = panelBtnCache[panelName]
     if cached and cached.Parent and isVisibleOnScreen(cached) then
         return cached
@@ -389,30 +537,25 @@ local function findPanelButton(panelName, keywords)
     local lobby = iface:FindFirstChild("Lobby")
     local targetPanel = lobby and lobby:FindFirstChild(panelName)
 
-    -- 2. Tìm nhanh trong các container nút dưới đáy trước
-    for _, container in ipairs(iface:GetChildren()) do
-        if container:IsA("GuiObject") then
-            for _, obj in ipairs(container:GetDescendants()) do
-                if obj:IsA("GuiButton") and isVisibleOnScreen(obj) then
-                    if not (targetPanel and obj:IsDescendantOf(targetPanel)) then
-                        local nameLow   = obj.Name:lower()
-                        local parentLow = obj.Parent and obj.Parent.Name:lower() or ""
-                        local textLow   = (obj:IsA("TextButton") and obj.Text or ""):lower()
-                        local childTextLow = ""
-                        for _, child in ipairs(obj:GetChildren()) do
-                            if child:IsA("TextLabel") and child.Text ~= "" then
-                                childTextLow = childTextLow .. " " .. child.Text:lower()
-                            end
-                        end
-                        for _, kw in ipairs(keywords) do
-                            if nameLow:find(kw, 1, true)
-                                or parentLow:find(kw, 1, true)
-                                or textLow:find(kw, 1, true)
-                                or childTextLow:find(kw, 1, true) then
-                                panelBtnCache[panelName] = obj
-                                return obj
-                            end
-                        end
+    for _, obj in ipairs(iface:GetDescendants()) do
+        if obj:IsA("GuiButton") and isVisibleOnScreen(obj) then
+            if not (targetPanel and obj:IsDescendantOf(targetPanel)) then
+                local nameLow   = obj.Name:lower()
+                local parentLow = obj.Parent and obj.Parent.Name:lower() or ""
+                local textLow   = (obj:IsA("TextButton") and obj.Text or ""):lower()
+                local childTextLow = ""
+                for _, child in ipairs(obj:GetDescendants()) do
+                    if child:IsA("TextLabel") and child.Text ~= "" then
+                        childTextLow = childTextLow .. " " .. child.Text:lower()
+                    end
+                end
+                for _, kw in ipairs(keywords) do
+                    if nameLow:find(kw, 1, true)
+                        or parentLow:find(kw, 1, true)
+                        or textLow:find(kw, 1, true)
+                        or childTextLow:find(kw, 1, true) then
+                        panelBtnCache[panelName] = obj
+                        return obj
                     end
                 end
             end
@@ -919,6 +1062,106 @@ do
         sRejoining = false
     end
 end
+--[[ PHẦN 4B: ROLL CONTROLLER (STYLE + ABILITY) ]]
+
+local function stopAll(message, silent)
+    run.kind = nil
+    run.token = run.token + 1
+    CFG.style.on, CFG.ability.on, CFG.daily.on = false, false, false
+    CFG.season.on = false
+    CFG.season.token = false
+    Season.halt()
+    saveCfg()
+    if not silent then
+        refreshStartBtn()
+        if message then notify("Auto Roll", message, 6) end
+    end
+end
+
+local function foundIt(kind, text, rolls)
+    stopAll()
+    notify("Obtained " .. (KIND[kind] and KIND[kind].title or "Daily"), tostring(text) .. "  (after " .. rolls .. " rolls)", 8)
+end
+
+local function endCycle(my, label, rolls, reason)
+    if not alive(my) then return end
+    if not CFG.rollback then
+        stopAll(label .. ": " .. reason .. ". Stopped (auto rollback is disabled).")
+        return
+    end
+    notify(label, reason .. ". Rolling back data and rejoining...", 4)
+    while alive(my) and not dataBack() do task.wait(0.5) end
+    if not alive(my) then return end
+    if not CFG.autoExecute then
+        CFG.style.on, CFG.ability.on, CFG.daily.on = false, false, false
+    end
+    saveCfg()
+    rejoin()
+end
+
+local function runSpin(kind, my)
+    local K, C = KIND[kind], CFG[kind]
+    local targets = parseTargets(C.target)
+    if #targets == 0 then stopAll("No target entered for " .. K.title) return end
+
+    local cur = ensurePanelOpenLoop(kind, my)
+    if not alive(my) or cur == nil then return end
+
+    local Roll = waitForRF(K.service, "Roll", function() return alive(my) end)
+    if not alive(my) or not Roll then return end
+
+    cur = ensurePanelOpenLoop(kind, my)
+    if not alive(my) or cur == nil then return end
+    if isMatch(cur, targets) then stopAll("Already equipped: " .. cur) return end
+
+    local rolls, fails, stale, outOfSpins = 0, 0, 0, false
+    while alive(my) and rolls < CFG.max do
+        if not isPanelOpen(K.panel) or readCurrent(K.panel) == nil then
+            cur = ensurePanelOpenLoop(kind, my)
+            if not alive(my) or cur == nil then return end
+            if isMatch(cur, targets) then
+                foundIt(kind, cur, rolls)
+                return
+            end
+        end
+
+        if C.lucky and tonumber(stats[K.luckyKey]) == 0 then outOfSpins = true break end
+        local ok, a, b = pcall(function() return Roll:InvokeServer(C.lucky) end)
+        if not alive(my) then return end
+        if not ok or a == false then
+            fails = fails + 1
+            if fails >= 3 then outOfSpins = true break end
+            task.wait(0.15)
+        else
+            fails, rolls = 0, rolls + 1
+            local hint = nameFromResult(a, b)
+            if hint and isMatch(hint, targets) then
+                foundIt(kind, hint, rolls)
+                return
+            end
+
+            local after
+            if hint and normalize(hint) == normalize(cur) then
+                after = cur
+            else
+                after = waitChange(K.panel, cur, 0.5, function() return alive(my) end)
+            end
+
+            if isMatch(after, targets) then
+                foundIt(kind, after, rolls)
+                return
+            end
+            if after == cur and (a == false or a == nil) then stale = stale + 1 else stale = 0 end
+            if stale >= 8 then outOfSpins = true break end
+            cur = after or cur
+            if rolls % 5 == 0 then
+                notify(K.title, "Roll " .. rolls .. "/" .. CFG.max .. ": " .. tostring(after or "?"), 1.5)
+            end
+        end
+        if CFG.delay > 0 then task.wait(CFG.delay) end
+    end
+    endCycle(my, K.title, rolls, outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match"))
+end
 --[[ PHẦN 4C: AUTO DAILY ]]
 
 local function findTaskList()
@@ -1076,7 +1319,7 @@ end
 local function parseTaskSlotGui(taskFrame, slotIndex)
     local completed = false
     local questTitle = ""
-    local descs = taskFrame:GetDescendants() -- chỉ quét 1 lần
+    local descs = taskFrame:GetDescendants()
 
     for _, desc in ipairs(descs) do
         if desc:IsA("TextLabel") and desc.Visible and desc.Text ~= "" then
@@ -1728,7 +1971,7 @@ do
 end
 
 refreshStartBtn()
-              --[[ PHẦN 6: UI ROLL SEASON PASS + SETTING + AUTO-START ]]
+--[[ PHẦN 6: UI ROLL SEASON PASS + SETTING + AUTO-START ]]
 
 do
     local ok, err = pcall(function()
@@ -1849,4 +2092,3 @@ task.spawn(function()
 end)
 
 notify("Slimes Roll", "Đã tải xong 5 tab!")
-                         
