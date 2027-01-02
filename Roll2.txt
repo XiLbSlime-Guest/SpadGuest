@@ -77,16 +77,17 @@ task.wait(0.15)
 -- Màu công tắc / nút theo phong cách Sovereign (trắng-xám-đen, accent trắng)
 pcall(function()
     Hub:ModifyTheme({
-        { "Element", "Accent",            Color3.fromRGB(248, 248, 252) },
-        { "Element", "AccentLocked",      Color3.fromRGB(210, 212, 224) },
-        { "Element", "AccentText",        Color3.fromRGB(18, 19, 24) },
-        { "Element", "Background",        Color3.fromRGB(18, 19, 24) },
-        { "Element", "BackgroundSecondary", Color3.fromRGB(24, 26, 32) },
-        { "Element", "Control",           Color3.fromRGB(34, 37, 45) },
-        { "Element", "ControlLocked",     Color3.fromRGB(46, 50, 60) },
-        { "Element", "Stroke",            Color3.fromRGB(58, 62, 74) },
-        { "Element", "Text",              Color3.fromRGB(248, 248, 252) },
-        { "Element", "SubText",           Color3.fromRGB(152, 156, 172) },
+        { "Element", "Accent",              Color3.fromRGB(248, 248, 252) },  -- ON track = AccentWhite
+        { "Element", "AccentLocked",        Color3.fromRGB(210, 212, 224) },
+        { "Element", "AccentText",          Color3.fromRGB(11, 11, 14) },     -- ON knob  = AccentDark
+        { "Element", "Background",          Color3.fromRGB(8, 8, 10) },       -- OuterEdge
+        { "Element", "BackgroundSecondary", Color3.fromRGB(13, 13, 17) },     -- InnerEdge
+        { "Element", "BackgroundTertiary",  Color3.fromRGB(27, 27, 32) },     -- CardTop
+        { "Element", "Control",             Color3.fromRGB(20, 23, 32) },     -- giữ tối cho input
+        { "Element", "ControlLocked",       Color3.fromRGB(32, 36, 48) },
+        { "Element", "Stroke",              Color3.fromRGB(60, 62, 74) },
+        { "Element", "Text",                Color3.fromRGB(248, 248, 252) },
+        { "Element", "SubText",             Color3.fromRGB(146, 148, 160) },
     })
 end)
 
