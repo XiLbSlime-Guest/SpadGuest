@@ -63,7 +63,7 @@ end
 
 local Hub = WindUI:CreateWindow({
     Title        = "Slimes Roll",
-    Author       = "by XiLb",   -- FIX: "Mobile" -> "by XiLb"
+    Author       = "by XiLb",
     Folder       = "SlimesRoll",
     Size         = UDim2.fromOffset(460, 300),
     Theme        = "Dark",
@@ -90,7 +90,7 @@ pcall(function()
     })
 end)
 
--- ============ FLOATING NOTIFICATION (Sovereign style, 300px auto-height) ============
+-- ============ FLOATING NOTIFICATION (Sovereign style) ============
 local NotifyColors = {
     panel     = Color3.fromRGB(24, 26, 32),
     rimBright = Color3.fromRGB(124, 128, 144),
@@ -310,34 +310,36 @@ pcall(function()
     if data.autoCache   == false then CFG.autoCache   = false end
 end)
 
+-- FIX: saveCfg async — writefile (I/O chậm) chạy sau khi hàm trả về
 local function saveCfg(force)
     if not force and not CFG.autoCache then return end
+    local encoded
     pcall(function()
-        if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(CFG_FOLDER) then
+        if type(makefolder)=="function" and type(isfolder)=="function" and not isfolder(CFG_FOLDER) then
             makefolder(CFG_FOLDER)
         end
         if type(writefile) ~= "function" then return end
         local data = {}
-        if type(isfile) == "function" and isfile(CFG_FILE) then
+        if type(isfile)=="function" and isfile(CFG_FILE) then
             local ok, d = pcall(function() return HttpService:JSONDecode(readfile(CFG_FILE)) end)
-            if ok and type(d) == "table" then data = d end
+            if ok and type(d)=="table" then data = d end
         end
-        data.style   = { target = CFG.style.target, lucky = CFG.style.lucky, on = CFG.style.on }
-        data.ability = { target = CFG.ability.target, lucky = CFG.ability.lucky, on = CFG.ability.on }
-        data.daily   = {
-            preset = CFG.daily.preset, target = CFG.daily.target,
-            minAmount = CFG.daily.minAmount, slot = CFG.daily.slot,
-            all = CFG.daily.all, skipCompleted = CFG.daily.skipCompleted,
-            on = CFG.daily.on,
-        }
-        data.season      = { on = CFG.season.on, token = CFG.season.token }
+        data.style   = { target=CFG.style.target, lucky=CFG.style.lucky, on=CFG.style.on }
+        data.ability = { target=CFG.ability.target, lucky=CFG.ability.lucky, on=CFG.ability.on }
+        data.daily   = { preset=CFG.daily.preset, target=CFG.daily.target,
+                         minAmount=CFG.daily.minAmount, slot=CFG.daily.slot,
+                         all=CFG.daily.all, skipCompleted=CFG.daily.skipCompleted, on=CFG.daily.on }
+        data.season      = { on=CFG.season.on, token=CFG.season.token }
         data.max         = CFG.max
         data.delay       = CFG.delay
         data.rollback    = CFG.rollback
         data.autoExecute = CFG.autoExecute
         data.autoCache   = CFG.autoCache
-        writefile(CFG_FILE, HttpService:JSONEncode(data))
+        encoded = HttpService:JSONEncode(data)
     end)
+    if encoded then
+        task.spawn(function() pcall(writefile, CFG_FILE, encoded) end)
+    end
 end
 
 -- Cache source script lần đầu (tăng tốc rejoin)
@@ -373,12 +375,15 @@ local seasonUI  = { autoRollSwitch = nil, tokenSwitch = nil }
 
 local function alive(my) return run.token == my and run.kind ~= nil end
 
+-- FIX: refreshStartBtn async — 5 toggle:Set() không block callback
 local function refreshStartBtn()
-    if styleUI.autoRollSwitch   then pcall(styleUI.autoRollSwitch,   run.kind == "style")   end
-    if abilityUI.autoRollSwitch then pcall(abilityUI.autoRollSwitch, run.kind == "ability") end
-    if dailyUI.autoRollSwitch   then pcall(dailyUI.autoRollSwitch,   run.kind == "daily")   end
-    if seasonUI.autoRollSwitch  then pcall(seasonUI.autoRollSwitch,  run.kind == "season")  end
-    if seasonUI.tokenSwitch     then pcall(seasonUI.tokenSwitch,     run.kind == "token")   end
+    task.spawn(function()
+        if styleUI.autoRollSwitch   then pcall(styleUI.autoRollSwitch,   run.kind == "style")   end
+        if abilityUI.autoRollSwitch then pcall(abilityUI.autoRollSwitch, run.kind == "ability") end
+        if dailyUI.autoRollSwitch   then pcall(dailyUI.autoRollSwitch,   run.kind == "daily")   end
+        if seasonUI.autoRollSwitch  then pcall(seasonUI.autoRollSwitch,  run.kind == "season")  end
+        if seasonUI.tokenSwitch     then pcall(seasonUI.tokenSwitch,     run.kind == "token")   end
+    end)
 end
 
 local function normalize(s) return (tostring(s or ""):lower():gsub("[^%w]", "")) end
@@ -427,7 +432,6 @@ local function isRewardMatch(rewardName, assetId, targets)
     return false
 end
 
--- Non-blocking knitService (không WaitForChild 10s)
 local function knitService(name)
     local ok, svc = pcall(function()
         local packages = ReplicatedStorage:FindFirstChild("Packages")
@@ -546,18 +550,15 @@ local function isVisibleOnScreen(gui)
     return true
 end
 
--- FIX 2: throttle 0.6 -> 1.0s (per-panel)
+-- FIX: chunked scan (yield mỗi 40 items) + throttle 1.0s per-panel
 local panelBtnCache = {}
 local panelScanStamp = {}
 
 local function findPanelButton(panelName, keywords)
     local cached = panelBtnCache[panelName]
-    if cached and cached.Parent and isVisibleOnScreen(cached) then
-        return cached
-    end
+    if cached and cached.Parent and isVisibleOnScreen(cached) then return cached end
     local now = os.clock()
-    local lastStamp = panelScanStamp[panelName] or 0
-    if now - lastStamp < 1.0 then return nil end
+    if now - (panelScanStamp[panelName] or 0) < 1.0 then return nil end
     panelScanStamp[panelName] = now
 
     local pg = player:FindFirstChild("PlayerGui")
@@ -566,23 +567,23 @@ local function findPanelButton(panelName, keywords)
     local lobby = iface:FindFirstChild("Lobby")
     local targetPanel = lobby and lobby:FindFirstChild(panelName)
 
-    for _, obj in ipairs(iface:GetDescendants()) do
+    local descs = iface:GetDescendants()
+    local count = 0
+    for _, obj in ipairs(descs) do
+        count = count + 1
+        if count % 40 == 0 then task.wait() end
         if obj:IsA("GuiButton") and isVisibleOnScreen(obj) then
             if not (targetPanel and obj:IsDescendantOf(targetPanel)) then
-                local nameLow   = obj.Name:lower()
-                local parentLow = obj.Parent and obj.Parent.Name:lower() or ""
-                local textLow   = (obj:IsA("TextButton") and obj.Text or ""):lower()
-                local childTextLow = ""
-                for _, child in ipairs(obj:GetChildren()) do
-                    if child:IsA("TextLabel") and child.Text ~= "" then
-                        childTextLow = childTextLow .. " " .. child.Text:lower()
-                    end
+                local nm = obj.Name:lower()
+                local pL = obj.Parent and obj.Parent.Name:lower() or ""
+                local tx = (obj:IsA("TextButton") and obj.Text or ""):lower()
+                local cT = ""
+                for _, c in ipairs(obj:GetChildren()) do
+                    if c:IsA("TextLabel") and c.Text ~= "" then cT = cT .. " " .. c.Text:lower() end
                 end
                 for _, kw in ipairs(keywords) do
-                    if nameLow:find(kw, 1, true)
-                        or parentLow:find(kw, 1, true)
-                        or textLow:find(kw, 1, true)
-                        or childTextLow:find(kw, 1, true) then
+                    if nm:find(kw, 1, true) or pL:find(kw, 1, true)
+                        or tx:find(kw, 1, true) or cT:find(kw, 1, true) then
                         panelBtnCache[panelName] = obj
                         return obj
                     end
@@ -590,7 +591,6 @@ local function findPanelButton(panelName, keywords)
             end
         end
     end
-    return nil
 end
 
 local function clickButtonForPanel(btn, panelName)
@@ -1066,10 +1066,7 @@ do
         local my = gen
         task.spawn(function()
             while ok(my) do
-                if not CFG.season.token then
-                    sStopped = true
-                    break
-                end
+                if not CFG.season.token then sStopped = true break end
                 local success, err = pcall(runTokenCycle, my)
                 if not success then warn("[Token Roll]", err) end
                 while sRejoining and ok(my) do task.wait(1) end
@@ -1144,10 +1141,7 @@ local function runSpin(kind, my)
         if not isPanelOpen(K.panel) or readCurrent(K.panel) == nil then
             cur = ensurePanelOpenLoop(kind, my)
             if not alive(my) or cur == nil then return end
-            if isMatch(cur, targets) then
-                foundIt(kind, cur, rolls)
-                return
-            end
+            if isMatch(cur, targets) then foundIt(kind, cur, rolls) return end
         end
 
         if C.lucky and tonumber(stats[K.luckyKey]) == 0 then outOfSpins = true break end
@@ -1192,15 +1186,20 @@ local function findTaskList()
     lastTaskListScan = now
     local pg = player:FindFirstChild("PlayerGui")
     if not pg then return nil end
-    for _, d in ipairs(pg:GetDescendants()) do
+    local descs = pg:GetDescendants()
+    local count, fallback = 0, nil
+    for _, d in ipairs(descs) do
+        count = count + 1
+        if count % 40 == 0 then task.wait() end
         if d.Name == "TaskHolder" then
             local tl = d:FindFirstChild("TaskList")
             if tl then cachedTaskList = tl return tl end
+        elseif d.Name == "TaskList" and not fallback then
+            fallback = d
         end
     end
-    for _, d in ipairs(pg:GetDescendants()) do
-        if d.Name == "TaskList" then cachedTaskList = d return d end
-    end
+    if fallback then cachedTaskList = fallback end
+    return fallback
 end
 
 local function findDailyToggleButton()
@@ -1216,7 +1215,11 @@ local function findDailyToggleButton()
     if not iface then return nil end
     local tl = findTaskList()
     local holder = tl and tl.Parent
-    for _, obj in ipairs(iface:GetDescendants()) do
+    local descs = iface:GetDescendants()
+    local count = 0
+    for _, obj in ipairs(descs) do
+        count = count + 1
+        if count % 40 == 0 then task.wait() end
         if obj:IsA("GuiButton") and isVisibleOnScreen(obj)
             and not (holder and obj:IsDescendantOf(holder)) then
             local nm = obj.Name:lower()
@@ -1545,7 +1548,7 @@ local function runDaily(my)
             if fails >= 3 then outOfRerolls = true break end
             task.wait(0.2)
         else
-            -- Event-driven wait: 20fps × O(1) check; parse chỉ khi dailySeq đổi / mỗi 0.5s
+            -- Event-driven: 20fps check O(1); parse khi dailySeq đổi / mỗi 0.5s
             local t1 = os.clock()
             local afterTasks = beforeTasks
             local lastRead = t1
@@ -1935,19 +1938,35 @@ task.spawn(function()
 end)
 
 -- Kéo khung nội dung (xám nhạt) dài sang trái thêm DELTA px
+-- FIX: chunked scan + one-shot + delay 3.5s + early exit
 task.spawn(function()
-    task.wait(1.5)
+    if genv.SLIMESROLL_KEO_KHUNG_DONE or genv.SLIMESROLL_DISABLE_KEO_KHUNG then return end
+
+    task.wait(3.5)
+    if genv.SLIMESROLL_KEO_KHUNG_DONE or genv.SLIMESROLL_DISABLE_KEO_KHUNG then return end
+
     local pg = player:FindFirstChild("PlayerGui")
     if not pg then return end
+
+    local function chunkedScan(root, predicate)
+        local count = 0
+        for _, d in ipairs(root:GetDescendants()) do
+            count = count + 1
+            if count % 30 == 0 then task.wait() end
+            local hit = predicate(d)
+            if hit then return hit end
+        end
+        return nil
+    end
 
     local windGui
     for _, g in ipairs(pg:GetChildren()) do
         if g:IsA("ScreenGui") and g.Name ~= "SlimesRollToasts" then
-            for _, d in ipairs(g:GetDescendants()) do
-                if d:IsA("TextLabel") and d.Text == "Slimes Roll" then windGui = g break end
-            end
+            local hit = chunkedScan(g, function(d)
+                if d:IsA("TextLabel") and d.Text == "Slimes Roll" then return d end
+            end)
+            if hit then windGui = g break end
         end
-        if windGui then break end
     end
     if not windGui then return end
 
@@ -1955,54 +1974,71 @@ task.spawn(function()
         ["Roll Styles"] = true, ["Roll Ability"] = true, ["Roll Daily Tasks"] = true,
         ["Roll Season Pass"] = true, ["Setting"] = true,
     }
+
     local function countTitles(inst)
         local n = 0
         for _, d in ipairs(inst:GetDescendants()) do
-            if (d:IsA("TextButton") or d:IsA("TextLabel")) and tabTitles[d.Text] then n = n + 1 end
+            if (d:IsA("TextButton") or d:IsA("TextLabel")) and tabTitles[d.Text] then
+                n = n + 1
+                if n >= 4 then return n end
+            end
         end
         return n
     end
 
-    local startNode
-    for _, d in ipairs(windGui:GetDescendants()) do
-        if (d:IsA("TextButton") or d:IsA("TextLabel")) and tabTitles[d.Text] then startNode = d break end
-    end
+    local startNode = chunkedScan(windGui, function(d)
+        if (d:IsA("TextButton") or d:IsA("TextLabel")) and tabTitles[d.Text] then return d end
+    end)
     if not startNode then return end
 
     local sidebar = startNode
-    while sidebar and sidebar.Parent and sidebar.Parent ~= windGui do
+    local safety = 0
+    while sidebar and sidebar.Parent and sidebar.Parent ~= windGui and safety < 10 do
+        safety = safety + 1
         if countTitles(sidebar) >= 4 then break end
         sidebar = sidebar.Parent
     end
     if not sidebar or sidebar == windGui then return end
 
     local DELTA = 20
-    sidebar.Size = UDim2.new(sidebar.Size.X.Scale, sidebar.Size.X.Offset - DELTA,
-                             sidebar.Size.Y.Scale, sidebar.Size.Y.Offset)
+    sidebar.Size = UDim2.new(
+        sidebar.Size.X.Scale, sidebar.Size.X.Offset - DELTA,
+        sidebar.Size.Y.Scale, sidebar.Size.Y.Offset
+    )
 
-    local content
-    for _, d in ipairs(windGui:GetDescendants()) do
+    local content = chunkedScan(windGui, function(d)
         if d:IsA("GuiObject") and d ~= sidebar then
             local low = d.Name:lower()
             if low:find("content", 1, true) or low:find("page", 1, true) or low:find("body", 1, true) then
-                content = d break
+                return d
             end
         end
-    end
+    end)
+
     if not content then
         local sx = sidebar.AbsolutePosition.X + sidebar.AbsoluteSize.X
         local bestArea = 0
+        local count = 0
         for _, d in ipairs(windGui:GetDescendants()) do
+            count = count + 1
+            if count % 30 == 0 then task.wait() end
             if d:IsA("GuiObject") and d ~= sidebar and d.AbsolutePosition.X >= sx - 5 then
                 local a = d.AbsoluteSize.X * d.AbsoluteSize.Y
                 if a > bestArea then bestArea = a content = d end
             end
         end
     end
+
     if content then
-        content.Position = UDim2.new(content.Position.X.Scale, content.Position.X.Offset - DELTA,
-                                     content.Position.Y.Scale, content.Position.Y.Offset)
-        content.Size = UDim2.new(content.Size.X.Scale, content.Size.X.Offset + DELTA,
-                                 content.Size.Y.Scale, content.Size.Y.Offset)
+        content.Position = UDim2.new(
+            content.Position.X.Scale, content.Position.X.Offset - DELTA,
+            content.Position.Y.Scale, content.Position.Y.Offset
+        )
+        content.Size = UDim2.new(
+            content.Size.X.Scale, content.Size.X.Offset + DELTA,
+            content.Size.Y.Scale, content.Size.Y.Offset
+        )
     end
+
+    genv.SLIMESROLL_KEO_KHUNG_DONE = true
 end)
