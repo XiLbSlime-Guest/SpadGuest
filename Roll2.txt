@@ -1,4 +1,4 @@
---[[ PHẦN 1: HEADER + WINDUI (CACHE) + THEME SOVEREIGN + 5 TABS + NOTIFY ]]
+--[[ PHẦN 1: HEADER + WINDUI (CACHE) + THEME + PATCH KHUNG XÁM + 5 TABS + NOTIFY ]]
 
 local Players             = game:GetService("Players")
 local UserInputService    = game:GetService("UserInputService")
@@ -16,7 +16,6 @@ local player = Players.LocalPlayer
 while not player do task.wait(0.1) player = Players.LocalPlayer end
 local genv   = (type(getgenv) == "function" and getgenv()) or _G
 
--- URL raw GitHub của mày để auto-exec sau rejoin
 local SELF_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll2.txt"
 
 local WINDUI_CACHE_FOLDER = "StargonHub"
@@ -74,7 +73,7 @@ local Hub = WindUI:CreateWindow({
 })
 task.wait(0.15)
 
--- Bảng màu midnight slate đồng bộ viền cyan-tím của nút mở, loại bỏ mảng xám đặc lệch tông
+-- Bảng màu tối đồng bộ viền cyan-tím của nút mở
 pcall(function()
     Hub:ModifyTheme({
         { "Element", "Accent",              Color3.fromRGB(248, 248, 252) },
@@ -88,8 +87,88 @@ pcall(function()
         { "Element", "Stroke",              Color3.fromRGB(54, 61, 84) },
         { "Element", "Text",                Color3.fromRGB(240, 243, 250) },
         { "Element", "SubText",             Color3.fromRGB(138, 146, 170) },
+        { "Group",   "Background",          Color3.fromRGB(11, 12, 17) },
+        { "Section", "Background",          Color3.fromRGB(11, 12, 17) },
+        { "Tab",     "Background",          Color3.fromRGB(11, 12, 17) },
     })
 end)
+
+-- Patch trực tiếp khung Group/Section màu xám đặc bọc ngoài các hàng chức năng
+do
+    local HARMONIZE_TEXTS = {
+        "Target Styles", "Spin Type", "Auto Roll Styles", "Check Current Style",
+        "Target Ability", "Auto Roll Ability", "Check Current Ability",
+        "Preset", "Target Daily", "Min Amount", "Slot", "All Slots", "Skip Completed", "Auto Roll Daily",
+        "Auto Roll Season", "Auto Roll Token",
+        "Max Rolls", "Delay Between Rolls (s)", "Data Back + Rejoin",
+        "Auto Executor + Save Cache", "Data Back Ngay",
+        "Stop Immediately", "Youtube: Phong Roblox",
+    }
+    local wanted = {}
+    for _, t in ipairs(HARMONIZE_TEXTS) do wanted[t] = true end
+
+    local function isGraySlab(c)
+        local r, g, b = c.R, c.G, c.B
+        local maxd = math.max(math.abs(r - g), math.abs(g - b), math.abs(r - b))
+        return maxd <= 0.05 and r >= 0.055 and r <= 0.35
+    end
+
+    local function patchAncestors(obj)
+        local cur = obj.Parent
+        local depth = 0
+        while cur and cur ~= game and depth < 8 do
+            depth = depth + 1
+            if cur:IsA("GuiObject") then
+                local hasCorner = cur:FindFirstChildOfClass("UICorner") ~= nil
+                if hasCorner and cur.BackgroundTransparency < 0.95 and isGraySlab(cur.BackgroundColor3) then
+                    cur.BackgroundColor3 = Color3.fromRGB(11, 12, 17)
+                    cur.BackgroundTransparency = 0.65
+                    for _, d in ipairs(cur:GetChildren()) do
+                        if d:IsA("UIStroke") then
+                            d.Color = Color3.fromRGB(54, 61, 84)
+                            d.Transparency = 0.45
+                        end
+                    end
+                end
+            end
+            cur = cur.Parent
+        end
+    end
+
+    local function scanRoot(root)
+        if not root then return end
+        for _, d in ipairs(root:GetDescendants()) do
+            if (d:IsA("TextLabel") or d:IsA("TextButton")) and wanted[d.Text] then
+                patchAncestors(d)
+            end
+        end
+    end
+
+    local function harmonize()
+        pcall(function()
+            local pg = player:FindFirstChild("PlayerGui")
+            if pg then scanRoot(pg) end
+        end)
+        pcall(function()
+            local cg = game:GetService("CoreGui")
+            if cg then scanRoot(cg) end
+        end)
+        pcall(function()
+            if type(gethui) == "function" then
+                local h = gethui()
+                if h then scanRoot(h) end
+            end
+        end)
+    end
+
+    harmonize()
+    task.spawn(function()
+        while true do
+            task.wait(0.5)
+            harmonize()
+        end
+    end)
+end
 
 -- Nút mở viên thuốc viền cyan-tím
 pcall(function()
@@ -109,7 +188,7 @@ pcall(function()
     })
 end)
 
--- ============ FLOATING NOTIFICATION (Sovereign style) ============
+-- ============ FLOATING NOTIFICATION ============
 local NotifyColors = {
     panel     = Color3.fromRGB(18, 20, 29),
     rimBright = Color3.fromRGB(92, 102, 134),
@@ -264,7 +343,6 @@ local STEP_ICONS = {
 --[[ PHẦN 2: CONFIG + CACHE RIÊNG + HELPERS + GUARD ]]
 
 local CFG_FOLDER  = "StargonHub"
--- Cache riêng của mày — không đụng AutoRollAll của bản Sovereign / Auto Roll Fast
 local CFG_FILE    = CFG_FOLDER .. "/SlimesRoll_XiLb.json"
 local SELF_FILE   = CFG_FOLDER .. "/SlimesRoll_XiLb.lua"
 local DEFAULT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll2.txt"
@@ -331,7 +409,6 @@ pcall(function()
     if data.autoCache   == false then CFG.autoCache   = false end
 end)
 
--- Async save: tránh block main thread khi gạt toggle
 local function saveCfg(force)
     if not force and not CFG.autoCache then return end
     local encoded
@@ -366,7 +443,6 @@ local function saveCfg(force)
     end
 end
 
--- Cache source local lần đầu để rejoin nhanh
 task.spawn(function()
     if type(writefile) ~= "function" then return end
     if type(getgenv) == "function" then
@@ -397,7 +473,6 @@ local abilityUI = { targetBox = nil, autoRollSwitch = nil, updateSpinUI = nil }
 local dailyUI   = { autoRollSwitch = nil, presetDropdown = nil, targetBox = nil, minAmountBox = nil, slotDropdown = nil }
 local seasonUI  = { autoRollSwitch = nil, tokenSwitch = nil }
 
--- GUARD CHỐNG RECURSION (nguyên nhân đơ lúc mở menu)
 local suppressToggle = false
 
 local function alive(my) return run.token == my and run.kind ~= nil end
@@ -1942,7 +2017,6 @@ do
     if not ok then reportError("Setting", err) end
 end
 
--- Auto-start: chờ Lobby (max 60s), delay 0.5s
 task.spawn(function()
     task.wait(0.5)
     if not CFG.autoExecute then return end
