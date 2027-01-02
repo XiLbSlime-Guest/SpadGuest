@@ -1,4 +1,4 @@
---[[ PHẦN 1: HEADER + WINDUI + 5 TABS ]]
+--[[ PHẦN 1: HEADER + WINDUI + 5 TABS + NOTIFY ]]
 
 local Players            = game:GetService("Players")
 local UserInputService   = game:GetService("UserInputService")
@@ -69,7 +69,7 @@ local function ensureNotifyGui()
 
     NotifyContainer = Instance.new("Frame")
     NotifyContainer.Name = "Container"
-    NotifyContainer.Size = UDim2.new(0, 360, 1, -32)
+    NotifyContainer.Size = UDim2.new(0, 300, 1, -32)
     NotifyContainer.Position = UDim2.new(1, -16, 0, 16)
     NotifyContainer.AnchorPoint = Vector2.new(1, 0)
     NotifyContainer.BackgroundTransparency = 1
@@ -91,7 +91,7 @@ local function showNotif(title, content, duration)
     local order = NotifyCounter
 
     local card = Instance.new("Frame")
-    card.Size = UDim2.fromOffset(360, 88)
+    card.Size = UDim2.fromOffset(300, 88)
     card.BackgroundColor3 = NotifyTheme.CardTop
     card.BorderSizePixel = 0
     card.ClipsDescendants = true
@@ -152,18 +152,18 @@ local function showNotif(title, content, duration)
     titleLbl.Text = tostring(title or "")
     titleLbl.TextColor3 = NotifyTheme.TextPrimary
     titleLbl.Font = Enum.Font.GothamBold
-    titleLbl.TextSize = 14
+    titleLbl.TextSize = 15
     titleLbl.TextXAlignment = Enum.TextXAlignment.Left
     titleLbl.Parent = card
 
     local contentLbl = Instance.new("TextLabel")
-    contentLbl.Size = UDim2.new(1, -30, 0, 42)
+    contentLbl.Size = UDim2.new(1, -30, 0, 50)
     contentLbl.Position = UDim2.fromOffset(16, 34)
     contentLbl.BackgroundTransparency = 1
     contentLbl.Text = tostring(content or "")
     contentLbl.TextColor3 = NotifyTheme.TextSecondary
     contentLbl.Font = Enum.Font.GothamMedium
-    contentLbl.TextSize = 12
+    contentLbl.TextSize = 13
     contentLbl.TextXAlignment = Enum.TextXAlignment.Left
     contentLbl.TextYAlignment = Enum.TextYAlignment.Top
     contentLbl.TextWrapped = true
@@ -195,8 +195,6 @@ local function notify(title, content, duration)
     pcall(showNotif, title, content, duration or 4)
 end
 -- ================================================================
-
-notify("Slimes Roll", "Window ready")
 
 local RollStylesTab     = Hub:Tab({ Title = "Roll Styles",      Icon = "sparkles" });       task.wait(0.08)
 local RollAbilityTab    = Hub:Tab({ Title = "Roll Ability",     Icon = "zap" });            task.wait(0.08)
@@ -523,8 +521,8 @@ local function isVisibleOnScreen(gui)
     return true
 end
 
--- FIXED: quét toàn bộ subtree của Interface (giống findDailyToggleButton),
--- đọc text label con đệ quy -> nút Style/Ability luôn được tìm thấy.
+-- FIXED (1/3): quét toàn bộ subtree của Interface;
+-- FIXED (2/3): nếu Lobby chưa tồn tại (sau rejoin) → trả nil, không quét UI đang dựng dở.
 local function findPanelButton(panelName, keywords)
     local cached = panelBtnCache[panelName]
     if cached and cached.Parent and isVisibleOnScreen(cached) then
@@ -535,7 +533,8 @@ local function findPanelButton(panelName, keywords)
     local iface = pg and pg:FindFirstChild("Interface")
     if not iface then return nil end
     local lobby = iface:FindFirstChild("Lobby")
-    local targetPanel = lobby and lobby:FindFirstChild(panelName)
+    if not lobby then return nil end
+    local targetPanel = lobby:FindFirstChild(panelName)
 
     for _, obj in ipairs(iface:GetDescendants()) do
         if obj:IsA("GuiButton") and isVisibleOnScreen(obj) then
@@ -564,6 +563,7 @@ local function findPanelButton(panelName, keywords)
     return nil
 end
 
+-- FIXED (3/3): nếu click fail → xoá cache để lần sau quét lại, không kẹt click nhầm nút.
 local function clickButtonForPanel(btn, panelName)
     if type(firesignal) == "function" then
         pcall(firesignal, btn.Activated)
@@ -582,7 +582,11 @@ local function clickButtonForPanel(btn, panelName)
         VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
     end)
     task.wait(0.3)
-    return isPanelOpen(panelName)
+    if isPanelOpen(panelName) then return true end
+    if panelBtnCache[panelName] == btn then
+        panelBtnCache[panelName] = nil
+    end
+    return false
 end
 
 local function readCurrent(panel)
@@ -1971,7 +1975,7 @@ do
 end
 
 refreshStartBtn()
---[[ PHẦN 6: UI ROLL SEASON PASS + SETTING + AUTO-START ]]
+--[[ PHẦN 6: UI ROLL SEASON PASS + SETTING + AUTO-START + KÉO KHUNG XÁM ]]
 
 do
     local ok, err = pcall(function()
@@ -2080,10 +2084,23 @@ do
     if not ok then reportError("Setting", err) end
 end
 
+-- FIXED (4/4): auto-start chờ Lobby xuất hiện (tối đa 60s) + 1s render,
+-- không bắn startKind khi UI còn đang dựng (nguyên nhân gây đơ sau rejoin).
 task.spawn(function()
     task.wait(3)
     if not CFG.autoExecute then return end
     if run.kind ~= nil then return end
+
+    local t0 = os.clock()
+    while (os.clock() - t0) < 60 do
+        local pg = player:FindFirstChild("PlayerGui")
+        local iface = pg and pg:FindFirstChild("Interface")
+        local lobby = iface and iface:FindFirstChild("Lobby")
+        if lobby then break end
+        task.wait(0.5)
+    end
+    task.wait(1)
+
     if CFG.style.on and CFG.style.target ~= "" then startKind("style")
     elseif CFG.ability.on and CFG.ability.target ~= "" then startKind("ability")
     elseif CFG.daily.on and CFG.daily.target ~= "" then startKind("daily")
@@ -2091,4 +2108,107 @@ task.spawn(function()
     elseif CFG.season.token then startKind("token") end
 end)
 
-notify("Slimes Roll", "Đã tải xong 5 tab!")
+-- ===== Kéo khung nội dung (xám nhạt) dài sang trái thêm DELTA px =====
+task.spawn(function()
+    task.wait(1.5)
+    local pg = player:FindFirstChild("PlayerGui")
+    if not pg then return end
+
+    local windGui
+    for _, g in ipairs(pg:GetChildren()) do
+        if g:IsA("ScreenGui") and g.Name ~= "StargonNotifyGui" then
+            for _, d in ipairs(g:GetDescendants()) do
+                if d:IsA("TextLabel") and d.Text == "Slimes Roll" then
+                    windGui = g
+                    break
+                end
+            end
+        end
+        if windGui then break end
+    end
+    if not windGui then return end
+
+    local tabTitles = {
+        ["Roll Styles"] = true,
+        ["Roll Ability"] = true,
+        ["Roll Daily Tasks"] = true,
+        ["Roll Season Pass"] = true,
+        ["Setting"] = true,
+    }
+    local function countTitles(inst)
+        local n = 0
+        for _, d in ipairs(inst:GetDescendants()) do
+            if (d:IsA("TextButton") or d:IsA("TextLabel")) and tabTitles[d.Text] then
+                n = n + 1
+            end
+        end
+        return n
+    end
+
+    local startNode
+    for _, d in ipairs(windGui:GetDescendants()) do
+        if (d:IsA("TextButton") or d:IsA("TextLabel")) and tabTitles[d.Text] then
+            startNode = d
+            break
+        end
+    end
+    if not startNode then return end
+
+    local sidebar = startNode
+    while sidebar and sidebar.Parent and sidebar.Parent ~= windGui do
+        if countTitles(sidebar) >= 4 then break end
+        sidebar = sidebar.Parent
+    end
+    if not sidebar or sidebar == windGui then return end
+
+    local DELTA = 20   -- "1 xíu" = 20px; muốn nhiều/ít hơn thì đổi số này
+
+    sidebar.Size = UDim2.new(
+        sidebar.Size.X.Scale,
+        sidebar.Size.X.Offset - DELTA,
+        sidebar.Size.Y.Scale,
+        sidebar.Size.Y.Offset
+    )
+
+    local content
+    for _, d in ipairs(windGui:GetDescendants()) do
+        if d:IsA("GuiObject") and d ~= sidebar then
+            local low = d.Name:lower()
+            if low:find("content", 1, true) or low:find("page", 1, true) or low:find("body", 1, true) then
+                content = d
+                break
+            end
+        end
+    end
+
+    if not content then
+        local sx = sidebar.AbsolutePosition.X + sidebar.AbsoluteSize.X
+        local bestArea = 0
+        for _, d in ipairs(windGui:GetDescendants()) do
+            if d:IsA("GuiObject") and d ~= sidebar then
+                if d.AbsolutePosition.X >= sx - 5 then
+                    local a = d.AbsoluteSize.X * d.AbsoluteSize.Y
+                    if a > bestArea then
+                        bestArea = a
+                        content = d
+                    end
+                end
+            end
+        end
+    end
+
+    if content then
+        content.Position = UDim2.new(
+            content.Position.X.Scale,
+            content.Position.X.Offset - DELTA,
+            content.Position.Y.Scale,
+            content.Position.Y.Offset
+        )
+        content.Size = UDim2.new(
+            content.Size.X.Scale,
+            content.Size.X.Offset + DELTA,
+            content.Size.Y.Scale,
+            content.Size.Y.Offset
+        )
+    end
+end)
