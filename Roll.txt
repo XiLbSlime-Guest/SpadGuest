@@ -33,6 +33,7 @@ local RollAbilityTab    = Hub:Tab({ Title = "Roll Ability",      Icon = "zap" })
 local RollDailyTasksTab = Hub:Tab({ Title = "Roll Daily Tasks",  Icon = "calendar-check" })
 local RollSeasonPassTab = Hub:Tab({ Title = "Roll Season Pass",  Icon = "award" })
 local SettingTab        = Hub:Tab({ Title = "Setting",           Icon = "settings" })
+
 local Players             = game:GetService("Players")
 local UserInputService    = game:GetService("UserInputService")
 local ReplicatedStorage   = game:GetService("ReplicatedStorage")
@@ -157,7 +158,6 @@ local function saveCfg(force)
 end
 
 local run = { token = 0, kind = nil }
-
 local styleUI   = { targetBox = nil, autoRollSwitch = nil }
 local abilityUI = { targetBox = nil, autoRollSwitch = nil }
 local dailyUI   = { autoRollSwitch = nil, presetDropdown = nil, targetBox = nil, minAmountBox = nil, slotDropdown = nil }
@@ -194,6 +194,7 @@ local function notify(title, content, duration)
         })
     end)
 end
+
 local function normalize(s) return (tostring(s or ""):lower():gsub("[^%w]", "")) end
 
 local function parseTargets(text)
@@ -242,6 +243,7 @@ local function isRewardMatch(rewardName, assetId, targets)
     end
     return false
 end
+
 local function knitService(name)
     local ok, svc = pcall(function()
         return ReplicatedStorage:WaitForChild("Packages", 10):WaitForChild("_Index", 10)
@@ -463,6 +465,7 @@ local function nameFromResult(...)
     end
     return nil
 end
+
 local queueFn = queue_on_teleport or queueonteleport
     or (type(syn) == "table" and syn.queue_on_teleport)
     or (type(fluxus) == "table" and fluxus.queue_on_teleport)
@@ -972,6 +975,7 @@ local function runSpin(kind, my)
     endCycle(my, K.title, rolls,
         outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match"))
 end
+
 local function findTaskList()
     local pg = player:FindFirstChild("PlayerGui")
     if not pg then return nil end
@@ -1107,6 +1111,7 @@ local function extractServerRewards(q)
     end
     return out
 end
+
 local function parseTaskSlotGui(taskFrame, slotIndex)
     local completed = false
     local questTitle = ""
@@ -1434,6 +1439,7 @@ local function runDaily(my)
     endCycle(my, "Daily", rolls,
         outOfRerolls and "Out of rerolls" or ("Rerolled " .. rolls .. " times with no match"))
 end
+
 local function startKind(kind)
     userStopped = false
     stopAll()
@@ -1454,13 +1460,23 @@ local function startKind(kind)
         end)
     end
 end
+local function getContainer(tab, title)
+    if type(tab.Section) == "function" then
+        local ok, s = pcall(function() return tab:Section({ Title = title }) end)
+        if ok and s then
+            local ok2, tb = pcall(function() return type(s.TextBox) end)
+            if ok2 and tb == "function" then return s end
+        end
+    end
+    return tab
+end
 
 -- ===== TAB 1: Styles =====
-local styleSection = RollStylesTab:Section({ Title = "Roll Styles" })
+local styleSection = getContainer(RollStylesTab, "Roll Styles")
 
 styleUI.targetBox = styleSection:TextBox({
-    Name = "Target Style",
-    Value = CFG.style.target,
+    Title = "Target Style",
+    Default = CFG.style.target,
     Placeholder = "Sanju , Kisuki",
     Callback = function(v)
         if _suppress then return end
@@ -1470,9 +1486,9 @@ styleUI.targetBox = styleSection:TextBox({
 })
 
 styleSection:Dropdown({
-    Name = "Spin Type",
+    Title = "Spin Type",
     Values = { "Normal", "Lucky" },
-    Value = CFG.style.lucky and "Lucky" or "Normal",
+    Default = CFG.style.lucky and "Lucky" or "Normal",
     Callback = function(v)
         if _suppress then return end
         CFG.style.lucky = (v == "Lucky")
@@ -1481,8 +1497,8 @@ styleSection:Dropdown({
 })
 
 styleUI.autoRollSwitch = styleSection:Toggle({
-    Name = "Auto Roll Style",
-    Value = (run.kind == "style"),
+    Title = "Auto Roll Style",
+    Default = (run.kind == "style"),
     Callback = function(state)
         if _suppress then return end
         if state then startKind("style") else stopAll("Stopped by user") end
@@ -1490,12 +1506,12 @@ styleUI.autoRollSwitch = styleSection:Toggle({
 })
 
 styleSection:Button({
-    Name = "Stop immediately",
+    Title = "Stop immediately",
     Callback = function() stopAll("Stopped immediately") end,
 })
 
 styleSection:Button({
-    Name = "Check Current Style",
+    Title = "Check Current Style",
     Callback = function()
         local cur = readCurrent(KIND.style.panel)
         if cur then notify("Current Style", cur, 4)
@@ -1504,11 +1520,11 @@ styleSection:Button({
 })
 
 -- ===== TAB 2: Ability =====
-local abilitySection = RollAbilityTab:Section({ Title = "Roll Ability" })
+local abilitySection = getContainer(RollAbilityTab, "Roll Ability")
 
 abilityUI.targetBox = abilitySection:TextBox({
-    Name = "Target Ability",
-    Value = CFG.ability.target,
+    Title = "Target Ability",
+    Default = CFG.ability.target,
     Placeholder = "Shield Breaker",
     Callback = function(v)
         if _suppress then return end
@@ -1518,9 +1534,9 @@ abilityUI.targetBox = abilitySection:TextBox({
 })
 
 abilitySection:Dropdown({
-    Name = "Spin Type",
+    Title = "Spin Type",
     Values = { "Normal", "Lucky" },
-    Value = CFG.ability.lucky and "Lucky" or "Normal",
+    Default = CFG.ability.lucky and "Lucky" or "Normal",
     Callback = function(v)
         if _suppress then return end
         CFG.ability.lucky = (v == "Lucky")
@@ -1529,8 +1545,8 @@ abilitySection:Dropdown({
 })
 
 abilityUI.autoRollSwitch = abilitySection:Toggle({
-    Name = "Auto Roll Ability",
-    Value = (run.kind == "ability"),
+    Title = "Auto Roll Ability",
+    Default = (run.kind == "ability"),
     Callback = function(state)
         if _suppress then return end
         if state then startKind("ability") else stopAll("Stopped by user") end
@@ -1538,20 +1554,21 @@ abilityUI.autoRollSwitch = abilitySection:Toggle({
 })
 
 abilitySection:Button({
-    Name = "Stop immediately",
+    Title = "Stop immediately",
     Callback = function() stopAll("Stopped immediately") end,
 })
 
 abilitySection:Button({
-    Name = "Check Current Ability",
+    Title = "Check Current Ability",
     Callback = function()
         local cur = readCurrent(KIND.ability.panel)
         if cur then notify("Current Ability", cur, 4)
         else notify("Current Ability", "Ability panel is not open or not loaded.", 3) end
     end,
 })
+
 -- ===== TAB 3: Daily =====
-local dailySection = RollDailyTasksTab:Section({ Title = "Roll Daily Tasks" })
+local dailySection = getContainer(RollDailyTasksTab, "Roll Daily Tasks")
 
 local function applyDailyPreset(preset)
     CFG.daily.preset = preset
@@ -1567,9 +1584,9 @@ local function applyDailyPreset(preset)
 end
 
 dailyUI.presetDropdown = dailySection:Dropdown({
-    Name = "Preset",
+    Title = "Preset",
     Values = PRESET_TARGETS,
-    Value = CFG.daily.preset,
+    Default = CFG.daily.preset,
     Callback = function(v)
         if _suppress then return end
         applyDailyPreset(v)
@@ -1577,8 +1594,8 @@ dailyUI.presetDropdown = dailySection:Dropdown({
 })
 
 dailyUI.targetBox = dailySection:TextBox({
-    Name = "Target Daily (Yen / Gem / MasterySkip)",
-    Value = CFG.daily.target,
+    Title = "Target Daily (Yen / Gem / MasterySkip)",
+    Default = CFG.daily.target,
     Placeholder = "MasterySkip, Gem",
     Callback = function(v)
         if _suppress then return end
@@ -1596,8 +1613,8 @@ dailyUI.targetBox = dailySection:TextBox({
 })
 
 dailyUI.minAmountBox = dailySection:TextBox({
-    Name = "Min Amount",
-    Value = tostring(CFG.daily.minAmount),
+    Title = "Min Amount",
+    Default = tostring(CFG.daily.minAmount),
     Placeholder = "1",
     Callback = function(v)
         if _suppress then return end
@@ -1609,9 +1626,9 @@ dailyUI.minAmountBox = dailySection:TextBox({
 })
 
 dailyUI.slotDropdown = dailySection:Dropdown({
-    Name = "Slot",
+    Title = "Slot",
     Values = { "Slot 1", "Slot 2", "Slot 3" },
-    Value = "Slot " .. tostring(CFG.daily.slot),
+    Default = "Slot " .. tostring(CFG.daily.slot),
     Callback = function(v)
         if _suppress then return end
         CFG.daily.slot = tonumber(v:match("(%d+)")) or 1
@@ -1620,8 +1637,8 @@ dailyUI.slotDropdown = dailySection:Dropdown({
 })
 
 dailySection:Toggle({
-    Name = "All Slots",
-    Value = CFG.daily.all,
+    Title = "All Slots",
+    Default = CFG.daily.all,
     Callback = function(state)
         if _suppress then return end
         CFG.daily.all = state
@@ -1630,8 +1647,8 @@ dailySection:Toggle({
 })
 
 dailySection:Toggle({
-    Name = "Skip Completed",
-    Value = CFG.daily.skipCompleted,
+    Title = "Skip Completed",
+    Default = CFG.daily.skipCompleted,
     Callback = function(state)
         if _suppress then return end
         CFG.daily.skipCompleted = state
@@ -1640,8 +1657,8 @@ dailySection:Toggle({
 })
 
 dailyUI.autoRollSwitch = dailySection:Toggle({
-    Name = "Auto Roll Daily",
-    Value = (run.kind == "daily"),
+    Title = "Auto Roll Daily",
+    Default = (run.kind == "daily"),
     Callback = function(state)
         if _suppress then return end
         if state then startKind("daily") else stopAll("Stopped by user") end
@@ -1649,11 +1666,11 @@ dailyUI.autoRollSwitch = dailySection:Toggle({
 })
 
 -- ===== TAB 4: Season =====
-local seasonSection = RollSeasonPassTab:Section({ Title = "Roll Season Pass" })
+local seasonSection = getContainer(RollSeasonPassTab, "Roll Season Pass")
 
 seasonUI.autoRollSwitch = seasonSection:Toggle({
-    Name = "Auto Roll Season",
-    Value = (run.kind == "season"),
+    Title = "Auto Roll Season",
+    Default = (run.kind == "season"),
     Callback = function(state)
         if _suppress then return end
         if state then startKind("season") else stopAll("Stopped by user") end
@@ -1661,8 +1678,8 @@ seasonUI.autoRollSwitch = seasonSection:Toggle({
 })
 
 seasonUI.tokenSwitch = seasonSection:Toggle({
-    Name = "Auto Roll Token",
-    Value = (run.kind == "token"),
+    Title = "Auto Roll Token",
+    Default = (run.kind == "token"),
     Callback = function(state)
         if _suppress then return end
         if state then startKind("token") else stopAll("Stopped by user") end
@@ -1670,16 +1687,16 @@ seasonUI.tokenSwitch = seasonSection:Toggle({
 })
 
 seasonSection:Button({
-    Name = "Stop immediately",
+    Title = "Stop immediately",
     Callback = function() stopAll("Stopped immediately") end,
 })
 
 -- ===== TAB 5: Setting =====
-local settingSection = SettingTab:Section({ Title = "Setting" })
+local settingSection = getContainer(SettingTab, "Setting")
 
 local maxBox = settingSection:TextBox({
-    Name = "Max Rolls (type any number)",
-    Value = tostring(CFG.max),
+    Title = "Max Rolls (type any number)",
+    Default = tostring(CFG.max),
     Placeholder = "10",
     Callback = function(v)
         if _suppress then return end
@@ -1693,9 +1710,9 @@ local maxBox = settingSection:TextBox({
 })
 
 settingSection:Dropdown({
-    Name = "Delay Between Rolls (seconds)",
+    Title = "Delay Between Rolls (seconds)",
     Values = { "0", "0.1", "0.15", "0.2", "0.25", "0.3", "0.5" },
-    Value = tostring(CFG.delay),
+    Default = tostring(CFG.delay),
     Callback = function(v)
         if _suppress then return end
         CFG.delay = tonumber(v) or 0
@@ -1704,8 +1721,8 @@ settingSection:Dropdown({
 })
 
 settingSection:Toggle({
-    Name = "Data Back + Rejoin",
-    Value = CFG.rollback,
+    Title = "Data Back + Rejoin",
+    Default = CFG.rollback,
     Callback = function(state)
         if _suppress then return end
         CFG.rollback = state
@@ -1714,8 +1731,8 @@ settingSection:Toggle({
 })
 
 settingSection:Toggle({
-    Name = "Auto Executor + Save Cache",
-    Value = (CFG.autoExecute and CFG.autoCache),
+    Title = "Auto Executor + Save Cache",
+    Default = (CFG.autoExecute and CFG.autoCache),
     Callback = function(state)
         if _suppress then return end
         CFG.autoExecute = state
@@ -1725,9 +1742,11 @@ settingSection:Toggle({
 })
 
 settingSection:Button({
-    Name = "Data Back Ngay",
+    Title = "Data Back Ngay",
     Callback = function() forceDataBackNow() end,
 })
+
+-- ===== AUTO-START =====
 if CFG.autoExecute then
     if CFG.style.on and CFG.style.target ~= "" then
         task.spawn(function()
