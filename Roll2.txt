@@ -56,15 +56,15 @@ do
     end
 
     if not WindUI then
-        warn("[SlimesRoll] Load WindUI thất bại")
+        warn("[AutoRoll] Load WindUI thất bại")
         return
     end
 end
 
--- Cửa sổ chính đúng giao diện ảnh: 460x300, SideBarWidth 155, Transparent, NewElements
+-- Cửa sổ chính: Auto Roll / XiLb
 local Hub = WindUI:CreateWindow({
-    Title        = "Slimes Roll",
-    Author       = "by XiLb",
+    Title        = "Auto Roll",
+    Author       = "XiLb",
     Folder       = "SlimesRoll",
     Size         = UDim2.fromOffset(460, 300),
     Theme        = "Dark",
@@ -74,27 +74,27 @@ local Hub = WindUI:CreateWindow({
 })
 task.wait(0.15)
 
--- Màu công tắc / nút theo phong cách Sovereign (trắng-xám-đen, accent trắng)
+-- Bảng màu midnight slate đồng bộ viền cyan-tím của nút mở, loại bỏ mảng xám đặc lệch tông
 pcall(function()
     Hub:ModifyTheme({
-        { "Element", "Accent",              Color3.fromRGB(248, 248, 252) },  -- ON track = AccentWhite
-        { "Element", "AccentLocked",        Color3.fromRGB(210, 212, 224) },
-        { "Element", "AccentText",          Color3.fromRGB(11, 11, 14) },     -- ON knob  = AccentDark
-        { "Element", "Background",          Color3.fromRGB(8, 8, 10) },       -- OuterEdge
-        { "Element", "BackgroundSecondary", Color3.fromRGB(13, 13, 17) },     -- InnerEdge
-        { "Element", "BackgroundTertiary",  Color3.fromRGB(27, 27, 32) },     -- CardTop
-        { "Element", "Control",             Color3.fromRGB(20, 23, 32) },     -- giữ tối cho input
-        { "Element", "ControlLocked",       Color3.fromRGB(32, 36, 48) },
-        { "Element", "Stroke",              Color3.fromRGB(60, 62, 74) },
-        { "Element", "Text",                Color3.fromRGB(248, 248, 252) },
-        { "Element", "SubText",             Color3.fromRGB(146, 148, 160) },
+        { "Element", "Accent",              Color3.fromRGB(248, 248, 252) },
+        { "Element", "AccentLocked",        Color3.fromRGB(202, 208, 224) },
+        { "Element", "AccentText",          Color3.fromRGB(11, 12, 17) },
+        { "Element", "Background",          Color3.fromRGB(11, 12, 17) },
+        { "Element", "BackgroundSecondary", Color3.fromRGB(16, 18, 26) },
+        { "Element", "BackgroundTertiary",  Color3.fromRGB(22, 25, 36) },
+        { "Element", "Control",             Color3.fromRGB(24, 27, 39) },
+        { "Element", "ControlLocked",       Color3.fromRGB(36, 41, 58) },
+        { "Element", "Stroke",              Color3.fromRGB(54, 61, 84) },
+        { "Element", "Text",                Color3.fromRGB(240, 243, 250) },
+        { "Element", "SubText",             Color3.fromRGB(138, 146, 170) },
     })
 end)
 
 -- Nút mở viên thuốc viền cyan-tím
 pcall(function()
     Hub:EditOpenButton({
-        Title = "Slimes Roll",
+        Title = "Auto Roll",
         Icon  = "door-open",
         CornerRadius    = UDim.new(1, 0),
         StrokeThickness = 2,
@@ -111,10 +111,10 @@ end)
 
 -- ============ FLOATING NOTIFICATION (Sovereign style) ============
 local NotifyColors = {
-    panel     = Color3.fromRGB(24, 26, 32),
-    rimBright = Color3.fromRGB(124, 128, 144),
-    text      = Color3.fromRGB(248, 248, 252),
-    muted     = Color3.fromRGB(152, 156, 172),
+    panel     = Color3.fromRGB(18, 20, 29),
+    rimBright = Color3.fromRGB(92, 102, 134),
+    text      = Color3.fromRGB(240, 243, 250),
+    muted     = Color3.fromRGB(138, 146, 170),
 }
 
 local function notifNew(className, parent, props)
