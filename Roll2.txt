@@ -16,8 +16,7 @@ local player = Players.LocalPlayer
 while not player do task.wait(0.1) player = Players.LocalPlayer end
 local genv   = (type(getgenv) == "function" and getgenv()) or _G
 
--- >>> ĐIỀN URL RAW GITHUB CỦA BẠN VÀO ĐÂY <<<
--- Ví dụ: "https://raw.githubusercontent.com/USER/REPO/main/SlimesRoll.lua"
+-- URL raw GitHub để auto-exec sau rejoin
 local SELF_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll2.txt"
 
 if SELF_URL == "" and not (type(genv.AUTOROLL_URL) == "string" and genv.AUTOROLL_URL ~= "") then
@@ -70,166 +69,166 @@ pcall(function()
     })
 end)
 
--- ============ FLOATING NOTIFICATION (270px, góc dưới-phải) ============
-local NotifyGui = nil
-local NotifyContainer = nil
-local NotifyCounter = 0
-
-local NotifyTheme = {
-    CardTop       = Color3.fromRGB(27, 27, 32),
-    CardBottom    = Color3.fromRGB(19, 19, 23),
-    RimPeak       = Color3.fromRGB(242, 244, 255),
-    RimBright     = Color3.fromRGB(118, 120, 134),
-    RimDim        = Color3.fromRGB(26, 26, 32),
-    TextPrimary   = Color3.fromRGB(248, 248, 252),
-    TextSecondary = Color3.fromRGB(146, 148, 160),
-    AccentWhite   = Color3.fromRGB(248, 248, 252),
+-- ============ FLOATING NOTIFICATION (Sovereign style, 300px auto-height, bottom-right) ============
+local NotifyColors = {
+    panel     = Color3.fromRGB(24, 26, 32),
+    rimBright = Color3.fromRGB(124, 128, 144),
+    text      = Color3.fromRGB(248, 248, 252),
+    muted     = Color3.fromRGB(152, 156, 172),
 }
 
-local function ensureNotifyGui()
-    if NotifyGui and NotifyGui.Parent then return true end
+local function notifNew(className, parent, props)
+    local obj = Instance.new(className)
+    if obj:IsA("GuiObject") then
+        obj.BorderSizePixel = 0
+    end
+    if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+        obj.AutoLocalize = false
+    end
+    for property, value in pairs(props or {}) do
+        obj[property] = value
+    end
+    obj.Parent = parent
+    return obj
+end
+
+local function notifAddCorner(parent, radius)
+    return notifNew("UICorner", parent, {CornerRadius = UDim.new(0, radius)})
+end
+
+local toastGui = nil
+local toastContainer = nil
+local toastOrder = 0
+
+local function ensureToastGui()
+    if toastGui and toastGui.Parent then return true end
     local pg = player:FindFirstChild("PlayerGui")
     if not pg then return false end
 
-    NotifyGui = Instance.new("ScreenGui")
-    NotifyGui.Name = "StargonNotifyGui"
-    NotifyGui.ResetOnSpawn = false
-    NotifyGui.DisplayOrder = 999999
-    NotifyGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    NotifyGui.IgnoreGuiInset = true
-    NotifyGui.Parent = pg
+    for _, oldName in ipairs({ "SlimesRollToasts", "RollStylesToasts" }) do
+        local old = pg:FindFirstChild(oldName)
+        if old then old:Destroy() end
+    end
 
-    NotifyContainer = Instance.new("Frame")
-    NotifyContainer.Name = "Container"
-    NotifyContainer.Size = UDim2.new(0, 270, 1, -32)
-    NotifyContainer.Position = UDim2.new(1, -16, 1, -16)
-    NotifyContainer.AnchorPoint = Vector2.new(1, 1)
-    NotifyContainer.BackgroundTransparency = 1
-    NotifyContainer.Parent = NotifyGui
+    toastGui = notifNew("ScreenGui", pg, {
+        Name = "SlimesRollToasts",
+        ResetOnSpawn = false,
+        IgnoreGuiInset = true,
+        DisplayOrder = 999999,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    })
 
-    local layout = Instance.new("UIListLayout")
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-    layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
-    layout.Padding = UDim.new(0, 8)
-    layout.Parent = NotifyContainer
+    toastContainer = notifNew("Frame", toastGui, {
+        Name = "ToastContainer",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.new(1, -20, 1, -20),
+        Size = UDim2.new(0, 300, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+    })
+
+    notifNew("UIListLayout", toastContainer, {
+        FillDirection = Enum.FillDirection.Vertical,
+        HorizontalAlignment = Enum.HorizontalAlignment.Right,
+        VerticalAlignment = Enum.VerticalAlignment.Bottom,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 8),
+    })
 
     return true
 end
 
-local function showNotif(title, content, duration)
-    if not ensureNotifyGui() then return end
-    NotifyCounter = NotifyCounter + 1
-    local order = NotifyCounter
+local function notify(title, content, duration)
+    if not ensureToastGui() then return end
+    toastOrder = toastOrder + 1
+    local dur = tonumber(duration) or 4
 
-    local wrap = Instance.new("Frame")
-    wrap.Size = UDim2.fromOffset(270, 88)
-    wrap.BackgroundTransparency = 1
-    wrap.ClipsDescendants = true
-    wrap.LayoutOrder = order
-    wrap.Parent = NotifyContainer
+    local existing = {}
+    for _, c in ipairs(toastContainer:GetChildren()) do
+        if c:IsA("Frame") and c.Name == "Toast" then
+            table.insert(existing, c)
+        end
+    end
+    if #existing >= 5 then
+        table.sort(existing, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
+        existing[1]:Destroy()
+    end
 
-    local card = Instance.new("Frame")
-    card.Size = UDim2.new(1, 0, 1, 0)
-    card.Position = UDim2.new(0, 400, 0, 0)
-    card.BackgroundColor3 = NotifyTheme.CardTop
-    card.BorderSizePixel = 0
-    card.Parent = wrap
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 10)
-    corner.Parent = card
-
-    local bgGrad = Instance.new("UIGradient")
-    bgGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, NotifyTheme.CardTop),
-        ColorSequenceKeypoint.new(1, NotifyTheme.CardBottom),
+    local card = notifNew("Frame", toastContainer, {
+        Name = "Toast",
+        LayoutOrder = toastOrder,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = NotifyColors.panel,
+        BackgroundTransparency = 1,
+        ClipsDescendants = false,
     })
-    bgGrad.Rotation = 90
-    bgGrad.Parent = card
+    notifAddCorner(card, 10)
 
-    local stroke = Instance.new("UIStroke")
-    stroke.Thickness = 1
-    stroke.Color = Color3.fromRGB(255, 255, 255)
-    stroke.Transparency = 0.12
-    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    stroke.Parent = card
-
-    local strokeGrad = Instance.new("UIGradient")
-    strokeGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, NotifyTheme.RimPeak),
-        ColorSequenceKeypoint.new(0.18, Color3.fromRGB(132, 136, 154)),
-        ColorSequenceKeypoint.new(0.45, NotifyTheme.RimDim),
-        ColorSequenceKeypoint.new(0.78, NotifyTheme.RimDim),
-        ColorSequenceKeypoint.new(1, NotifyTheme.RimBright),
+    local stroke = notifNew("UIStroke", card, {
+        Color = NotifyColors.rimBright,
+        Thickness = 1,
+        Transparency = 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     })
-    strokeGrad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0),
-        NumberSequenceKeypoint.new(0.22, 0.35),
-        NumberSequenceKeypoint.new(0.52, 0.72),
-        NumberSequenceKeypoint.new(0.82, 0.66),
-        NumberSequenceKeypoint.new(1, 0.35),
+
+    notifNew("UIPadding", card, {
+        PaddingTop = UDim.new(0, 12),
+        PaddingBottom = UDim.new(0, 12),
+        PaddingLeft = UDim.new(0, 14),
+        PaddingRight = UDim.new(0, 14),
     })
-    strokeGrad.Rotation = 0
-    strokeGrad.Parent = stroke
 
-    local accent = Instance.new("Frame")
-    accent.Size = UDim2.new(0, 3, 1, -16)
-    accent.Position = UDim2.fromOffset(0, 8)
-    accent.BackgroundColor3 = NotifyTheme.AccentWhite
-    accent.BorderSizePixel = 0
-    accent.Parent = card
-    local accentCorner = Instance.new("UICorner")
-    accentCorner.CornerRadius = UDim.new(0, 2)
-    accentCorner.Parent = accent
+    notifNew("UIListLayout", card, {
+        FillDirection = Enum.FillDirection.Vertical,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 4),
+    })
 
-    local titleLbl = Instance.new("TextLabel")
-    titleLbl.Size = UDim2.new(1, -30, 0, 22)
-    titleLbl.Position = UDim2.fromOffset(16, 10)
-    titleLbl.BackgroundTransparency = 1
-    titleLbl.Text = tostring(title or "")
-    titleLbl.TextColor3 = NotifyTheme.TextPrimary
-    titleLbl.Font = Enum.Font.GothamBold
-    titleLbl.TextSize = 15
-    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-    titleLbl.Parent = card
+    local titleLbl = notifNew("TextLabel", card, {
+        LayoutOrder = 1,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 20),
+        Font = Enum.Font.GothamBold,
+        Text = tostring(title or ""),
+        TextColor3 = NotifyColors.text,
+        TextTransparency = 1,
+        TextSize = 15,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
 
-    local contentLbl = Instance.new("TextLabel")
-    contentLbl.Size = UDim2.new(1, -30, 0, 50)
-    contentLbl.Position = UDim2.fromOffset(16, 34)
-    contentLbl.BackgroundTransparency = 1
-    contentLbl.Text = tostring(content or "")
-    contentLbl.TextColor3 = NotifyTheme.TextSecondary
-    contentLbl.Font = Enum.Font.GothamMedium
-    contentLbl.TextSize = 13
-    contentLbl.TextXAlignment = Enum.TextXAlignment.Left
-    contentLbl.TextYAlignment = Enum.TextYAlignment.Top
-    contentLbl.TextWrapped = true
-    contentLbl.Parent = card
+    local contentLbl = notifNew("TextLabel", card, {
+        LayoutOrder = 2,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        Font = Enum.Font.GothamMedium,
+        Text = tostring(content or ""),
+        TextColor3 = NotifyColors.muted,
+        TextTransparency = 1,
+        TextSize = 13,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+    })
 
-    local slideIn = TweenService:Create(
-        card,
-        TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-        { Position = UDim2.new(0, 0, 0, 0) }
-    )
-    slideIn:Play()
+    local infoIn = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    TweenService:Create(card, infoIn, {BackgroundTransparency = 0.06}):Play()
+    TweenService:Create(stroke, infoIn, {Transparency = 0.45}):Play()
+    TweenService:Create(titleLbl, infoIn, {TextTransparency = 0}):Play()
+    TweenService:Create(contentLbl, infoIn, {TextTransparency = 0}):Play()
 
-    task.delay(duration or 4, function()
+    task.delay(dur, function()
         if not card or not card.Parent then return end
-        local slideOut = TweenService:Create(
-            card,
-            TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
-            { Position = UDim2.new(0, 400, 0, 0) }
-        )
-        slideOut:Play()
-        slideOut.Completed:Connect(function()
-            if wrap and wrap.Parent then wrap:Destroy() end
+        local infoOut = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        TweenService:Create(card, infoOut, {BackgroundTransparency = 1}):Play()
+        TweenService:Create(stroke, infoOut, {Transparency = 1}):Play()
+        TweenService:Create(titleLbl, infoOut, {TextTransparency = 1}):Play()
+        TweenService:Create(contentLbl, infoOut, {TextTransparency = 1}):Play()
+        task.delay(0.28, function()
+            if card and card.Parent then card:Destroy() end
         end)
     end)
-end
-
-local function notify(title, content, duration)
-    pcall(showNotif, title, content, duration or 4)
 end
 -- ================================================================
 
@@ -563,11 +562,8 @@ local function findPanelButton(panelName, keywords)
     if cached and cached.Parent and isVisibleOnScreen(cached) then
         return cached
     end
-
     local now = os.clock()
-    if now - lastScanStamp < 0.8 then
-        return nil
-    end
+    if now - lastScanStamp < 0.8 then return nil end
     lastScanStamp = now
 
     local pg = player:FindFirstChild("PlayerGui")
@@ -2156,7 +2152,7 @@ task.spawn(function()
 
     local windGui
     for _, g in ipairs(pg:GetChildren()) do
-        if g:IsA("ScreenGui") and g.Name ~= "StargonNotifyGui" then
+        if g:IsA("ScreenGui") and g.Name ~= "SlimesRollToasts" then
             for _, d in ipairs(g:GetDescendants()) do
                 if d:IsA("TextLabel") and d.Text == "Slimes Roll" then
                     windGui = g
