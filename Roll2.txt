@@ -1,4 +1,4 @@
---[[ PHẦN 1: HEADER + WINDUI + RESTYLE NATIVE TOGGLE + TABS + NOTIFY ]]
+--[[ 1A: SERVICES + WINDUI CACHE ]]
 
 local Players             = game:GetService("Players")
 local UserInputService    = game:GetService("UserInputService")
@@ -59,10 +59,11 @@ do
         return
     end
 end
+--[[ 1B: WINDOW + THEME ]]
 
 local Hub = WindUI:CreateWindow({
     Title        = "Auto Roll",
-    Author       = "XiLb",
+    Author       = "XiLb Bá Khí",
     Folder       = "SlimesRoll",
     Size         = UDim2.fromOffset(460, 300),
     Theme        = "Dark",
@@ -87,14 +88,14 @@ pcall(function()
         { "Element", "SubText",             Color3.fromRGB(138, 146, 170) },
     })
 end)
+--[[ 1C: TOGGLE HELPERS ]]
 
--- ============ RESTYLE NATIVE WINDUI TOGGLE SWITCH (Spin.txt style) ============
 local T_STYLE = {
-    trackOff = Color3.fromRGB(40, 43, 52),
-    trackOn  = Color3.fromRGB(248, 248, 252),
-    knobOff  = Color3.fromRGB(166, 170, 186),
-    knobOn   = Color3.fromRGB(18, 19, 24),
-    stroke   = Color3.fromRGB(124, 128, 144),
+    trackOff  = Color3.fromRGB(40, 43, 52),
+    trackOn   = Color3.fromRGB(248, 248, 252),
+    knobOff   = Color3.fromRGB(166, 170, 186),
+    knobOn    = Color3.fromRGB(18, 19, 24),
+    stroke    = Color3.fromRGB(124, 128, 144),
     trackSize = UDim2.fromOffset(46, 24),
     knobSize  = UDim2.fromOffset(18, 18),
     offX = 3, onX = 25, y = 3,
@@ -107,39 +108,11 @@ local function objSize(g)
     return Vector2.new(s.X.Offset, s.Y.Offset)
 end
 
-local function isBright(c)
-    return c.R > 0.65 and c.G > 0.65 and c.B > 0.65
+local function normText(s)
+    return tostring(s or ""):lower():gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
 end
 
-local function findTrackKnobIn(container, label)
-    local bestTrack, bestKnob = nil, nil
-    for _, d in ipairs(container:GetDescendants()) do
-        if d:IsA("GuiObject") and d ~= label and not d:IsDescendantOf(label) then
-            local sz = objSize(d)
-            if sz.X >= 26 and sz.X <= 90 and sz.Y >= 12 and sz.Y <= 40 and sz.X > sz.Y * 1.15 then
-                local knob
-                for _, ch in ipairs(d:GetDescendants()) do
-                    if ch:IsA("GuiObject") and ch ~= d then
-                        local ksz = objSize(ch)
-                        if ksz.X >= 8 and ksz.X <= 30 and ksz.Y >= 8 and ksz.Y <= 30
-                            and math.abs(ksz.X - ksz.Y) <= 8 then
-                            knob = ch
-                            break
-                        end
-                    end
-                end
-                if knob and d:FindFirstChildOfClass("UICorner") then
-                    return d, knob
-                elseif knob and not bestTrack then
-                    bestTrack, bestKnob = d, knob
-                end
-            end
-        end
-    end
-    return bestTrack, bestKnob
-end
-
-local function findLabelInRoots(titleText)
+local function getRoots()
     local roots = {}
     local pg = player:FindFirstChild("PlayerGui")
     if pg then roots[#roots + 1] = pg end
@@ -150,115 +123,268 @@ local function findLabelInRoots(titleText)
             if h then roots[#roots + 1] = h end
         end
     end)
-    for _, root in ipairs(roots) do
+    return roots
+end
+
+local function findLabel(titleText)
+    local target = normText(titleText)
+    local pg = player:FindFirstChild("PlayerGui")
+    local toastGui = pg and pg:FindFirstChild("SlimesRollToasts")
+    for _, root in ipairs(getRoots()) do
         for _, d in ipairs(root:GetDescendants()) do
-            if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text == titleText then
-                return d
+            if (d:IsA("TextLabel") or d:IsA("TextButton")) and not (toastGui and d:IsDescendantOf(toastGui)) then
+                local t = normText(d.Text)
+                if t == target or t:find(target, 1, true) then
+                    return d
+                end
             end
         end
     end
 end
 
-local function restyleToggle(autoT, titleText)
-    task.spawn(function()
-        local track, knob
-        local root = autoT and (autoT.Frame or autoT.Instance or autoT.Object or autoT.Window)
-        if root and root:IsA("GuiObject") then
-            local label
-            for _, d in ipairs(root:GetDescendants()) do
-                if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text == titleText then
-                    label = d break
+local function findSwitchInRow(row, label)
+    local lblPos = label and label.AbsolutePosition or Vector2.new(0, 0)
+    local lblSize = label and label.AbsoluteSize or Vector2.new(0, 0)
+    local bestTrack, bestKnob, bestScore = nil, nil, -math.huge
+
+    for _, d in ipairs(row:GetDescendants()) do
+        if d:IsA("GuiObject") and d ~= label and not d:IsDescendantOf(label) then
+            local sz = objSize(d)
+            if sz.X >= 20 and sz.X <= 100 and sz.Y >= 10 and sz.Y <= 45 and sz.X >= sz.Y * 1.05 then
+                local knob, knobScore
+                for _, ch in ipairs(d:GetDescendants()) do
+                    if ch:IsA("GuiObject") and ch ~= d then
+                        local ksz = objSize(ch)
+                        if ksz.X >= 6 and ksz.X <= 40 and ksz.Y >= 6 and ksz.Y <= 40
+                            and math.abs(ksz.X - ksz.Y) <= 10 then
+                            local sc = ksz.X * ksz.Y + (ch:FindFirstChildOfClass("UICorner") and 100 or 0)
+                            if not knob or sc > knobScore then
+                                knob, knobScore = ch, sc
+                            end
+                        end
+                    end
+                end
+                if knob then
+                    local ap = d.AbsolutePosition
+                    local score = (ap.X - lblPos.X) * 2 + sz.X * sz.Y
+                    if ap.X + sz.X * 0.5 < lblPos.X + lblSize.X * 0.5 then
+                        score = score - 5000
+                    end
+                    if d:FindFirstChildOfClass("UICorner") then score = score + 500 end
+                    if score > bestScore then
+                        bestScore = score
+                        bestTrack, bestKnob = d, knob
+                    end
                 end
             end
-            track, knob = findTrackKnobIn(root, label)
         end
-        if not (track and knob) then
-            for _ = 1, 40 do
-                local label = findLabelInRoots(titleText)
-                if label then
-                    local cur = label
-                    for _ = 1, 5 do
-                        cur = cur.Parent
-                        if not cur or not cur:IsA("GuiObject") then break end
-                        track, knob = findTrackKnobIn(cur, label)
-                        if track and knob then break end
+    end
+    return bestTrack, bestKnob
+end
+
+local function findTrackKnob(titleText)
+    local label = findLabel(titleText)
+    if not label then return nil end
+    local cur = label
+    for _ = 1, 7 do
+        cur = cur.Parent
+        if not cur or not cur:IsA("GuiObject") then break end
+        if objSize(cur).X >= 100 then
+            local tr, kn = findSwitchInRow(cur, label)
+            if tr and kn then return tr, kn, label, cur end
+        end
+    end
+end
+--[[ 1D: RESTYLE TOGGLE ]]
+
+local function restyleToggle(autoT, titleText, initialValue)
+    task.spawn(function()
+        local track, knob, label, row
+
+        if autoT then
+            for _, key in ipairs({"Frame", "Instance", "Object", "Window", "Container", "ToggleFrame", "Root"}) do
+                local cand = autoT[key]
+                if typeof(cand) == "Instance" and cand:IsA("GuiObject") then
+                    for _, d in ipairs(cand:GetDescendants()) do
+                        if (d:IsA("TextLabel") or d:IsA("TextButton")) and normText(d.Text):find(normText(titleText), 1, true) then
+                            label = d
+                            local cur = label
+                            for _ = 1, 7 do
+                                cur = cur.Parent
+                                if not cur or not cur:IsA("GuiObject") then break end
+                                if objSize(cur).X >= 100 then
+                                    track, knob = findSwitchInRow(cur, label)
+                                    if track and knob then row = cur break end
+                                end
+                            end
+                            if track then break end
+                        end
                     end
-                    if track and knob then break end
                 end
+                if track then break end
+            end
+        end
+
+        if not track then
+            for _ = 1, 50 do
+                track, knob, label, row = findTrackKnob(titleText)
+                if track and knob then break end
                 task.wait(0.1)
             end
         end
-        if not (track and knob) then return end
+        if not track or not knob then return end
 
-        local applying = false
-        local state = isBright(track.BackgroundColor3)
+        if track:GetAttribute("SpinToggleDone") or (track.Parent and track.Parent:GetAttribute("SpinToggleDone")) then return end
+        pcall(function()
+            track:SetAttribute("SpinToggleDone", true)
+            if track.Parent then track.Parent:SetAttribute("SpinToggleDone", true) end
+        end)
 
-        local function apply(v)
-            applying = true
-            state = v and true or false
-
-            track.Size = T_STYLE.trackSize
-            track.BackgroundColor3 = state and T_STYLE.trackOn or T_STYLE.trackOff
-            track.BackgroundTransparency = 0
-            local tc = track:FindFirstChildOfClass("UICorner")
-            if not tc then tc = Instance.new("UICorner") tc.Parent = track end
-            tc.CornerRadius = UDim.new(0, 12)
-            local ts = track:FindFirstChildOfClass("UIStroke")
-            if not ts then
-                ts = Instance.new("UIStroke")
-                ts.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-                ts.Parent = track
+        local hideRoot = track
+        local cur = track
+        for _ = 1, 4 do
+            local p = cur.Parent
+            if not p or not p:IsA("GuiObject") or p == row or not row then break end
+            if p:IsDescendantOf(label) or label:IsDescendantOf(p) then break end
+            local psz = objSize(p)
+            if psz.X <= 110 and psz.Y <= 50 then
+                hideRoot = p
+                cur = p
+            else
+                break
             end
-            ts.Color = T_STYLE.stroke
-            ts.Thickness = 1
-            ts.Transparency = state and 0.7 or 0.45
-
-            knob.Size = T_STYLE.knobSize
-            knob.AnchorPoint = Vector2.new(0, 0)
-            knob.Position = UDim2.fromOffset(state and T_STYLE.onX or T_STYLE.offX, T_STYLE.y)
-            knob.BackgroundColor3 = state and T_STYLE.knobOn or T_STYLE.knobOff
-            knob.BackgroundTransparency = 0
-            if knob:IsA("TextLabel") then knob.Text = "" knob.TextTransparency = 1 end
-            if knob:IsA("ImageLabel") then knob.ImageTransparency = 1 end
-            local kc = knob:FindFirstChildOfClass("UICorner")
-            if not kc then kc = Instance.new("UICorner") kc.Parent = knob end
-            kc.CornerRadius = UDim.new(0, 9)
-
-            applying = false
         end
 
-        local origSet = autoT and autoT.Set
-        if type(origSet) == "function" then
-            autoT.Set = function(self, v, ...)
-                local res = origSet(self, v, ...)
-                apply(v == true)
-                return res
+        local parent = hideRoot.Parent
+        local keepPos, keepAnchor = hideRoot.Position, hideRoot.AnchorPoint
+        local baseZ = math.max(hideRoot.ZIndex, track.ZIndex, 1)
+        pcall(function() hideRoot.Visible = false end)
+
+        local state = initialValue == true
+        local function nativeState()
+            if knob and knob.Parent and track and track.Parent then
+                local tPos, tSize = track.AbsolutePosition, track.AbsoluteSize
+                local kPos, kSize = knob.AbsolutePosition, knob.AbsoluteSize
+                if tSize.X > 0 then
+                    return (kPos.X + kSize.X * 0.5) > (tPos.X + tSize.X * 0.5)
+                end
+            end
+            return state
+        end
+        state = nativeState()
+
+        local sw = Instance.new("Frame")
+        sw.Name = "SpinToggle"
+        sw.Size = T_STYLE.trackSize
+        sw.AnchorPoint = keepAnchor
+        sw.Position = keepPos
+        sw.BackgroundColor3 = state and T_STYLE.trackOn or T_STYLE.trackOff
+        sw.BorderSizePixel = 0
+        sw.ZIndex = baseZ + 20
+        sw.Parent = parent
+
+        local c1 = Instance.new("UICorner")
+        c1.CornerRadius = UDim.new(0, 12)
+        c1.Parent = sw
+
+        local st = Instance.new("UIStroke")
+        st.Color = T_STYLE.stroke
+        st.Thickness = 1
+        st.Transparency = state and 0.7 or 0.45
+        st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        st.Parent = sw
+
+        local kn = Instance.new("Frame")
+        kn.Name = "Knob"
+        kn.Size = T_STYLE.knobSize
+        kn.AnchorPoint = Vector2.new(0, 0)
+        kn.Position = UDim2.fromOffset(state and T_STYLE.onX or T_STYLE.offX, T_STYLE.y)
+        kn.BackgroundColor3 = state and T_STYLE.knobOn or T_STYLE.knobOff
+        kn.BorderSizePixel = 0
+        kn.ZIndex = baseZ + 21
+        kn.Parent = sw
+
+        local c2 = Instance.new("UICorner")
+        c2.CornerRadius = UDim.new(0, 9)
+        c2.Parent = kn
+
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.fromScale(1, 1)
+        btn.BackgroundTransparency = 1
+        btn.Text = ""
+        btn.AutoButtonColor = false
+        btn.ZIndex = baseZ + 22
+        btn.Parent = sw
+
+        local tweens = {}
+        local function cancelTweens()
+            for k, tw in pairs(tweens) do
+                pcall(function() tw:Cancel() end)
+                tweens[k] = nil
+            end
+        end
+
+        local function apply(v)
+            state = v == true
+            cancelTweens()
+            local info = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            local tw1 = TweenService:Create(sw, info, {BackgroundColor3 = state and T_STYLE.trackOn or T_STYLE.trackOff})
+            local tw2 = TweenService:Create(kn, info, {
+                Position = UDim2.fromOffset(state and T_STYLE.onX or T_STYLE.offX, T_STYLE.y),
+                BackgroundColor3 = state and T_STYLE.knobOn or T_STYLE.knobOff,
+            })
+            local tw3 = TweenService:Create(st, info, {Transparency = state and 0.7 or 0.45})
+            tw1:Play() tw2:Play() tw3:Play()
+            tweens[1], tweens[2], tweens[3] = tw1, tw2, tw3
+        end
+        apply(state)
+
+        local function syncFromNative()
+            local ns = nativeState()
+            if ns ~= state then apply(ns) end
+        end
+
+        if autoT then
+            local origSet = autoT.Set
+            if type(origSet) == "function" then
+                autoT.Set = function(self, v, ...)
+                    local res = origSet(self, v, ...)
+                    apply(v == true)
+                    task.delay(0.08, syncFromNative)
+                    task.delay(0.25, syncFromNative)
+                    return res
+                end
             end
         end
 
         pcall(function()
-            track:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
-                if applying then return end
-                apply(isBright(track.BackgroundColor3))
-            end)
-            track:GetPropertyChangedSignal("Size"):Connect(function()
-                if not applying then apply(state) end
-            end)
-            knob:GetPropertyChangedSignal("Position"):Connect(function()
-                if not applying then apply(state) end
-            end)
-            knob:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
-                if not applying then apply(state) end
-            end)
-            knob:GetPropertyChangedSignal("Size"):Connect(function()
-                if not applying then apply(state) end
-            end)
+            track:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() task.delay(0.16, syncFromNative) end)
+            track:GetPropertyChangedSignal("Size"):Connect(function() task.delay(0.05, syncFromNative) end)
+            knob:GetPropertyChangedSignal("Position"):Connect(function() task.delay(0.16, syncFromNative) end)
+            knob:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() task.delay(0.16, syncFromNative) end)
         end)
 
-        apply(state)
+        btn.MouseButton1Click:Connect(function()
+            local newState = not state
+            apply(newState)
+            if autoT and type(autoT.Set) == "function" then
+                pcall(function() autoT:Set(newState) end)
+            elseif type(initialValue) == "function" then
+                initialValue(newState)
+            end
+            task.delay(0.1, syncFromNative)
+            task.delay(0.28, syncFromNative)
+        end)
+
+        task.spawn(function()
+            while sw.Parent do
+                task.wait(0.35)
+                syncFromNative()
+            end
+        end)
     end)
 end
--- ============================================================
+--[[ 1E: OPEN BUTTON ]]
 
 pcall(function()
     Hub:EditOpenButton({
@@ -276,8 +402,8 @@ pcall(function()
         Draggable  = true,
     })
 end)
+--[[ 1F: FLOATING NOTIFICATION ]]
 
--- ============ FLOATING NOTIFICATION ============
 local NotifyColors = {
     panel     = Color3.fromRGB(18, 20, 29),
     rimBright = Color3.fromRGB(92, 102, 134),
@@ -322,7 +448,7 @@ local function ensureToastGui()
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(1, 1),
         Position = UDim2.new(1, -20, 1, -20),
-        Size = UDim2.new(0, 300, 0, 0),
+        Size = UDim2.new(0, 320, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
     })
     notifNew("UIListLayout", toastContainer, {
@@ -363,7 +489,7 @@ local function notify(title, content, duration)
     })
     notifNew("UIPadding", card, {
         PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12),
-        PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14),
+        PaddingLeft = UDim.new(0, 20), PaddingRight = UDim.new(0, 20),
     })
     notifNew("UIListLayout", card, {
         FillDirection = Enum.FillDirection.Vertical,
@@ -372,14 +498,14 @@ local function notify(title, content, duration)
 
     local titleLbl = notifNew("TextLabel", card, {
         LayoutOrder = 1, BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 20),
+        Size = UDim2.new(0, 283, 0, 20),
         Font = Enum.Font.GothamBold, Text = tostring(title or ""),
         TextColor3 = NotifyColors.text, TextTransparency = 1,
         TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left,
     })
     local contentLbl = notifNew("TextLabel", card, {
         LayoutOrder = 2, BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        Size = UDim2.new(0, 280, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
         Font = Enum.Font.GothamMedium, Text = tostring(content or ""),
         TextColor3 = NotifyColors.muted, TextTransparency = 1,
         TextSize = 13, TextWrapped = true,
@@ -405,6 +531,7 @@ local function notify(title, content, duration)
         end)
     end)
 end
+--[[ 1G: TABS + MAPS ]]
 
 local RollStylesTab     = Hub:Tab({ Title = "Roll Styles",      Icon = "sparkles" });       task.wait(0.08)
 local RollAbilityTab    = Hub:Tab({ Title = "Roll Ability",     Icon = "zap" });            task.wait(0.08)
@@ -428,13 +555,19 @@ local STEP_ICONS = {
     Up   = "rbxassetid://10709797622",
     Down = "rbxassetid://10709796864",
 }
---[[ PHẦN 2: CONFIG + CACHE RIÊNG + HELPERS + GUARD ]]
+--[[ 2A: CONFIG + XOÁ CACHE CŨ ]]
 
 local CFG_FOLDER  = "StargonHub"
 local CFG_FILE    = CFG_FOLDER .. "/SlimesRoll_XiLb.json"
 local SELF_FILE   = CFG_FOLDER .. "/SlimesRoll_XiLb.lua"
-local DEFAULT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll2.txt"
 
+pcall(function()
+    if type(delfile) == "function" and type(isfile) == "function" and isfile(SELF_FILE) then
+        delfile(SELF_FILE)
+    end
+end)
+
+local DEFAULT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll2.txt"
 local DELAYS      = { 0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 }
 local MAX_ROLL_MIN, MAX_ROLL_MAX = 1, 999999999
 local PRESET_TARGETS = {
@@ -496,6 +629,7 @@ pcall(function()
     if data.autoExecute == false then CFG.autoExecute = false end
     if data.autoCache   == false then CFG.autoCache   = false end
 end)
+--[[ 2B: SAVE CFG + CACHE SOURCE ]]
 
 local function saveCfg(force)
     if not force and not CFG.autoCache then return end
@@ -554,6 +688,7 @@ task.spawn(function()
         end
     end)
 end)
+--[[ 2C: STATE + HELPERS ]]
 
 local run = { token = 0, kind = nil }
 local styleUI   = { targetBox = nil, autoRollSwitch = nil, updateSpinUI = nil }
@@ -619,6 +754,7 @@ local function isRewardMatch(rewardName, assetId, targets)
     end
     return false
 end
+--[[ 2D: KNIT + KIND + PROFILE LISTENER ]]
 
 local function knitService(name)
     local ok, svc = pcall(function()
@@ -711,7 +847,7 @@ task.spawn(function()
         end)
     end)
 end)
---[[ PHẦN 3: PANEL DETECTION + DATA BACK + REJOIN ]]
+--[[ 3A: PANEL DETECTION ]]
 
 local function isPanelOpen(panelName)
     local ok, res = pcall(function()
@@ -806,6 +942,7 @@ local function clickButtonForPanel(btn, panelName)
     end
     return false
 end
+--[[ 3B: PANEL LOOP + NAME ]]
 
 local function readCurrent(panel)
     local ok, text = pcall(function()
@@ -862,6 +999,7 @@ local function nameFromResult(...)
     end
     return nil
 end
+--[[ 3C: DATA BACK + REJOIN ]]
 
 local queueFn = queue_on_teleport or queueonteleport
     or (type(syn) == "table" and syn.queue_on_teleport)
@@ -938,7 +1076,7 @@ local function forceDataBackNow()
         end
     end)
 end
---[[ PHẦN 4A: SEASON + TOKEN ROLL ]]
+--[[ 4A-1: SEASON HELPERS 1 ]]
 
 local Season = {}
 
@@ -1023,113 +1161,111 @@ do
         if not opener then return nil end
         return opener:IsA("GuiButton") and opener or opener:FindFirstChildWhichIsA("GuiButton", true) or opener
     end
-
     local function clickSeasonOpener(btn)
-        if type(firesignal) == "function" and btn:IsA("GuiButton") then
-            pcall(firesignal, btn.Activated)
-            pcall(firesignal, btn.MouseButton1Click)
-        end
-        task.wait(0.25)
-        if isSeasonOpen() then return true end
-        if btn:IsA("GuiObject") then
-            local pos = btn.AbsolutePosition
-            local size = btn.AbsoluteSize
-            local inset = GuiService:GetGuiInset()
-            local x = pos.X + (size.X / 2)
-            local y = pos.Y + (size.Y / 2) + inset.Y
-            pcall(function()
-                VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
-                task.wait(0.05)
-                VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
-            end)
-        end
-        task.wait(0.3)
-        if isSeasonOpen() then return true end
-        pressKey(btn)
-        task.wait(0.3)
-        return isSeasonOpen()
+    if type(firesignal) == "function" and btn:IsA("GuiButton") then
+        pcall(firesignal, btn.Activated)
+        pcall(firesignal, btn.MouseButton1Click)
     end
-
-    local function waitFor(my, fn)
-        local lastHint = 0
-        while ok(my) do
-            local v = fn()
-            if v then return v end
-            if os.clock() - lastHint >= 10 then
-                lastHint = os.clock()
-                notify("Season Roll", "Waiting for black screen to clear & loading UI...", 3)
-            end
-            task.wait(0.6)
-        end
-        return nil
+    task.wait(0.25)
+    if isSeasonOpen() then return true end
+    if btn:IsA("GuiObject") then
+        local pos = btn.AbsolutePosition
+        local size = btn.AbsoluteSize
+        local inset = GuiService:GetGuiInset()
+        local x = pos.X + (size.X / 2)
+        local y = pos.Y + (size.Y / 2) + inset.Y
+        pcall(function()
+            VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
+            task.wait(0.05)
+            VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
+        end)
     end
+    task.wait(0.3)
+    if isSeasonOpen() then return true end
+    pressKey(btn)
+    task.wait(0.3)
+    return isSeasonOpen()
+end
 
-    local function openSeasonPass(my)
-        while ok(my) do
+local function waitFor(my, fn)
+    local lastHint = 0
+    while ok(my) do
+        local v = fn()
+        if v then return v end
+        if os.clock() - lastHint >= 10 then
+            lastHint = os.clock()
+            notify("Season Roll", "Waiting for black screen to clear & loading UI...", 3)
+        end
+        task.wait(0.6)
+    end
+    return nil
+end
+
+local function openSeasonPass(my)
+    while ok(my) do
+        if isSeasonOpen() then return getSeasonPass() end
+        local btn = findSeasonOpener()
+        if btn then
+            clickSeasonOpener(btn)
             if isSeasonOpen() then return getSeasonPass() end
-            local btn = findSeasonOpener()
-            if btn then
-                clickSeasonOpener(btn)
-                if isSeasonOpen() then return getSeasonPass() end
-            end
-            task.wait(0.6)
         end
-        return nil
+        task.wait(0.6)
     end
+    return nil
+end
 
-    local function getTokenLabel(seasonPass)
-        local container = seasonPass:FindFirstChild("Container")
-        local currency = container and container:FindFirstChild("Currency")
-        return currency and currency:FindFirstChild("Amount")
+local function getTokenLabel(seasonPass)
+    local container = seasonPass:FindFirstChild("Container")
+    local currency = container and container:FindFirstChild("Currency")
+    return currency and currency:FindFirstChild("Amount")
+end
+
+local function getBuyButton(seasonPass)
+    local container = seasonPass:FindFirstChild("Container")
+    local crates = container and container:FindFirstChild("Crates")
+    return crates and crates:FindFirstChild("BuyButton")
+end
+
+local function readTokens(label)
+    if not label then return nil end
+    local clean = tostring(label.Text):gsub(",", ""):gsub("%s", "")
+    local num, suffix = clean:match("(%d+%.?%d*)(%a?)")
+    local value = tonumber(num)
+    if not value then return nil end
+    local mult = SUFFIX[string.lower(suffix or "")]
+    if mult then value = value * mult end
+    return math.floor(value + 0.5)
+end
+
+local function isAbbreviated(label)
+    if not label then return false end
+    local clean = tostring(label.Text):gsub(",", ""):gsub("%s", "")
+    local _, suffix = clean:match("(%d+%.?%d*)(%a?)")
+    return SUFFIX[string.lower(suffix or "")] ~= nil
+end
+
+local function waitTokenChange(my, label, before, timeout)
+    local t0 = os.clock()
+    while os.clock() - t0 < timeout do
+        if not ok(my) then return nil end
+        local now = readTokens(label)
+        if now and now ~= before then return now end
+        task.wait(0.5)
     end
+    return nil
+end
 
-    local function getBuyButton(seasonPass)
-        local container = seasonPass:FindFirstChild("Container")
-        local crates = container and container:FindFirstChild("Crates")
-        return crates and crates:FindFirstChild("BuyButton")
+local function readStableTokens(my, label)
+    local last = nil
+    for _ = 1, 10 do
+        if not ok(my) then return nil end
+        local now = readTokens(label)
+        if now and now == last then return now end
+        last = now
+        task.wait(0.5)
     end
-
-    local function readTokens(label)
-        if not label then return nil end
-        local clean = tostring(label.Text):gsub(",", ""):gsub("%s", "")
-        local num, suffix = clean:match("(%d+%.?%d*)(%a?)")
-        local value = tonumber(num)
-        if not value then return nil end
-        local mult = SUFFIX[string.lower(suffix or "")]
-        if mult then value = value * mult end
-        return math.floor(value + 0.5)
-    end
-
-    local function isAbbreviated(label)
-        if not label then return false end
-        local clean = tostring(label.Text):gsub(",", ""):gsub("%s", "")
-        local _, suffix = clean:match("(%d+%.?%d*)(%a?)")
-        return SUFFIX[string.lower(suffix or "")] ~= nil
-    end
-
-    local function waitTokenChange(my, label, before, timeout)
-        local t0 = os.clock()
-        while os.clock() - t0 < timeout do
-            if not ok(my) then return nil end
-            local now = readTokens(label)
-            if now and now ~= before then return now end
-            task.wait(0.5)
-        end
-        return nil
-    end
-
-    local function readStableTokens(my, label)
-        local last = nil
-        for _ = 1, 10 do
-            if not ok(my) then return nil end
-            local now = readTokens(label)
-            if now and now == last then return now end
-            last = now
-            task.wait(0.5)
-        end
-        return last
-    end
-
+    return last
+end
     local function runCycle(my)
         local iface = waitFor(my, function()
             local gui = player:FindFirstChild("PlayerGui")
@@ -1268,7 +1404,7 @@ do
         sRejoining = false
     end
 end
---[[ PHẦN 4B: ROLL CONTROLLER (STYLE + ABILITY) ]]
+--[[ 4B: ROLL CONTROLLER ]]
 
 local function stopAll(message, silent)
     run.kind = nil
@@ -1360,7 +1496,7 @@ local function runSpin(kind, my)
     end
     endCycle(my, K.title, rolls, outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match"))
 end
---[[ PHẦN 4C: AUTO DAILY (COMPACT) ]]
+--[[ 4C-1: DAILY HELPERS 1 ]]
 
 local cachedTaskList, lastTaskListScan = nil, 0
 local cachedDailyBtn, lastDailyBtnScan = nil, 0
@@ -1446,6 +1582,7 @@ local function clickDailyButton(btn)
     tl = findTaskList()
     return tl ~= nil and isVisibleOnScreen(tl)
 end
+--[[ 4C-2: DAILY HELPERS 2 ]]
 
 local function parseAmountFromText(txt)
     local c = tostring(txt or ""):gsub(",", ""):match("^%s*(.-)%s*$")
@@ -1582,6 +1719,7 @@ local function parseTaskSlotGui(frame, slotIdx)
     end
     return {slot = slotIdx, title = questTitle, rewards = rewards, completed = completed}
 end
+--[[ 4C-3: DAILY READ + MATCH + RUN ]]
 
 local function readAllDailyTasks()
     local results = {}
@@ -1780,7 +1918,7 @@ local function runDaily(my)
     end
     endCycle(my, "Daily", rolls, outOfRerolls and "Out of rerolls" or ("Rerolled " .. rolls .. " times with no match"))
 end
---[[ PHẦN 4D: STARTKIND ]]
+--[[ 4D: STARTKIND ]]
 
 local function startKind(kind)
     userStopped = false
@@ -1807,7 +1945,7 @@ local function startKind(kind)
         end)
     end
 end
---[[ PHẦN 5: UI ROLL STYLES + ROLL ABILITY + ROLL DAILY TASKS ]]
+--[[ 5A: UI HELPER + STYLES ]]
 
 local function reportError(tag, err)
     warn("[" .. tostring(tag) .. "] " .. tostring(err))
@@ -1859,7 +1997,7 @@ do
                 if state then startKind("style") else stopAll("Stopped by user") end
             end,
         })
-        restyleToggle(autoT, "Auto Roll Styles"); task.wait(0.1)
+        restyleToggle(autoT, "Auto Roll Styles", false); task.wait(0.1)
 
         styleUI.autoRollSwitch = function(active)
             pcall(function() if autoT and autoT.Set then autoT:Set(active == true) end end)
@@ -1874,6 +2012,7 @@ do
     end)
     if not ok then reportError("Roll Styles", err) end
 end
+--[[ 5B: ABILITY TAB ]]
 
 do
     local ok, err = pcall(function()
@@ -1905,7 +2044,7 @@ do
                 if state then startKind("ability") else stopAll("Stopped by user") end
             end,
         })
-        restyleToggle(autoT, "Auto Roll Ability"); task.wait(0.1)
+        restyleToggle(autoT, "Auto Roll Ability", false); task.wait(0.1)
 
         abilityUI.autoRollSwitch = function(active)
             pcall(function() if autoT and autoT.Set then autoT:Set(active == true) end end)
@@ -1920,6 +2059,7 @@ do
     end)
     if not ok then reportError("Roll Ability", err) end
 end
+--[[ 5C: DAILY TAB ]]
 
 do
     local ok, err = pcall(function()
@@ -2001,11 +2141,11 @@ do
 
         local allT = s:Toggle({ Title = "All Slots", Value = CFG.daily.all,
             Callback = function(state) CFG.daily.all = state saveCfg() end })
-        restyleToggle(allT, "All Slots"); task.wait(0.1)
+        restyleToggle(allT, "All Slots", CFG.daily.all); task.wait(0.1)
 
         local skipT = s:Toggle({ Title = "Skip Completed", Value = CFG.daily.skipCompleted,
             Callback = function(state) CFG.daily.skipCompleted = state saveCfg() end })
-        restyleToggle(skipT, "Skip Completed"); task.wait(0.1)
+        restyleToggle(skipT, "Skip Completed", CFG.daily.skipCompleted); task.wait(0.1)
 
         local autoT = s:Toggle({
             Title = "Auto Roll Daily", Value = false,
@@ -2014,7 +2154,7 @@ do
                 if state then startKind("daily") else stopAll("Stopped by user") end
             end,
         })
-        restyleToggle(autoT, "Auto Roll Daily"); task.wait(0.1)
+        restyleToggle(autoT, "Auto Roll Daily", false); task.wait(0.1)
 
         dailyUI.autoRollSwitch = function(active)
             pcall(function() if autoT and autoT.Set then autoT:Set(active == true) end end)
@@ -2024,7 +2164,7 @@ do
 end
 
 refreshStartBtn()
---[[ PHẦN 6: SEASON + SETTING + AUTO-START ]]
+--[[ 6A: SEASON TAB ]]
 
 do
     local ok, err = pcall(function()
@@ -2037,7 +2177,7 @@ do
                 if state then startKind("season") else stopAll("Stopped by user") end
             end,
         })
-        restyleToggle(seasonT, "Auto Roll Season"); task.wait(0.1)
+        restyleToggle(seasonT, "Auto Roll Season", false); task.wait(0.1)
 
         seasonUI.autoRollSwitch = function(active)
             pcall(function() if seasonT and seasonT.Set then seasonT:Set(active == true) end end)
@@ -2050,7 +2190,7 @@ do
                 if state then startKind("token") else stopAll("Stopped by user") end
             end,
         })
-        restyleToggle(tokenT, "Auto Roll Token"); task.wait(0.1)
+        restyleToggle(tokenT, "Auto Roll Token", false); task.wait(0.1)
 
         seasonUI.tokenSwitch = function(active)
             pcall(function() if tokenT and tokenT.Set then tokenT:Set(active == true) end end)
@@ -2060,6 +2200,7 @@ do
     end)
     if not ok then reportError("Roll Season Pass", err) end
 end
+--[[ 6B: SETTING TAB ]]
 
 do
     local ok, err = pcall(function()
@@ -2094,7 +2235,7 @@ do
 
         local rollbackT = s:Toggle({ Title = "Data Back + Rejoin", Value = CFG.rollback,
             Callback = function(state) CFG.rollback = state saveCfg() end })
-        restyleToggle(rollbackT, "Data Back + Rejoin"); task.wait(0.1)
+        restyleToggle(rollbackT, "Data Back + Rejoin", CFG.rollback); task.wait(0.1)
 
         local cacheT = s:Toggle({
             Title = "Auto Executor + Save Cache",
@@ -2105,13 +2246,14 @@ do
                 saveCfg(true)
             end,
         })
-        restyleToggle(cacheT, "Auto Executor + Save Cache"); task.wait(0.1)
+        restyleToggle(cacheT, "Auto Executor + Save Cache", CFG.autoExecute and CFG.autoCache); task.wait(0.1)
 
         s:Button({ Title = "Data Back Ngay", Icon = "pointer",
             Callback = function() forceDataBackNow() end }); task.wait(0.1)
     end)
     if not ok then reportError("Setting", err) end
 end
+--[[ 6C: AUTO-START ]]
 
 task.spawn(function()
     task.wait(0.5)
