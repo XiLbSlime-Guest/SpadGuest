@@ -1,4 +1,4 @@
---[[ PHẦN 1: HEADER + WINDUI (THEME CYAN-PURPLE) + 5 TABS + NOTIFY ]]
+--[[ PHẦN 1: HEADER + WINDUI (CACHE) + 5 TABS + SOVEREIGN NOTIFY ]]
 
 local Players            = game:GetService("Players")
 local UserInputService   = game:GetService("UserInputService")
@@ -23,21 +23,54 @@ if SELF_URL == "" and not (type(genv.AUTOROLL_URL) == "string" and genv.AUTOROLL
     warn("[SlimesRoll] SELF_URL trống & AUTOROLL_URL chưa set — sau rejoin script sẽ KHÔNG tự load lại!")
 end
 
+-- ============================================================
+-- FIX 5: WindUI cache — đọc file trước, HttpGet sau
+-- Lần đầu: HttpGet + cache. Lần sau: đọc file (instant).
+-- Force refresh: xoá StargonHub/WindUI.lua
+-- ============================================================
+local WINDUI_CACHE_FOLDER = "StargonHub"
+local WINDUI_CACHE_FILE   = WINDUI_CACHE_FOLDER .. "/WindUI.lua"
+
 local WindUI
 do
-    local host = "raw." .. "githubusercontent" .. ".com"
-    local path = "/Footagesus/WindUI/main/dist/main.lua"
-    local ok, res = pcall(function()
-        local src = game:HttpGet("https://" .. host .. path, true)
-        local fn  = loadstring(src)
-        if not fn then error("WindUI source không hợp lệ") end
-        return fn()
-    end)
-    if not ok or type(res) ~= "table" then
-        warn("[SlimesRoll] Load WindUI thất bại: " .. tostring(res))
+    local function loadFrom(src)
+        if type(src) ~= "string" or #src < 100 then return nil end
+        local fn = loadstring(src)
+        if not fn then return nil end
+        local ok, res = pcall(fn)
+        if ok and type(res) == "table" then return res end
+        return nil
+    end
+
+    -- 1. Đọc từ cache file
+    if type(isfile) == "function" and type(readfile) == "function" and isfile(WINDUI_CACHE_FILE) then
+        local ok, src = pcall(readfile, WINDUI_CACHE_FILE)
+        if ok then WindUI = loadFrom(src) end
+    end
+
+    -- 2. Fallback HttpGet
+    if not WindUI then
+        local ok, src = pcall(function()
+            return game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua", true)
+        end)
+        if ok then
+            WindUI = loadFrom(src)
+            -- Cache vào file nếu lần đầu
+            if WindUI and type(writefile) == "function" then
+                pcall(function()
+                    if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(WINDUI_CACHE_FOLDER) then
+                        makefolder(WINDUI_CACHE_FOLDER)
+                    end
+                    writefile(WINDUI_CACHE_FILE, src)
+                end)
+            end
+        end
+    end
+
+    if not WindUI then
+        warn("[SlimesRoll] Load WindUI thất bại (cả cache lẫn HttpGet)")
         return
     end
-    WindUI = res
 end
 
 local Hub = WindUI:CreateWindow({
@@ -69,7 +102,7 @@ pcall(function()
     })
 end)
 
--- ============ FLOATING NOTIFICATION (Sovereign style, 300px auto-height, bottom-right) ============
+-- ============ FLOATING NOTIFICATION (Sovereign style, 300px auto-height) ============
 local NotifyColors = {
     panel     = Color3.fromRGB(24, 26, 32),
     rimBright = Color3.fromRGB(124, 128, 144),
@@ -79,15 +112,11 @@ local NotifyColors = {
 
 local function notifNew(className, parent, props)
     local obj = Instance.new(className)
-    if obj:IsA("GuiObject") then
-        obj.BorderSizePixel = 0
-    end
+    if obj:IsA("GuiObject") then obj.BorderSizePixel = 0 end
     if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
         obj.AutoLocalize = false
     end
-    for property, value in pairs(props or {}) do
-        obj[property] = value
-    end
+    for property, value in pairs(props or {}) do obj[property] = value end
     obj.Parent = parent
     return obj
 end
@@ -96,20 +125,16 @@ local function notifAddCorner(parent, radius)
     return notifNew("UICorner", parent, {CornerRadius = UDim.new(0, radius)})
 end
 
-local toastGui = nil
-local toastContainer = nil
-local toastOrder = 0
+local toastGui, toastContainer, toastOrder = nil, nil, 0
 
 local function ensureToastGui()
     if toastGui and toastGui.Parent then return true end
     local pg = player:FindFirstChild("PlayerGui")
     if not pg then return false end
-
     for _, oldName in ipairs({ "SlimesRollToasts", "RollStylesToasts" }) do
         local old = pg:FindFirstChild(oldName)
         if old then old:Destroy() end
     end
-
     toastGui = notifNew("ScreenGui", pg, {
         Name = "SlimesRollToasts",
         ResetOnSpawn = false,
@@ -117,7 +142,6 @@ local function ensureToastGui()
         DisplayOrder = 999999,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     })
-
     toastContainer = notifNew("Frame", toastGui, {
         Name = "ToastContainer",
         BackgroundTransparency = 1,
@@ -126,7 +150,6 @@ local function ensureToastGui()
         Size = UDim2.new(0, 300, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
     })
-
     notifNew("UIListLayout", toastContainer, {
         FillDirection = Enum.FillDirection.Vertical,
         HorizontalAlignment = Enum.HorizontalAlignment.Right,
@@ -134,7 +157,6 @@ local function ensureToastGui()
         SortOrder = Enum.SortOrder.LayoutOrder,
         Padding = UDim.new(0, 8),
     })
-
     return true
 end
 
@@ -145,9 +167,7 @@ local function notify(title, content, duration)
 
     local existing = {}
     for _, c in ipairs(toastContainer:GetChildren()) do
-        if c:IsA("Frame") and c.Name == "Toast" then
-            table.insert(existing, c)
-        end
+        if c:IsA("Frame") and c.Name == "Toast" then table.insert(existing, c) end
     end
     if #existing >= 5 then
         table.sort(existing, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
@@ -155,59 +175,39 @@ local function notify(title, content, duration)
     end
 
     local card = notifNew("Frame", toastContainer, {
-        Name = "Toast",
-        LayoutOrder = toastOrder,
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = NotifyColors.panel,
-        BackgroundTransparency = 1,
+        Name = "Toast", LayoutOrder = toastOrder,
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = NotifyColors.panel, BackgroundTransparency = 1,
         ClipsDescendants = false,
     })
     notifAddCorner(card, 10)
 
     local stroke = notifNew("UIStroke", card, {
-        Color = NotifyColors.rimBright,
-        Thickness = 1,
-        Transparency = 1,
+        Color = NotifyColors.rimBright, Thickness = 1, Transparency = 1,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     })
-
     notifNew("UIPadding", card, {
-        PaddingTop = UDim.new(0, 12),
-        PaddingBottom = UDim.new(0, 12),
-        PaddingLeft = UDim.new(0, 14),
-        PaddingRight = UDim.new(0, 14),
+        PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12),
+        PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14),
     })
-
     notifNew("UIListLayout", card, {
         FillDirection = Enum.FillDirection.Vertical,
-        SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 4),
+        SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4),
     })
 
     local titleLbl = notifNew("TextLabel", card, {
-        LayoutOrder = 1,
-        BackgroundTransparency = 1,
+        LayoutOrder = 1, BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, 20),
-        Font = Enum.Font.GothamBold,
-        Text = tostring(title or ""),
-        TextColor3 = NotifyColors.text,
-        TextTransparency = 1,
-        TextSize = 15,
-        TextXAlignment = Enum.TextXAlignment.Left,
+        Font = Enum.Font.GothamBold, Text = tostring(title or ""),
+        TextColor3 = NotifyColors.text, TextTransparency = 1,
+        TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left,
     })
-
     local contentLbl = notifNew("TextLabel", card, {
-        LayoutOrder = 2,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        Font = Enum.Font.GothamMedium,
-        Text = tostring(content or ""),
-        TextColor3 = NotifyColors.muted,
-        TextTransparency = 1,
-        TextSize = 13,
-        TextWrapped = true,
+        LayoutOrder = 2, BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        Font = Enum.Font.GothamMedium, Text = tostring(content or ""),
+        TextColor3 = NotifyColors.muted, TextTransparency = 1,
+        TextSize = 13, TextWrapped = true,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Top,
     })
@@ -243,7 +243,6 @@ local REWARD_ASSET_MAP = {
     ["140161083217291"] = "Gem",
     ["85819038158646"]  = "Yen",
 }
-
 local REWARD_ALIASES = {
     maskip = "masteryskip", masteryskip = "masteryskip",
     mastery = "masteryskip", skip = "masteryskip",
@@ -251,7 +250,6 @@ local REWARD_ALIASES = {
     yen = "yen", yens = "yen",
     cash = "yen", money = "yen",
 }
-
 local STEP_ICONS = {
     Up   = "rbxassetid://10709797622",
     Down = "rbxassetid://10709796864",
@@ -261,7 +259,6 @@ local STEP_ICONS = {
 local CFG_FOLDER  = "StargonHub"
 local CFG_FILE    = CFG_FOLDER .. "/AutoRollAll.json"
 local SELF_FILE   = CFG_FOLDER .. "/AutoRollAll.lua"
--- FIX 1: URL mặc định đổi sang Roll2.txt
 local DEFAULT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll2.txt"
 local DELAYS      = { 0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 }
 local MAX_ROLL_MIN, MAX_ROLL_MAX = 1, 999999999
@@ -273,16 +270,10 @@ local PRESET_TARGETS = {
 local CFG = {
     style   = { target = "", lucky = false, on = false },
     ability = { target = "", lucky = false, on = false },
-    daily   = {
-        preset = "MasterySkip (Maskip)", target = "MasterySkip",
-        minAmount = 1, slot = 1, all = false, skipCompleted = true, on = false,
-    },
+    daily   = { preset = "MasterySkip (Maskip)", target = "MasterySkip",
+                minAmount = 1, slot = 1, all = false, skipCompleted = true, on = false },
     season  = { on = false, token = false },
-    max         = 10,
-    delay       = 0,
-    rollback    = true,
-    autoExecute = true,
-    autoCache   = true,
+    max = 10, delay = 0, rollback = true, autoExecute = true, autoCache = true,
 }
 
 local dailies, dailySeq, stats = nil, 0, {}
@@ -361,8 +352,7 @@ local function saveCfg(force)
     end)
 end
 
--- FIX 2: Cache source script lần đầu (tăng tốc rejoin, bỏ HttpGet lặp lại)
--- Force refresh: xoá StargonHub/AutoRollAll.lua HOẶC set getgenv().AUTOROLL_FORCE_REFRESH = true
+-- FIX: Cache source script lần đầu (tăng tốc rejoin)
 task.spawn(function()
     if type(writefile) ~= "function" then return end
     if type(getgenv) == "function" then
@@ -449,8 +439,7 @@ local function isRewardMatch(rewardName, assetId, targets)
     return false
 end
 
--- FIX 3: knitService/knitRF non-blocking — dùng FindFirstChild/GetChildren thay vì WaitForChild 10s
--- Caller nào cần chờ đều đã có vòng lặp task.wait() bên ngoài
+-- Non-blocking knitService (không WaitForChild 10s)
 local function knitService(name)
     local ok, svc = pcall(function()
         local packages = ReplicatedStorage:FindFirstChild("Packages")
@@ -472,8 +461,7 @@ local function knitRF(serviceName, rfName)
     local svc = knitService(serviceName)
     if not svc then return nil end
     local rf = svc:FindFirstChild("RF")
-    if not rf then return nil end
-    return rf:FindFirstChild(rfName)
+    return rf and rf:FindFirstChild(rfName)
 end
 
 local function quickRF(serviceName, rfName)
@@ -508,47 +496,41 @@ local function waitForRF(serviceName, rfName, aliveFn)
 end
 
 local KIND = {
-    style = {
-        title = "Style", service = "StyleService", panel = "Styles",
-        luckyKey = "StyleLuckySpins", keywords = { "style", "styles" },
-    },
-    ability = {
-        title = "Ability", service = "AbilityService", panel = "Abilities",
-        luckyKey = "AbilityLuckySpins", keywords = { "ability", "abilities" },
-    },
+    style = { title = "Style", service = "StyleService", panel = "Styles",
+              luckyKey = "StyleLuckySpins", keywords = { "style", "styles" } },
+    ability = { title = "Ability", service = "AbilityService", panel = "Abilities",
+                luckyKey = "AbilityLuckySpins", keywords = { "ability", "abilities" } },
 }
 
-do
-    task.spawn(function()
-        local svc = knitService("DataService")
-        while not svc do
-            task.wait(1)
-            svc = knitService("DataService")
-        end
-        pcall(function()
-            local ev = svc:WaitForChild("RE", 15):WaitForChild("ProfileUpdated", 15)
-            ev.OnClientEvent:Connect(function(key, value)
-                if type(value) ~= "table" then return end
-                if key == "Dailies" then
-                    if dailies == nil or value.Completed ~= nil or value.TotalCompletedDays ~= nil then
-                        dailies = value
-                    else
-                        for k, v in pairs(value) do
-                            if k == "Quests" and type(v) == "table" and type(dailies.Quests) == "table" then
-                                for idx, q in pairs(v) do dailies.Quests[idx] = q end
-                            else
-                                dailies[k] = v
-                            end
-                        end
+task.spawn(function()
+    local svc
+    for _ = 1, 30 do
+        svc = knitService("DataService")
+        if svc then break end
+        task.wait(1)
+    end
+    if not svc then return end
+    pcall(function()
+        local ev = svc:WaitForChild("RE", 15):WaitForChild("ProfileUpdated", 15)
+        ev.OnClientEvent:Connect(function(key, value)
+            if type(value) ~= "table" then return end
+            if key == "Dailies" then
+                if dailies == nil or value.Completed ~= nil or value.TotalCompletedDays ~= nil then
+                    dailies = value
+                else
+                    for k, v in pairs(value) do
+                        if k == "Quests" and type(v) == "table" and type(dailies.Quests) == "table" then
+                            for idx, q in pairs(v) do dailies.Quests[idx] = q end
+                        else dailies[k] = v end
                     end
-                    dailySeq = dailySeq + 1
-                elseif key == "Statistics" then
-                    for k, v in pairs(value) do stats[k] = v end
                 end
-            end)
+                dailySeq = dailySeq + 1
+            elseif key == "Statistics" then
+                for k, v in pairs(value) do stats[k] = v end
+            end
         end)
     end)
-end
+end)
 --[[ PHẦN 3: PANEL DETECTION + DATA BACK + REJOIN ]]
 
 local function isPanelOpen(panelName)
@@ -576,19 +558,20 @@ local function isVisibleOnScreen(gui)
     return true
 end
 
--- FIX 4: cache + throttle 0.8s cho findPanelButton (giống WindUI)
+-- FIX 3: Throttle per-panel (không dùng global stamp)
 local panelBtnCache = {}
-local lastScanStamp = 0
+local panelScanStamp = {}
 
 local function findPanelButton(panelName, keywords)
     local cached = panelBtnCache[panelName]
     if cached and cached.Parent and isVisibleOnScreen(cached) then
         return cached
     end
-
+    -- Nếu cache miss nhưng chưa quá 0.6s từ lần scan cuối của panel này → skip
     local now = os.clock()
-    if now - lastScanStamp < 0.8 then return nil end
-    lastScanStamp = now
+    local lastStamp = panelScanStamp[panelName] or 0
+    if now - lastStamp < 0.6 then return nil end
+    panelScanStamp[panelName] = now
 
     local pg = player:FindFirstChild("PlayerGui")
     local iface = pg and pg:FindFirstChild("Interface")
@@ -603,7 +586,7 @@ local function findPanelButton(panelName, keywords)
                 local parentLow = obj.Parent and obj.Parent.Name:lower() or ""
                 local textLow   = (obj:IsA("TextButton") and obj.Text or ""):lower()
                 local childTextLow = ""
-                for _, child in ipairs(obj:GetDescendants()) do
+                for _, child in ipairs(obj:GetChildren()) do  -- GetChildren thay vì GetDescendants
                     if child:IsA("TextLabel") and child.Text ~= "" then
                         childTextLow = childTextLow .. " " .. child.Text:lower()
                     end
@@ -628,7 +611,7 @@ local function clickButtonForPanel(btn, panelName)
         pcall(firesignal, btn.Activated)
         pcall(firesignal, btn.MouseButton1Click)
     end
-    task.wait(0.25)
+    task.wait(0.15)
     if isPanelOpen(panelName) then return true end
 
     local pos   = btn.AbsolutePosition
@@ -636,17 +619,16 @@ local function clickButtonForPanel(btn, panelName)
     local inset = GuiService:GetGuiInset()
     local x = pos.X + (size.X / 2)
     local y = pos.Y + (size.Y / 2) + inset.Y
-
     pcall(function()
         VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
         task.wait(0.05)
         VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
     end)
-    task.wait(0.3)
+    task.wait(0.2)
     if isPanelOpen(panelName) then return true end
-    -- Cache không dùng được nữa → xoá để lần sau scan lại
     if panelBtnCache[panelName] == btn then
         panelBtnCache[panelName] = nil
+        panelScanStamp[panelName] = 0
     end
     return false
 end
@@ -666,7 +648,6 @@ local function ensurePanelOpenLoop(kind, my)
             local cur = readCurrent(K.panel)
             if cur ~= nil then return cur end
         end
-
         local btn = findPanelButton(K.panel, K.keywords)
         if btn then
             clickButtonForPanel(btn, K.panel)
@@ -679,7 +660,7 @@ local function ensurePanelOpenLoop(kind, my)
                 lastHint = os.clock()
                 notify(K.title, "Waiting for black screen to clear & loading " .. K.title .. " UI...", 3)
             end
-            task.wait(0.8)
+            task.wait(0.3)  -- FIX 4: 0.8s → 0.3s
         end
     end
     return nil
@@ -720,10 +701,8 @@ local function dataBack()
     end))
 end
 
--- FIX 5: ưu tiên SELF_FILE (đọc local, nhanh) trước khi fallback HttpGet
 local function queueSelf()
     if not CFG.autoExecute or type(queueFn) ~= "function" then return end
-
     local url = (type(genv.AUTOROLL_URL) == "string" and genv.AUTOROLL_URL ~= "") and genv.AUTOROLL_URL or DEFAULT_URL
     local payload = table.concat({
         'local loaded = false',
@@ -745,7 +724,7 @@ local function rejoin()
     queueSelf()
     task.spawn(function()
         local attempt = 0
-        while not userStopped do
+        while not userStopped and attempt < 10 do  -- FIX 7: giới hạn 10 lần thử
             attempt = attempt + 1
             local ok1 = pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
             if not ok1 then pcall(function() TeleportService:Teleport(game.PlaceId) end) end
@@ -804,7 +783,7 @@ do
         queueSelf()
         task.spawn(function()
             local attempt = 0
-            while ok(my) do
+            while ok(my) and attempt < 10 do
                 attempt = attempt + 1
                 if withDataBack then pcall(dataBack) end
                 pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
@@ -938,9 +917,7 @@ do
 
     local function readTokens(label)
         if not label then return nil end
-        local clean = tostring(label.Text)
-        clean = clean:gsub(",", "")
-        clean = clean:gsub("%s", "")
+        local clean = tostring(label.Text):gsub(",", ""):gsub("%s", "")
         local num, suffix = clean:match("(%d+%.?%d*)(%a?)")
         local value = tonumber(num)
         if not value then return nil end
@@ -951,9 +928,7 @@ do
 
     local function isAbbreviated(label)
         if not label then return false end
-        local clean = tostring(label.Text)
-        clean = clean:gsub(",", "")
-        clean = clean:gsub("%s", "")
+        local clean = tostring(label.Text):gsub(",", ""):gsub("%s", "")
         local _, suffix = clean:match("(%d+%.?%d*)(%a?)")
         return SUFFIX[string.lower(suffix or "")] ~= nil
     end
@@ -1143,6 +1118,7 @@ local function foundIt(kind, text, rolls)
     notify("Obtained " .. (KIND[kind] and KIND[kind].title or "Daily"), tostring(text) .. "  (after " .. rolls .. " rolls)", 8)
 end
 
+-- FIX 7: dataBack timeout 30s
 local function endCycle(my, label, rolls, reason)
     if not alive(my) then return end
     if not CFG.rollback then
@@ -1150,7 +1126,10 @@ local function endCycle(my, label, rolls, reason)
         return
     end
     notify(label, reason .. ". Rolling back data and rejoining...", 4)
-    while alive(my) and not dataBack() do task.wait(0.5) end
+    local t0 = os.clock()
+    while alive(my) and not dataBack() and (os.clock() - t0) < 30 do
+        task.wait(0.5)
+    end
     if not alive(my) then return end
     if not CFG.autoExecute then
         CFG.style.on, CFG.ability.on, CFG.daily.on = false, false, false
@@ -1195,22 +1174,14 @@ local function runSpin(kind, my)
         else
             fails, rolls = 0, rolls + 1
             local hint = nameFromResult(a, b)
-            if hint and isMatch(hint, targets) then
-                foundIt(kind, hint, rolls)
-                return
-            end
-
+            if hint and isMatch(hint, targets) then foundIt(kind, hint, rolls) return end
             local after
             if hint and normalize(hint) == normalize(cur) then
                 after = cur
             else
                 after = waitChange(K.panel, cur, 0.5, function() return alive(my) end)
             end
-
-            if isMatch(after, targets) then
-                foundIt(kind, after, rolls)
-                return
-            end
+            if isMatch(after, targets) then foundIt(kind, after, rolls) return end
             if after == cur and (a == false or a == nil) then stale = stale + 1 else stale = 0 end
             if stale >= 8 then outOfSpins = true break end
             cur = after or cur
@@ -1224,29 +1195,46 @@ local function runSpin(kind, my)
 end
 --[[ PHẦN 4C: AUTO DAILY ]]
 
+-- FIX 1: Cache TaskList (regression từ SlimesRoll gốc)
+local cachedTaskList = nil
+
 local function findTaskList()
+    if cachedTaskList and cachedTaskList.Parent then
+        return cachedTaskList
+    end
+    cachedTaskList = nil
+
     local pg = player:FindFirstChild("PlayerGui")
     if not pg then return nil end
 
     for _, desc in ipairs(pg:GetDescendants()) do
         if desc.Name == "TaskHolder" then
             local tl = desc:FindFirstChild("TaskList")
-            if tl then return tl end
+            if tl then cachedTaskList = tl return tl end
         end
     end
-
     for _, desc in ipairs(pg:GetDescendants()) do
-        if desc.Name == "TaskList" then return desc end
+        if desc.Name == "TaskList" then cachedTaskList = desc return desc end
     end
-
     return nil
 end
 
+-- FIX 2: Cache Daily toggle button (throttle 1s)
+local cachedDailyBtn = nil
+local lastDailyBtnScan = 0
+
 local function findDailyToggleButton()
+    if cachedDailyBtn and cachedDailyBtn.Parent and isVisibleOnScreen(cachedDailyBtn) then
+        return cachedDailyBtn
+    end
+    cachedDailyBtn = nil
+    local now = os.clock()
+    if now - lastDailyBtnScan < 1.0 then return nil end
+    lastDailyBtnScan = now
+
     local pg = player:FindFirstChild("PlayerGui")
     local iface = pg and pg:FindFirstChild("Interface")
     if not iface then return nil end
-
     local tl = findTaskList()
     local taskHolder = tl and tl.Parent
     local keywords = { "daily", "quest", "quests", "task" }
@@ -1259,7 +1247,7 @@ local function findDailyToggleButton()
                     local parentLow = obj.Parent and obj.Parent.Name:lower() or ""
                     local textLow = (obj:IsA("TextButton") and obj.Text or ""):lower()
                     local childTextLow = ""
-                    for _, child in ipairs(obj:GetDescendants()) do
+                    for _, child in ipairs(obj:GetChildren()) do
                         if child:IsA("TextLabel") and child.Text ~= "" then
                             childTextLow = childTextLow .. " " .. child.Text:lower()
                         end
@@ -1269,6 +1257,7 @@ local function findDailyToggleButton()
                             or parentLow:find(kw, 1, true)
                             or textLow:find(kw, 1, true)
                             or childTextLow:find(kw, 1, true) then
+                            cachedDailyBtn = obj
                             return obj
                         end
                     end
@@ -1284,7 +1273,7 @@ local function clickDailyButton(btn)
         pcall(firesignal, btn.Activated)
         pcall(firesignal, btn.MouseButton1Click)
     end
-    task.wait(0.25)
+    task.wait(0.15)
     local tl = findTaskList()
     if tl and isVisibleOnScreen(tl) then return true end
 
@@ -1293,13 +1282,12 @@ local function clickDailyButton(btn)
     local inset = GuiService:GetGuiInset()
     local x = pos.X + (size.X / 2)
     local y = pos.Y + (size.Y / 2) + inset.Y
-
     pcall(function()
         VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
         task.wait(0.05)
         VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
     end)
-    task.wait(0.3)
+    task.wait(0.2)
     tl = findTaskList()
     return tl ~= nil and isVisibleOnScreen(tl)
 end
@@ -1315,14 +1303,10 @@ end
 
 local function isDecorativeImage(imgObj)
     local lowName = imgObj.Name:lower()
-    if lowName:find("check", 1, true)
-        or lowName:find("bg", 1, true)
-        or lowName:find("background", 1, true)
-        or lowName:find("shadow", 1, true)
-        or lowName:find("stroke", 1, true)
-        or lowName:find("gradient", 1, true)
-        or lowName:find("border", 1, true)
-        or lowName:find("reroll", 1, true)
+    if lowName:find("check", 1, true) or lowName:find("bg", 1, true)
+        or lowName:find("background", 1, true) or lowName:find("shadow", 1, true)
+        or lowName:find("stroke", 1, true) or lowName:find("gradient", 1, true)
+        or lowName:find("border", 1, true) or lowName:find("reroll", 1, true)
         or lowName:find("refresh", 1, true) then
         return true
     end
@@ -1333,7 +1317,8 @@ local function isInsideRewardContainer(obj, stopAt)
     local cur = obj.Parent
     while cur and cur ~= stopAt do
         local n = cur.Name:lower()
-        if n:find("reward", 1, true) or n:find("prize", 1, true) or n:find("item", 1, true) or n:find("drop", 1, true) then
+        if n:find("reward", 1, true) or n:find("prize", 1, true)
+            or n:find("item", 1, true) or n:find("drop", 1, true) then
             return true
         end
         cur = cur.Parent
@@ -1374,10 +1359,11 @@ local function extractServerRewards(q)
     return out
 end
 
+-- FIX 6: single GetDescendants() thay vì 4×
 local function parseTaskSlotGui(taskFrame, slotIndex)
     local completed = false
     local questTitle = ""
-    local descs = taskFrame:GetDescendants()
+    local descs = taskFrame:GetDescendants()  -- 1× duy nhất
 
     for _, desc in ipairs(descs) do
         if desc:IsA("TextLabel") and desc.Visible and desc.Text ~= "" then
@@ -1584,7 +1570,7 @@ local function ensureDailyReadyLoop(my, aliveFn)
             lastHint = os.clock()
             notify("Auto Daily", "Waiting for black screen to clear & loading Daily icons...", 3)
         end
-        task.wait(0.6)
+        task.wait(0.4)
     end
     return nil
 end
@@ -1714,7 +1700,8 @@ end
 --[[ PHẦN 4D: STARTKIND ]]
 
 local function startKind(kind)
-    userStopped = false
+    userStopped = false  -- FIX 8: reset trạng thái stop
+    isRejoining = false
     run.kind = nil
     run.token = run.token + 1
     run.kind = kind
@@ -1724,18 +1711,13 @@ local function startKind(kind)
     CFG.season.on, CFG.season.token = false, false
     Season.halt()
 
-    if kind == "token" then
-        CFG.season.token = true
-    elseif CFG[kind] then
-        CFG[kind].on = true
-    end
+    if kind == "token" then CFG.season.token = true
+    elseif CFG[kind] then CFG[kind].on = true end
     saveCfg(true)
     refreshStartBtn()
 
-    if kind == "season" then
-        Season.start()
-    elseif kind == "token" then
-        Season.startToken()
+    if kind == "season" then Season.start()
+    elseif kind == "token" then Season.startToken()
     else
         task.spawn(function()
             if kind == "daily" then runDaily(my) else runSpin(kind, my) end
@@ -1769,15 +1751,13 @@ do
         local s = safeContainer(RollStylesTab, "Styles"); task.wait(0.1)
 
         styleUI.targetBox = s:Input({
-            Title = "Target Styles",
-            Placeholder = "Sanju , Kisuki",
+            Title = "Target Styles", Placeholder = "Sanju , Kisuki",
             Value = CFG.style.target or "",
             Callback = function(text) CFG.style.target = tostring(text or "") saveCfg() end,
         }); task.wait(0.1)
 
         local spinDD = s:Dropdown({
-            Title = "Spin Type",
-            Values = { "Normal", "Lucky" },
+            Title = "Spin Type", Values = { "Normal", "Lucky" },
             Value = CFG.style.lucky and "Lucky" or "Normal",
             Callback = function(val) CFG.style.lucky = (val == "Lucky") saveCfg() end,
         }); task.wait(0.1)
@@ -1790,32 +1770,22 @@ do
         end
 
         local autoT = s:Toggle({
-            Title = "Auto Roll Styles",
-            Value = false,
+            Title = "Auto Roll Styles", Value = false,
             Callback = function(state)
                 if state then startKind("style") else stopAll("Stopped by user") end
             end,
         }); task.wait(0.1)
 
         styleUI.autoRollSwitch = function(active)
-            pcall(function()
-                if autoT and autoT.Set then autoT:Set(active == true) end
-            end)
+            pcall(function() if autoT and autoT.Set then autoT:Set(active == true) end end)
         end
 
-        s:Button({
-            Title = "Stop Immediately",
-            Callback = function() stopAll("Stopped immediately") end,
-        }); task.wait(0.1)
-
-        s:Button({
-            Title = "Check Current Style",
-            Callback = function()
-                local cur = readCurrent("Styles")
-                if cur then notify("Current Style", cur)
-                else notify("Current Style", "Styles panel chưa mở / chưa load.") end
-            end,
-        }); task.wait(0.1)
+        s:Button({ Title = "Stop Immediately", Callback = function() stopAll("Stopped immediately") end }); task.wait(0.1)
+        s:Button({ Title = "Check Current Style", Callback = function()
+            local cur = readCurrent("Styles")
+            if cur then notify("Current Style", cur)
+            else notify("Current Style", "Styles panel chưa mở / chưa load.") end
+        end }); task.wait(0.1)
     end)
     if not ok then reportError("Roll Styles", err) end
 end
@@ -1825,15 +1795,13 @@ do
         local s = safeContainer(RollAbilityTab, "Ability"); task.wait(0.1)
 
         abilityUI.targetBox = s:Input({
-            Title = "Target Ability",
-            Placeholder = "Shield Breaker",
+            Title = "Target Ability", Placeholder = "Shield Breaker",
             Value = CFG.ability.target or "",
             Callback = function(text) CFG.ability.target = tostring(text or "") saveCfg() end,
         }); task.wait(0.1)
 
         local spinDD = s:Dropdown({
-            Title = "Spin Type",
-            Values = { "Normal", "Lucky" },
+            Title = "Spin Type", Values = { "Normal", "Lucky" },
             Value = CFG.ability.lucky and "Lucky" or "Normal",
             Callback = function(val) CFG.ability.lucky = (val == "Lucky") saveCfg() end,
         }); task.wait(0.1)
@@ -1846,32 +1814,22 @@ do
         end
 
         local autoT = s:Toggle({
-            Title = "Auto Roll Ability",
-            Value = false,
+            Title = "Auto Roll Ability", Value = false,
             Callback = function(state)
                 if state then startKind("ability") else stopAll("Stopped by user") end
             end,
         }); task.wait(0.1)
 
         abilityUI.autoRollSwitch = function(active)
-            pcall(function()
-                if autoT and autoT.Set then autoT:Set(active == true) end
-            end)
+            pcall(function() if autoT and autoT.Set then autoT:Set(active == true) end end)
         end
 
-        s:Button({
-            Title = "Stop Immediately",
-            Callback = function() stopAll("Stopped immediately") end,
-        }); task.wait(0.1)
-
-        s:Button({
-            Title = "Check Current Ability",
-            Callback = function()
-                local cur = readCurrent("Abilities")
-                if cur then notify("Current Ability", cur)
-                else notify("Current Ability", "Abilities panel chưa mở / chưa load.") end
-            end,
-        }); task.wait(0.1)
+        s:Button({ Title = "Stop Immediately", Callback = function() stopAll("Stopped immediately") end }); task.wait(0.1)
+        s:Button({ Title = "Check Current Ability", Callback = function()
+            local cur = readCurrent("Abilities")
+            if cur then notify("Current Ability", cur)
+            else notify("Current Ability", "Abilities panel chưa mở / chưa load.") end
+        end }); task.wait(0.1)
     end)
     if not ok then reportError("Roll Ability", err) end
 end
@@ -1885,9 +1843,7 @@ do
 
         local dailyTargetInput
         local dailyPresetDropdown = s:Dropdown({
-            Title = "Preset",
-            Values = presetValues,
-            Value = CFG.daily.preset,
+            Title = "Preset", Values = presetValues, Value = CFG.daily.preset,
             Callback = function(preset)
                 CFG.daily.preset = preset
                 if preset ~= "Custom (Input below)" then
@@ -1897,9 +1853,7 @@ do
                     elseif preset == "MasterySkip, Gem" then CFG.daily.target = "MasterySkip, Gem"
                     elseif preset == "MasterySkip, Gem, Yen" then CFG.daily.target = "MasterySkip, Gem, Yen" end
                     pcall(function()
-                        if dailyTargetInput and dailyTargetInput.Set then
-                            dailyTargetInput:Set(CFG.daily.target)
-                        end
+                        if dailyTargetInput and dailyTargetInput.Set then dailyTargetInput:Set(CFG.daily.target) end
                     end)
                 end
                 saveCfg()
@@ -1916,8 +1870,7 @@ do
         end
 
         dailyTargetInput = s:Input({
-            Title = "Target Daily",
-            Placeholder = "MasterySkip, Gem",
+            Title = "Target Daily", Placeholder = "MasterySkip, Gem",
             Value = CFG.daily.target or "",
             Callback = function(text)
                 CFG.daily.target = tostring(text or "")
@@ -1935,16 +1888,13 @@ do
         dailyUI.targetBox = dailyTargetInput
 
         local dailyMinInput = s:Input({
-            Title = "Min Amount",
-            Placeholder = "1",
+            Title = "Min Amount", Placeholder = "1",
             Value = tostring(CFG.daily.minAmount),
             Callback = function(text)
                 local n = tonumber(text)
                 if n and n >= 1 then CFG.daily.minAmount = math.floor(n) end
                 pcall(function()
-                    if dailyMinInput and dailyMinInput.Set then
-                        dailyMinInput:Set(tostring(CFG.daily.minAmount))
-                    end
+                    if dailyMinInput and dailyMinInput.Set then dailyMinInput:Set(tostring(CFG.daily.minAmount)) end
                 end)
                 saveCfg()
             end,
@@ -1952,8 +1902,7 @@ do
         dailyUI.minAmountBox = dailyMinInput
 
         local slotDD = s:Dropdown({
-            Title = "Slot",
-            Values = { "Slot 1", "Slot 2", "Slot 3" },
+            Title = "Slot", Values = { "Slot 1", "Slot 2", "Slot 3" },
             Value = "Slot " .. tostring(CFG.daily.slot),
             Callback = function(val)
                 local n = tonumber(tostring(val):match("(%d+)")) or 1
@@ -1963,74 +1912,56 @@ do
         }); task.wait(0.1)
         dailyUI.slotDropdown = slotDD
 
-        s:Toggle({
-            Title = "All Slots",
-            Value = CFG.daily.all,
-            Callback = function(state) CFG.daily.all = state saveCfg() end,
-        }); task.wait(0.1)
+        s:Toggle({ Title = "All Slots", Value = CFG.daily.all,
+            Callback = function(state) CFG.daily.all = state saveCfg() end }); task.wait(0.1)
 
-        s:Toggle({
-            Title = "Skip Completed",
-            Value = CFG.daily.skipCompleted,
-            Callback = function(state) CFG.daily.skipCompleted = state saveCfg() end,
-        }); task.wait(0.1)
+        s:Toggle({ Title = "Skip Completed", Value = CFG.daily.skipCompleted,
+            Callback = function(state) CFG.daily.skipCompleted = state saveCfg() end }); task.wait(0.1)
 
         local autoT = s:Toggle({
-            Title = "Auto Roll Daily",
-            Value = false,
+            Title = "Auto Roll Daily", Value = false,
             Callback = function(state)
                 if state then startKind("daily") else stopAll("Stopped by user") end
             end,
         }); task.wait(0.1)
 
         dailyUI.autoRollSwitch = function(active)
-            pcall(function()
-                if autoT and autoT.Set then autoT:Set(active == true) end
-            end)
+            pcall(function() if autoT and autoT.Set then autoT:Set(active == true) end end)
         end
     end)
     if not ok then reportError("Roll Daily", err) end
 end
 
 refreshStartBtn()
---[[ PHẦN 6: UI ROLL SEASON PASS + SETTING + AUTO-START + KÉO KHUNG XÁM ]]
+--[[ PHẦN 6: SEASON + SETTING + AUTO-START + KÉO KHUNG XÁM ]]
 
 do
     local ok, err = pcall(function()
         local s = safeContainer(RollSeasonPassTab, "Season"); task.wait(0.1)
 
         local seasonT = s:Toggle({
-            Title = "Auto Roll Season",
-            Value = false,
+            Title = "Auto Roll Season", Value = false,
             Callback = function(state)
                 if state then startKind("season") else stopAll("Stopped by user") end
             end,
         }); task.wait(0.1)
 
         seasonUI.autoRollSwitch = function(active)
-            pcall(function()
-                if seasonT and seasonT.Set then seasonT:Set(active == true) end
-            end)
+            pcall(function() if seasonT and seasonT.Set then seasonT:Set(active == true) end end)
         end
 
         local tokenT = s:Toggle({
-            Title = "Auto Roll Token",
-            Value = false,
+            Title = "Auto Roll Token", Value = false,
             Callback = function(state)
                 if state then startKind("token") else stopAll("Stopped by user") end
             end,
         }); task.wait(0.1)
 
         seasonUI.tokenSwitch = function(active)
-            pcall(function()
-                if tokenT and tokenT.Set then tokenT:Set(active == true) end
-            end)
+            pcall(function() if tokenT and tokenT.Set then tokenT:Set(active == true) end end)
         end
 
-        s:Button({
-            Title = "Stop Immediately",
-            Callback = function() stopAll("Stopped immediately") end,
-        }); task.wait(0.1)
+        s:Button({ Title = "Stop Immediately", Callback = function() stopAll("Stopped immediately") end }); task.wait(0.1)
     end)
     if not ok then reportError("Roll Season Pass", err) end
 end
@@ -2040,15 +1971,11 @@ do
         local s = safeContainer(SettingTab, "Setting"); task.wait(0.1)
 
         local maxInput = s:Input({
-            Title = "Max Rolls",
-            Placeholder = "10",
-            Value = tostring(CFG.max),
+            Title = "Max Rolls", Placeholder = "10", Value = tostring(CFG.max),
             Callback = function(text)
                 local n = tonumber(text)
                 if n then CFG.max = math.clamp(math.floor(n), MAX_ROLL_MIN, MAX_ROLL_MAX) end
-                pcall(function()
-                    if maxInput and maxInput.Set then maxInput:Set(tostring(CFG.max)) end
-                end)
+                pcall(function() if maxInput and maxInput.Set then maxInput:Set(tostring(CFG.max)) end end)
                 saveCfg()
             end,
         }); task.wait(0.1)
@@ -2057,8 +1984,7 @@ do
         for _, d in ipairs(DELAYS) do delayValues[#delayValues + 1] = tostring(d) end
 
         s:Dropdown({
-            Title = "Delay Between Rolls (s)",
-            Values = delayValues,
+            Title = "Delay Between Rolls (s)", Values = delayValues,
             Value = tostring(CFG.delay),
             Callback = function(val)
                 local n = tonumber(val)
@@ -2071,11 +1997,8 @@ do
             end,
         }); task.wait(0.1)
 
-        s:Toggle({
-            Title = "Data Back + Rejoin",
-            Value = CFG.rollback,
-            Callback = function(state) CFG.rollback = state saveCfg() end,
-        }); task.wait(0.1)
+        s:Toggle({ Title = "Data Back + Rejoin", Value = CFG.rollback,
+            Callback = function(state) CFG.rollback = state saveCfg() end }); task.wait(0.1)
 
         s:Toggle({
             Title = "Auto Executor + Save Cache",
@@ -2087,16 +2010,13 @@ do
             end,
         }); task.wait(0.1)
 
-        s:Button({
-            Title = "Data Back Ngay",
-            Icon = "pointer",
-            Callback = function() forceDataBackNow() end,
-        }); task.wait(0.1)
+        s:Button({ Title = "Data Back Ngay", Icon = "pointer",
+            Callback = function() forceDataBackNow() end }); task.wait(0.1)
     end)
     if not ok then reportError("Setting", err) end
 end
 
--- FIX 6: Auto-start — chờ Lobby (tối đa 60s), delay 0.5s thay vì 3s
+-- Auto-start: chờ Lobby (max 60s), delay 0.5s
 task.spawn(function()
     task.wait(0.5)
     if not CFG.autoExecute then return end
@@ -2130,10 +2050,7 @@ task.spawn(function()
     for _, g in ipairs(pg:GetChildren()) do
         if g:IsA("ScreenGui") and g.Name ~= "SlimesRollToasts" then
             for _, d in ipairs(g:GetDescendants()) do
-                if d:IsA("TextLabel") and d.Text == "Slimes Roll" then
-                    windGui = g
-                    break
-                end
+                if d:IsA("TextLabel") and d.Text == "Slimes Roll" then windGui = g break end
             end
         end
         if windGui then break end
@@ -2141,28 +2058,20 @@ task.spawn(function()
     if not windGui then return end
 
     local tabTitles = {
-        ["Roll Styles"] = true,
-        ["Roll Ability"] = true,
-        ["Roll Daily Tasks"] = true,
-        ["Roll Season Pass"] = true,
-        ["Setting"] = true,
+        ["Roll Styles"] = true, ["Roll Ability"] = true, ["Roll Daily Tasks"] = true,
+        ["Roll Season Pass"] = true, ["Setting"] = true,
     }
     local function countTitles(inst)
         local n = 0
         for _, d in ipairs(inst:GetDescendants()) do
-            if (d:IsA("TextButton") or d:IsA("TextLabel")) and tabTitles[d.Text] then
-                n = n + 1
-            end
+            if (d:IsA("TextButton") or d:IsA("TextLabel")) and tabTitles[d.Text] then n = n + 1 end
         end
         return n
     end
 
     local startNode
     for _, d in ipairs(windGui:GetDescendants()) do
-        if (d:IsA("TextButton") or d:IsA("TextLabel")) and tabTitles[d.Text] then
-            startNode = d
-            break
-        end
+        if (d:IsA("TextButton") or d:IsA("TextLabel")) and tabTitles[d.Text] then startNode = d break end
     end
     if not startNode then return end
 
@@ -2174,53 +2083,32 @@ task.spawn(function()
     if not sidebar or sidebar == windGui then return end
 
     local DELTA = 20
-
-    sidebar.Size = UDim2.new(
-        sidebar.Size.X.Scale,
-        sidebar.Size.X.Offset - DELTA,
-        sidebar.Size.Y.Scale,
-        sidebar.Size.Y.Offset
-    )
+    sidebar.Size = UDim2.new(sidebar.Size.X.Scale, sidebar.Size.X.Offset - DELTA,
+                             sidebar.Size.Y.Scale, sidebar.Size.Y.Offset)
 
     local content
     for _, d in ipairs(windGui:GetDescendants()) do
         if d:IsA("GuiObject") and d ~= sidebar then
             local low = d.Name:lower()
             if low:find("content", 1, true) or low:find("page", 1, true) or low:find("body", 1, true) then
-                content = d
-                break
+                content = d break
             end
         end
     end
-
     if not content then
         local sx = sidebar.AbsolutePosition.X + sidebar.AbsoluteSize.X
         local bestArea = 0
         for _, d in ipairs(windGui:GetDescendants()) do
-            if d:IsA("GuiObject") and d ~= sidebar then
-                if d.AbsolutePosition.X >= sx - 5 then
-                    local a = d.AbsoluteSize.X * d.AbsoluteSize.Y
-                    if a > bestArea then
-                        bestArea = a
-                        content = d
-                    end
-                end
+            if d:IsA("GuiObject") and d ~= sidebar and d.AbsolutePosition.X >= sx - 5 then
+                local a = d.AbsoluteSize.X * d.AbsoluteSize.Y
+                if a > bestArea then bestArea = a content = d end
             end
         end
     end
-
     if content then
-        content.Position = UDim2.new(
-            content.Position.X.Scale,
-            content.Position.X.Offset - DELTA,
-            content.Position.Y.Scale,
-            content.Position.Y.Offset
-        )
-        content.Size = UDim2.new(
-            content.Size.X.Scale,
-            content.Size.X.Offset + DELTA,
-            content.Size.Y.Scale,
-            content.Size.Y.Offset
-        )
+        content.Position = UDim2.new(content.Position.X.Scale, content.Position.X.Offset - DELTA,
+                                     content.Position.Y.Scale, content.Position.Y.Offset)
+        content.Size = UDim2.new(content.Size.X.Scale, content.Size.X.Offset + DELTA,
+                                 content.Size.Y.Scale, content.Size.Y.Offset)
     end
 end)
