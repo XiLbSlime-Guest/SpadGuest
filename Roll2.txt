@@ -1,4 +1,4 @@
---[[ PHẦN 1: HEADER + WINDUI + 5 TABS + NOTIFY ]]
+--[[ PHẦN 1: HEADER + WINDUI (THEME CYAN-PURPLE) + 5 TABS + NOTIFY ]]
 
 local Players            = game:GetService("Players")
 local UserInputService   = game:GetService("UserInputService")
@@ -16,11 +16,20 @@ local player = Players.LocalPlayer
 while not player do task.wait(0.1) player = Players.LocalPlayer end
 local genv   = (type(getgenv) == "function" and getgenv()) or _G
 
-local WINDUI_URL = "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"
+-- >>> ĐIỀN URL RAW GITHUB CỦA BẠN VÀO ĐÂY <<<
+-- Ví dụ: "https://raw.githubusercontent.com/USER/REPO/main/SlimesRoll.lua"
+local SELF_URL = ""
+
+if SELF_URL == "" and not (type(genv.AUTOROLL_URL) == "string" and genv.AUTOROLL_URL ~= "") then
+    warn("[SlimesRoll] SELF_URL trống & AUTOROLL_URL chưa set — sau rejoin script sẽ KHÔNG tự load lại!")
+end
+
 local WindUI
 do
+    local host = "raw." .. "githubusercontent" .. ".com"
+    local path = "/Footagesus/WindUI/main/dist/main.lua"
     local ok, res = pcall(function()
-        local src = game:HttpGet(WINDUI_URL, true)
+        local src = game:HttpGet("https://" .. host .. path, true)
         local fn  = loadstring(src)
         if not fn then error("WindUI source không hợp lệ") end
         return fn()
@@ -33,12 +42,35 @@ do
 end
 
 local Hub = WindUI:CreateWindow({
-    Title = "Slimes Roll",
-    Size  = UDim2.fromOffset(440, 280),
+    Title        = "Slimes Roll",
+    Author       = "Mobile",
+    Folder       = "SlimesRoll",
+    Size         = UDim2.fromOffset(460, 300),
+    Theme        = "Dark",
+    Transparent  = true,
+    NewElements  = true,
+    SideBarWidth = 155,
 })
 task.wait(0.2)
 
--- ============ FLOATING NOTIFICATION (Sovereign-style) ============
+pcall(function()
+    Hub:EditOpenButton({
+        Title = "Slimes Roll",
+        Icon  = "door-open",
+        CornerRadius    = UDim.new(1, 0),
+        StrokeThickness = 2,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0.00, Color3.fromHex("00F5D4")),
+            ColorSequenceKeypoint.new(0.50, Color3.fromHex("00BBF9")),
+            ColorSequenceKeypoint.new(1.00, Color3.fromHex("9B5DE5")),
+        }),
+        OnlyMobile = false,
+        Enabled    = true,
+        Draggable  = true,
+    })
+end)
+
+-- ============ FLOATING NOTIFICATION (270px, góc dưới-phải) ============
 local NotifyGui = nil
 local NotifyContainer = nil
 local NotifyCounter = 0
@@ -69,16 +101,16 @@ local function ensureNotifyGui()
 
     NotifyContainer = Instance.new("Frame")
     NotifyContainer.Name = "Container"
-    NotifyContainer.Size = UDim2.new(0, 300, 1, -32)
-    NotifyContainer.Position = UDim2.new(1, -16, 0, 16)
-    NotifyContainer.AnchorPoint = Vector2.new(1, 0)
+    NotifyContainer.Size = UDim2.new(0, 270, 1, -32)
+    NotifyContainer.Position = UDim2.new(1, -16, 1, -16)
+    NotifyContainer.AnchorPoint = Vector2.new(1, 1)
     NotifyContainer.BackgroundTransparency = 1
     NotifyContainer.Parent = NotifyGui
 
     local layout = Instance.new("UIListLayout")
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-    layout.VerticalAlignment = Enum.VerticalAlignment.Top
+    layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
     layout.Padding = UDim.new(0, 8)
     layout.Parent = NotifyContainer
 
@@ -90,13 +122,19 @@ local function showNotif(title, content, duration)
     NotifyCounter = NotifyCounter + 1
     local order = NotifyCounter
 
+    local wrap = Instance.new("Frame")
+    wrap.Size = UDim2.fromOffset(270, 88)
+    wrap.BackgroundTransparency = 1
+    wrap.ClipsDescendants = true
+    wrap.LayoutOrder = order
+    wrap.Parent = NotifyContainer
+
     local card = Instance.new("Frame")
-    card.Size = UDim2.fromOffset(300, 88)
+    card.Size = UDim2.new(1, 0, 1, 0)
+    card.Position = UDim2.new(0, 400, 0, 0)
     card.BackgroundColor3 = NotifyTheme.CardTop
     card.BorderSizePixel = 0
-    card.ClipsDescendants = true
-    card.Parent = NotifyContainer
-    card.LayoutOrder = order
+    card.Parent = wrap
 
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 10)
@@ -169,7 +207,6 @@ local function showNotif(title, content, duration)
     contentLbl.TextWrapped = true
     contentLbl.Parent = card
 
-    card.Position = UDim2.new(0, 400, 0, 0)
     local slideIn = TweenService:Create(
         card,
         TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
@@ -186,7 +223,7 @@ local function showNotif(title, content, duration)
         )
         slideOut:Play()
         slideOut.Completed:Connect(function()
-            if card and card.Parent then card:Destroy() end
+            if wrap and wrap.Parent then wrap:Destroy() end
         end)
     end)
 end
@@ -224,8 +261,6 @@ local STEP_ICONS = {
 
 local CFG_FOLDER  = "StargonHub"
 local CFG_FILE    = CFG_FOLDER .. "/AutoRollAll.json"
-local SELF_FILE   = CFG_FOLDER .. "/AutoRollAll.lua"
-local DEFAULT_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll.txt"
 local DELAYS      = { 0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 }
 local MAX_ROLL_MIN, MAX_ROLL_MAX = 1, 999999999
 local PRESET_TARGETS = {
@@ -521,13 +556,19 @@ local function isVisibleOnScreen(gui)
     return true
 end
 
--- FIXED (1/3): quét toàn bộ subtree của Interface;
--- FIXED (2/3): nếu Lobby chưa tồn tại (sau rejoin) → trả nil, không quét UI đang dựng dở.
+local lastScanStamp = 0
+
 local function findPanelButton(panelName, keywords)
     local cached = panelBtnCache[panelName]
     if cached and cached.Parent and isVisibleOnScreen(cached) then
         return cached
     end
+
+    local now = os.clock()
+    if now - lastScanStamp < 0.8 then
+        return nil
+    end
+    lastScanStamp = now
 
     local pg = player:FindFirstChild("PlayerGui")
     local iface = pg and pg:FindFirstChild("Interface")
@@ -563,7 +604,6 @@ local function findPanelButton(panelName, keywords)
     return nil
 end
 
--- FIXED (3/3): nếu click fail → xoá cache để lần sau quét lại, không kẹt click nhầm nút.
 local function clickButtonForPanel(btn, panelName)
     if type(firesignal) == "function" then
         pcall(firesignal, btn.Activated)
@@ -659,10 +699,17 @@ end
 
 local function queueSelf()
     if not CFG.autoExecute or type(queueFn) ~= "function" then return end
+
     if type(genv.AUTOROLL_URL) == "string" and genv.AUTOROLL_URL ~= "" then
         pcall(queueFn, 'loadstring(game:HttpGet("' .. genv.AUTOROLL_URL .. '"))()')
         return
     end
+
+    if type(SELF_URL) == "string" and SELF_URL ~= "" then
+        pcall(queueFn, 'loadstring(game:HttpGet("' .. SELF_URL .. '"))()')
+        return
+    end
+
     local payload = table.concat({
         'local ok = false',
         'for _, path in ipairs({ "StargonHub/SlimesRoll.lua", "StargonHub/RollStylesUI_5Tabs.lua" }) do',
@@ -670,13 +717,6 @@ local function queueSelf()
         '        local s = pcall(function() loadstring(readfile(path))() end)',
         '        if s then ok = true break end',
         '    end',
-        'end',
-        'if not ok then',
-        '    local s = pcall(function() loadstring(game:HttpGet("' .. DEFAULT_URL .. '"))() end)',
-        '    if s then ok = true end',
-        'end',
-        'if not ok and type(isfile) == "function" and isfile("StargonHub/AutoRollAll.lua") then',
-        '    pcall(function() loadstring(readfile("StargonHub/AutoRollAll.lua"))() end)',
         'end',
     }, "\n")
     pcall(queueFn, payload)
@@ -686,6 +726,7 @@ local userStopped, isRejoining = false, false
 local function rejoin()
     if isRejoining or userStopped then return end
     isRejoining = true
+    saveCfg(true)
     queueSelf()
     task.spawn(function()
         local attempt = 0
@@ -744,7 +785,7 @@ do
     local function sRejoin(my, withDataBack)
         if sRejoining or not ok(my) then return end
         sRejoining = true
-        saveCfg()
+        saveCfg(true)
         queueSelf()
         task.spawn(function()
             local attempt = 0
@@ -1075,7 +1116,7 @@ local function stopAll(message, silent)
     CFG.season.on = false
     CFG.season.token = false
     Season.halt()
-    saveCfg()
+    saveCfg(true)
     if not silent then
         refreshStartBtn()
         if message then notify("Auto Roll", message, 6) end
@@ -1099,7 +1140,7 @@ local function endCycle(my, label, rolls, reason)
     if not CFG.autoExecute then
         CFG.style.on, CFG.ability.on, CFG.daily.on = false, false, false
     end
-    saveCfg()
+    saveCfg(true)
     rejoin()
 end
 
@@ -1675,7 +1716,7 @@ local function startKind(kind)
     elseif CFG[kind] then
         CFG[kind].on = true
     end
-    saveCfg()
+    saveCfg(true)
     refreshStartBtn()
 
     if kind == "season" then
@@ -2084,8 +2125,7 @@ do
     if not ok then reportError("Setting", err) end
 end
 
--- FIXED (4/4): auto-start chờ Lobby xuất hiện (tối đa 60s) + 1s render,
--- không bắn startKind khi UI còn đang dựng (nguyên nhân gây đơ sau rejoin).
+-- Auto-start: chờ Lobby xuất hiện (tối đa 60s) + 1s render
 task.spawn(function()
     task.wait(3)
     if not CFG.autoExecute then return end
@@ -2108,7 +2148,7 @@ task.spawn(function()
     elseif CFG.season.token then startKind("token") end
 end)
 
--- ===== Kéo khung nội dung (xám nhạt) dài sang trái thêm DELTA px =====
+-- Kéo khung nội dung (xám nhạt) dài sang trái thêm DELTA px
 task.spawn(function()
     task.wait(1.5)
     local pg = player:FindFirstChild("PlayerGui")
@@ -2161,7 +2201,7 @@ task.spawn(function()
     end
     if not sidebar or sidebar == windGui then return end
 
-    local DELTA = 20   -- "1 xíu" = 20px; muốn nhiều/ít hơn thì đổi số này
+    local DELTA = 20
 
     sidebar.Size = UDim2.new(
         sidebar.Size.X.Scale,
