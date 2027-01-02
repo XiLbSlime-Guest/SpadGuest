@@ -1,4 +1,4 @@
---[[ PART 1: HEADER + WINDUI BOOTSTRAP + 5 TABS ]]
+--[[ PHẦN 1: HEADER + WINDUI + 5 TABS ]]
 
 local Players            = game:GetService("Players")
 local UserInputService   = game:GetService("UserInputService")
@@ -10,19 +10,20 @@ local GuiService         = game:GetService("GuiService")
 local TweenService       = game:GetService("TweenService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 
+if not game:IsLoaded() then game.Loaded:Wait() end
+
 local player = Players.LocalPlayer
 while not player do task.wait(0.1) player = Players.LocalPlayer end
-local playerGui = player:WaitForChild("PlayerGui")
+local playerGui = player:WaitForChild("PlayerGui", 15)
 local genv      = (type(getgenv) == "function" and getgenv()) or _G
 
--- ============ WINDUI BOOTSTRAP ============
 local WINDUI_URL = "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"
 local WindUI
 do
     local ok, res = pcall(function()
-        local src = game:HttpGet(WINDUI_URL)
+        local src = game:HttpGet(WINDUI_URL, true)
         local fn  = loadstring(src)
-        if not fn then error("WindUI source không phải Lua hợp lệ (redirect/chặn)") end
+        if not fn then error("WindUI source không hợp lệ") end
         return fn()
     end)
     if not ok or type(res) ~= "table" then
@@ -38,24 +39,24 @@ local Hub = WindUI:CreateWindow({
     Folder = "SlimesRoll",
     Size = UDim2.fromOffset(460, 300),
     Theme = "Dark",
-    Transparent = true,
-    NewElements = true,
 })
 
-Hub:EditOpenButton({
-    Title = "Slimes Roll",
-    Icon = "door-open",
-    CornerRadius = UDim.new(1, 0),
-    StrokeThickness = 2,
-    Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0.00, Color3.fromHex("E2E4EC")),
-        ColorSequenceKeypoint.new(0.45, Color3.fromHex("5A5E6E")),
-        ColorSequenceKeypoint.new(1.00, Color3.fromHex("23252E")),
-    }),
-    OnlyMobile = false,
-    Enabled = true,
-    Draggable = true,
-})
+pcall(function()
+    Hub:EditOpenButton({
+        Title = "Slimes Roll",
+        Icon = "door-open",
+        CornerRadius = UDim.new(1, 0),
+        StrokeThickness = 2,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0.00, Color3.fromHex("E2E4EC")),
+            ColorSequenceKeypoint.new(0.45, Color3.fromHex("5A5E6E")),
+            ColorSequenceKeypoint.new(1.00, Color3.fromHex("23252E")),
+        }),
+        OnlyMobile = false,
+        Enabled = true,
+        Draggable = true,
+    })
+end)
 
 local RollStylesTab     = Hub:Tab({ Title = "Roll Styles",       Icon = "sparkles" })
 local RollAbilityTab    = Hub:Tab({ Title = "Roll Ability",      Icon = "zap" })
@@ -91,7 +92,7 @@ local STEP_ICONS = {
     Up   = "rbxassetid://10709797622",
     Down = "rbxassetid://10709796864",
 }
---[[ PART 2: CONFIG + PERSISTENCE + LISTENER + HELPERS ]]
+--[[ PHẦN 2: CONFIG + HELPER + LISTENER ]]
 
 local CFG_FOLDER  = "StargonHub"
 local CFG_FILE    = CFG_FOLDER .. "/AutoRollAll.json"
@@ -329,33 +330,31 @@ local KIND = {
     },
 }
 
-do
-    task.spawn(function()
-        local svc = knitService("DataService")
-        while not svc do task.wait(1) svc = knitService("DataService") end
-        pcall(function()
-            local ev = svc:WaitForChild("RE", 15):WaitForChild("ProfileUpdated", 15)
-            ev.OnClientEvent:Connect(function(key, value)
-                if type(value) ~= "table" then return end
-                if key == "Dailies" then
-                    if dailies == nil or value.Completed ~= nil or value.TotalCompletedDays ~= nil then
-                        dailies = value
-                    else
-                        for k, v in pairs(value) do
-                            if k == "Quests" and type(v) == "table" and type(dailies.Quests) == "table" then
-                                for idx, q in pairs(v) do dailies.Quests[idx] = q end
-                            else dailies[k] = v end
-                        end
+task.spawn(function()
+    local svc = knitService("DataService")
+    while not svc do task.wait(1) svc = knitService("DataService") end
+    pcall(function()
+        local ev = svc:WaitForChild("RE", 15):WaitForChild("ProfileUpdated", 15)
+        ev.OnClientEvent:Connect(function(key, value)
+            if type(value) ~= "table" then return end
+            if key == "Dailies" then
+                if dailies == nil or value.Completed ~= nil or value.TotalCompletedDays ~= nil then
+                    dailies = value
+                else
+                    for k, v in pairs(value) do
+                        if k == "Quests" and type(v) == "table" and type(dailies.Quests) == "table" then
+                            for idx, q in pairs(v) do dailies.Quests[idx] = q end
+                        else dailies[k] = v end
                     end
-                    dailySeq = dailySeq + 1
-                elseif key == "Statistics" then
-                    for k, v in pairs(value) do stats[k] = v end
                 end
-            end)
+                dailySeq = dailySeq + 1
+            elseif key == "Statistics" then
+                for k, v in pairs(value) do stats[k] = v end
+            end
         end)
     end)
-end
---[[ PART 3: PANEL DETECTION + DATA BACK + REJOIN ]]
+end)
+--[[ PHẦN 3: PANEL DETECT + DATA BACK + REJOIN ]]
 
 local function isPanelOpen(panelName)
     local ok, res = pcall(function()
@@ -575,7 +574,7 @@ local function forceDataBackNow()
         end
     end)
 end
---[[ PART 4A: SEASON + TOKEN ROLL ]]
+--[[ PHẦN 4A: SEASON + TOKEN ROLL ]]
 
 local Season = {}
 
@@ -912,7 +911,7 @@ do
         sRejoining = false
     end
 end
---[[ PART 4B: ROLL CONTROLLER (STYLE + ABILITY) ]]
+--[[ PHẦN 4B: ROLL CONTROLLER (STYLE + ABILITY) ]]
 
 local function stopAll(message)
     run.kind = nil
@@ -1010,7 +1009,7 @@ local function runSpin(kind, my)
     end
     endCycle(my, K.title, rolls, outOfSpins and "Out of spins" or ("Rolled " .. rolls .. " times with no match"))
 end
---[[ PART 4C: AUTO DAILY ]]
+--[[ PHẦN 4C: AUTO DAILY ]]
 
 local function findTaskList()
     local pg = player:FindFirstChild("PlayerGui")
@@ -1491,7 +1490,7 @@ local function runDaily(my)
 
     endCycle(my, "Daily", rolls, outOfRerolls and "Out of rerolls" or ("Rerolled " .. rolls .. " times with no match"))
 end
---[[ PART 4D: STARTKIND ]]
+--[[ PHẦN 4D: STARTKIND ]]
 
 local function startKind(kind)
     userStopped = false
@@ -1516,49 +1515,24 @@ local function startKind(kind)
         end)
     end
 end
---[[ PART 5: WINDUI — ROLL STYLES + ROLL ABILITY + ROLL DAILY TASKS ]]
+--[[ PHẦN 5: UI ROLL STYLES + ROLL ABILITY + ROLL DAILY TASKS ]]
 
 local function safeContainer(tab)
     if type(tab.Section) == "function" then
         local ok, sec = pcall(function() return tab:Section({ Title = "" }) end)
         if ok and sec then return sec, "Section" end
-        warn("[SlimesRoll] tab:Section failed: " .. tostring(sec))
     end
     if type(tab.Tabbox) == "function" then
         local ok, tb = pcall(function() return tab:Tabbox({ Title = "" }) end)
         if ok and tb then return tb, "Tabbox" end
-        warn("[SlimesRoll] tab:Tabbox failed: " .. tostring(tb))
     end
     return tab, "Tab-direct"
 end
 
 do
     local ok, err = pcall(function()
-        local sec = RollStylesTab:Section({ Title = "★ TEST ★" })
-        if not sec then error("Section returned nil") end
-        if type(sec.Button) ~= "function" then
-            local m = {}
-            for k, v in pairs(sec) do
-                if type(v) == "function" then m[#m + 1] = k end
-            end
-            error("Section has no Button method. Methods: " .. table.concat(m, ", "))
-        end
-        sec:Button({
-            Title = "TEST BUTTON — tap me",
-            Callback = function()
-                notify("TEST OK", "Section:Button hoạt động — API đúng.")
-                print("[SlimesRoll] TEST BUTTON CLICKED")
-            end,
-        })
-        print("[SlimesRoll] TEST BUTTON ADDED")
-    end)
-    if not ok then warn("[SlimesRoll] TEST BUTTON FAILED: " .. tostring(err)) end
-end
-
-do
-    local ok, err = pcall(function()
         local s, mode = safeContainer(RollStylesTab)
-        print("[SlimesRoll] Roll Styles container mode: " .. mode)
+        print("[SlimesRoll] Roll Styles mode: " .. mode)
 
         styleUI.targetBox = s:Input({
             Title = "Target Styles",
@@ -1616,14 +1590,13 @@ do
             end,
         })
     end)
-    if not ok then warn("[SlimesRoll] Roll Styles build FAILED: " .. tostring(err))
-    else print("[SlimesRoll] Roll Styles built OK") end
+    if not ok then warn("[SlimesRoll] Roll Styles build FAILED: " .. tostring(err)) end
 end
 
 do
     local ok, err = pcall(function()
         local s, mode = safeContainer(RollAbilityTab)
-        print("[SlimesRoll] Roll Ability container mode: " .. mode)
+        print("[SlimesRoll] Roll Ability mode: " .. mode)
 
         abilityUI.targetBox = s:Input({
             Title = "Target Ability",
@@ -1681,19 +1654,16 @@ do
             end,
         })
     end)
-    if not ok then warn("[SlimesRoll] Roll Ability build FAILED: " .. tostring(err))
-    else print("[SlimesRoll] Roll Ability built OK") end
+    if not ok then warn("[SlimesRoll] Roll Ability build FAILED: " .. tostring(err)) end
 end
 
 do
     local ok, err = pcall(function()
         local s, mode = safeContainer(RollDailyTasksTab)
-        print("[SlimesRoll] Roll Daily Tasks container mode: " .. mode)
+        print("[SlimesRoll] Roll Daily mode: " .. mode)
 
         local presetValues = {}
-        for _, p in ipairs(PRESET_TARGETS) do
-            presetValues[#presetValues + 1] = p
-        end
+        for _, p in ipairs(PRESET_TARGETS) do presetValues[#presetValues + 1] = p end
 
         local dailyTargetInput
         local dailyPresetDropdown = s:Dropdown({
@@ -1709,9 +1679,7 @@ do
                     elseif preset == "MasterySkip, Gem" then CFG.daily.target = "MasterySkip, Gem"
                     elseif preset == "MasterySkip, Gem, Yen" then CFG.daily.target = "MasterySkip, Gem, Yen" end
                     pcall(function()
-                        if dailyTargetInput and dailyTargetInput.Set then
-                            dailyTargetInput:Set(CFG.daily.target)
-                        end
+                        if dailyTargetInput and dailyTargetInput.Set then dailyTargetInput:Set(CFG.daily.target) end
                     end)
                 end
                 saveCfg()
@@ -1720,11 +1688,8 @@ do
         dailyUI.presetDropdown = function()
             pcall(function()
                 if dailyPresetDropdown then
-                    if dailyPresetDropdown.Select then
-                        dailyPresetDropdown:Select(CFG.daily.preset)
-                    elseif dailyPresetDropdown.Set then
-                        dailyPresetDropdown:Set(CFG.daily.preset)
-                    end
+                    if dailyPresetDropdown.Select then dailyPresetDropdown:Select(CFG.daily.preset)
+                    elseif dailyPresetDropdown.Set then dailyPresetDropdown:Set(CFG.daily.preset) end
                 end
             end)
         end
@@ -1756,9 +1721,7 @@ do
                 local n = tonumber(text)
                 if n and n >= 1 then CFG.daily.minAmount = math.floor(n) end
                 pcall(function()
-                    if dailyMinInput and dailyMinInput.Set then
-                        dailyMinInput:Set(tostring(CFG.daily.minAmount))
-                    end
+                    if dailyMinInput and dailyMinInput.Set then dailyMinInput:Set(tostring(CFG.daily.minAmount)) end
                 end)
                 saveCfg()
             end,
@@ -1802,17 +1765,16 @@ do
             end)
         end
     end)
-    if not ok then warn("[SlimesRoll] Roll Daily Tasks build FAILED: " .. tostring(err))
-    else print("[SlimesRoll] Roll Daily Tasks built OK") end
+    if not ok then warn("[SlimesRoll] Roll Daily build FAILED: " .. tostring(err)) end
 end
 
 refreshStartBtn()
---[[ PART 6: WINDUI — ROLL SEASON PASS + SETTING + AUTO-START ]]
+--[[ PHẦN 6: UI ROLL SEASON PASS + SETTING + AUTO-START ]]
 
 do
     local ok, err = pcall(function()
         local s, mode = safeContainer(RollSeasonPassTab)
-        print("[SlimesRoll] Roll Season Pass container mode: " .. mode)
+        print("[SlimesRoll] Roll Season Pass mode: " .. mode)
 
         local seasonT = s:Toggle({
             Title = "Auto Roll Season",
@@ -1845,14 +1807,13 @@ do
             Callback = function() stopAll("Stopped immediately") end,
         })
     end)
-    if not ok then warn("[SlimesRoll] Roll Season Pass build FAILED: " .. tostring(err))
-    else print("[SlimesRoll] Roll Season Pass built OK") end
+    if not ok then warn("[SlimesRoll] Roll Season Pass build FAILED: " .. tostring(err)) end
 end
 
 do
     local ok, err = pcall(function()
         local s, mode = safeContainer(SettingTab)
-        print("[SlimesRoll] Setting container mode: " .. mode)
+        print("[SlimesRoll] Setting mode: " .. mode)
 
         local maxInput = s:Input({
             Title = "Max Rolls",
@@ -1860,9 +1821,7 @@ do
             Value = tostring(CFG.max),
             Callback = function(text)
                 local n = tonumber(text)
-                if n then
-                    CFG.max = math.clamp(math.floor(n), MAX_ROLL_MIN, MAX_ROLL_MAX)
-                end
+                if n then CFG.max = math.clamp(math.floor(n), MAX_ROLL_MIN, MAX_ROLL_MAX) end
                 pcall(function()
                     if maxInput and maxInput.Set then maxInput:Set(tostring(CFG.max)) end
                 end)
@@ -1871,9 +1830,7 @@ do
         })
 
         local delayValues = {}
-        for _, d in ipairs(DELAYS) do
-            delayValues[#delayValues + 1] = tostring(d)
-        end
+        for _, d in ipairs(DELAYS) do delayValues[#delayValues + 1] = tostring(d) end
 
         s:Dropdown({
             Title = "Delay Between Rolls (s)",
@@ -1912,45 +1869,34 @@ do
             Callback = function() forceDataBackNow() end,
         })
     end)
-    if not ok then warn("[SlimesRoll] Setting build FAILED: " .. tostring(err))
-    else print("[SlimesRoll] Setting built OK") end
+    if not ok then warn("[SlimesRoll] Setting build FAILED: " .. tostring(err)) end
 end
 
 if CFG.autoExecute then
     if CFG.style.on and CFG.style.target ~= "" then
         task.spawn(function()
             task.wait(3)
-            if run.kind == nil and CFG.style.on and CFG.style.target ~= "" then
-                startKind("style")
-            end
+            if run.kind == nil and CFG.style.on and CFG.style.target ~= "" then startKind("style") end
         end)
     elseif CFG.ability.on and CFG.ability.target ~= "" then
         task.spawn(function()
             task.wait(3)
-            if run.kind == nil and CFG.ability.on and CFG.ability.target ~= "" then
-                startKind("ability")
-            end
+            if run.kind == nil and CFG.ability.on and CFG.ability.target ~= "" then startKind("ability") end
         end)
     elseif CFG.daily.on and CFG.daily.target ~= "" then
         task.spawn(function()
             task.wait(3)
-            if run.kind == nil and CFG.daily.on and CFG.daily.target ~= "" then
-                startKind("daily")
-            end
+            if run.kind == nil and CFG.daily.on and CFG.daily.target ~= "" then startKind("daily") end
         end)
     elseif CFG.season.on then
         task.spawn(function()
             task.wait(3)
-            if run.kind == nil and CFG.season.on then
-                startKind("season")
-            end
+            if run.kind == nil and CFG.season.on then startKind("season") end
         end)
     elseif CFG.season.token then
         task.spawn(function()
             task.wait(3)
-            if run.kind == nil and CFG.season.token then
-                startKind("token")
-            end
+            if run.kind == nil and CFG.season.token then startKind("token") end
         end)
     end
 end
