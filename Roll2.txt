@@ -1,4 +1,4 @@
---[[ PHẦN 1: SERVICES + WINDUI + WINDOW + THEME + OPEN BUTTON ]]
+--[[ PHẦN 1: SERVICES + WINDUI + WINDOW + THEME + 5 TABS NGAY + OPEN BUTTON ]]
 
 local Players             = game:GetService("Players")
 local UserInputService    = game:GetService("UserInputService")
@@ -15,8 +15,6 @@ if not game:IsLoaded() then game.Loaded:Wait() end
 local player = Players.LocalPlayer
 while not player do task.wait(0.1) player = Players.LocalPlayer end
 local genv   = (type(getgenv) == "function" and getgenv()) or _G
-
-local SELF_URL = "https://raw.githubusercontent.com/XiLbSlime-Guest/SpadGuest/refs/heads/main/Roll2.txt"
 
 local WINDUI_CACHE_FOLDER = "StargonHub"
 local WINDUI_CACHE_FILE   = WINDUI_CACHE_FOLDER .. "/WindUI.lua"
@@ -66,7 +64,7 @@ local Hub = WindUI:CreateWindow({
     Folder       = "SlimesRoll",
     Size         = UDim2.fromOffset(460, 300),
     Theme        = "Dark",
-    Transparent  = true,
+    Transparent  = false,   -- đổi false để thân cửa sổ không bị trong suốt mất tab
     NewElements  = true,
     SideBarWidth = 180,
 })
@@ -85,7 +83,22 @@ pcall(function()
         { "Element", "Stroke",              Color3.fromRGB(54, 61, 84) },
         { "Element", "Text",                Color3.fromRGB(240, 243, 250) },
         { "Element", "SubText",             Color3.fromRGB(138, 146, 170) },
+        { "Group",   "Background",          Color3.fromRGB(11, 12, 17) },
+        { "Section", "Background",          Color3.fromRGB(11, 12, 17) },
+        { "Tab",     "Background",          Color3.fromRGB(11, 12, 17) },
     })
+end)
+
+-- TẠO 5 TAB NGAY LẬP TỨC (trước mọi thứ khác để không bao giờ mất tab)
+local RollStylesTab     = Hub:Tab({ Title = "Roll Styles",      Icon = "sparkles" });       task.wait(0.08)
+local RollAbilityTab    = Hub:Tab({ Title = "Roll Ability",     Icon = "zap" });            task.wait(0.08)
+local RollDailyTasksTab = Hub:Tab({ Title = "Roll Daily Tasks", Icon = "calendar-check" }); task.wait(0.08)
+local RollSeasonPassTab = Hub:Tab({ Title = "Roll Season Pass", Icon = "award" });          task.wait(0.08)
+local SettingTab        = Hub:Tab({ Title = "Setting",          Icon = "settings" });       task.wait(0.08)
+
+pcall(function()
+    if Hub.SelectTab then Hub:SelectTab("Roll Styles")
+    elseif RollStylesTab and RollStylesTab.Select then RollStylesTab:Select() end
 end)
 
 pcall(function()
@@ -104,6 +117,23 @@ pcall(function()
         Draggable  = true,
     })
 end)
+
+local REWARD_ASSET_MAP = {
+    ["88928317881727"]  = "MasterySkip",
+    ["140161083217291"] = "Gem",
+    ["85819038158646"]  = "Yen",
+}
+local REWARD_ALIASES = {
+    maskip = "masteryskip", masteryskip = "masteryskip",
+    mastery = "masteryskip", skip = "masteryskip",
+    gem = "gem", gems = "gem",
+    yen = "yen", yens = "yen",
+    cash = "yen", money = "yen",
+}
+local STEP_ICONS = {
+    Up   = "rbxassetid://10709797622",
+    Down = "rbxassetid://10709796864",
+}
 --[[ PHẦN 2: RESTYLE TOGGLE SWITCH (VIỀN TÍM #9B5DE5) ]]
 
 local T_STYLE = {
@@ -398,7 +428,8 @@ local function restyleToggle(autoT, titleText, initialValue)
             end
         end)
     end)
-    --[[ PHẦN 3: NOTIFICATION + TABS + MAPS ]]
+end
+--[[ PHẦN 3: NOTIFICATION + TABS + MAPS ]]
 
 local NotifyColors = {
     panel     = Color3.fromRGB(18, 20, 29),
@@ -550,7 +581,6 @@ local STEP_ICONS = {
     Up   = "rbxassetid://10709797622",
     Down = "rbxassetid://10709796864",
 }
-end
 --[[ PHẦN 4A: CONFIG + CACHE + SAVE ]]
 
 local CFG_FOLDER  = "StargonHub"
