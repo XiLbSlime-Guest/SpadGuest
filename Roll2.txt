@@ -310,7 +310,7 @@ pcall(function()
     if data.autoCache   == false then CFG.autoCache   = false end
 end)
 
--- FIX: saveCfg async — writefile (I/O chậm) chạy sau khi hàm trả về
+-- saveCfg async — writefile (I/O chậm) chạy sau khi hàm trả về
 local function saveCfg(force)
     if not force and not CFG.autoCache then return end
     local encoded
@@ -373,17 +373,22 @@ local abilityUI = { targetBox = nil, autoRollSwitch = nil, updateSpinUI = nil }
 local dailyUI   = { autoRollSwitch = nil, presetDropdown = nil, targetBox = nil, minAmountBox = nil, slotDropdown = nil }
 local seasonUI  = { autoRollSwitch = nil, tokenSwitch = nil }
 
+-- ================== FIX: recursion guard ==================
+-- Chặn vòng lặp Set() -> Callback -> stopAll -> refreshStartBtn -> Set() vô hạn
+local suppressToggle = false
+-- ==========================================================
+
 local function alive(my) return run.token == my and run.kind ~= nil end
 
--- FIX: refreshStartBtn async — 5 toggle:Set() không block callback
+-- FIX: sync có guard (thay bản async gây recursion)
 local function refreshStartBtn()
-    task.spawn(function()
-        if styleUI.autoRollSwitch   then pcall(styleUI.autoRollSwitch,   run.kind == "style")   end
-        if abilityUI.autoRollSwitch then pcall(abilityUI.autoRollSwitch, run.kind == "ability") end
-        if dailyUI.autoRollSwitch   then pcall(dailyUI.autoRollSwitch,   run.kind == "daily")   end
-        if seasonUI.autoRollSwitch  then pcall(seasonUI.autoRollSwitch,  run.kind == "season")  end
-        if seasonUI.tokenSwitch     then pcall(seasonUI.tokenSwitch,     run.kind == "token")   end
-    end)
+    suppressToggle = true
+    if styleUI.autoRollSwitch   then pcall(styleUI.autoRollSwitch,   run.kind == "style")   end
+    if abilityUI.autoRollSwitch then pcall(abilityUI.autoRollSwitch, run.kind == "ability") end
+    if dailyUI.autoRollSwitch   then pcall(dailyUI.autoRollSwitch,   run.kind == "daily")   end
+    if seasonUI.autoRollSwitch  then pcall(seasonUI.autoRollSwitch,  run.kind == "season")  end
+    if seasonUI.tokenSwitch     then pcall(seasonUI.tokenSwitch,     run.kind == "token")   end
+    suppressToggle = false
 end
 
 local function normalize(s) return (tostring(s or ""):lower():gsub("[^%w]", "")) end
@@ -550,7 +555,6 @@ local function isVisibleOnScreen(gui)
     return true
 end
 
--- FIX: chunked scan (yield mỗi 40 items) + throttle 1.0s per-panel
 local panelBtnCache = {}
 local panelScanStamp = {}
 
@@ -1669,6 +1673,7 @@ do
         local autoT = s:Toggle({
             Title = "Auto Roll Styles", Value = false,
             Callback = function(state)
+                if suppressToggle then return end
                 if state then startKind("style") else stopAll("Stopped by user") end
             end,
         }); task.wait(0.1)
@@ -1713,6 +1718,7 @@ do
         local autoT = s:Toggle({
             Title = "Auto Roll Ability", Value = false,
             Callback = function(state)
+                if suppressToggle then return end
                 if state then startKind("ability") else stopAll("Stopped by user") end
             end,
         }); task.wait(0.1)
@@ -1818,6 +1824,7 @@ do
         local autoT = s:Toggle({
             Title = "Auto Roll Daily", Value = false,
             Callback = function(state)
+                if suppressToggle then return end
                 if state then startKind("daily") else stopAll("Stopped by user") end
             end,
         }); task.wait(0.1)
@@ -1839,6 +1846,7 @@ do
         local seasonT = s:Toggle({
             Title = "Auto Roll Season", Value = false,
             Callback = function(state)
+                if suppressToggle then return end
                 if state then startKind("season") else stopAll("Stopped by user") end
             end,
         }); task.wait(0.1)
@@ -1850,6 +1858,7 @@ do
         local tokenT = s:Toggle({
             Title = "Auto Roll Token", Value = false,
             Callback = function(state)
+                if suppressToggle then return end
                 if state then startKind("token") else stopAll("Stopped by user") end
             end,
         }); task.wait(0.1)
@@ -1938,12 +1947,14 @@ task.spawn(function()
 end)
 
 -- Kéo khung nội dung (xám nhạt) dài sang trái thêm DELTA px
--- FIX: chunked scan + one-shot + delay 3.5s + early exit
+-- DISABLED BY DEFAULT — nguyên nhân chính gây freeze ~3s sau khi menu mở.
+-- Bật lại: getgenv().SLIMESROLL_ENABLE_KEO_KHUNG = true TRƯỚC khi load script.
 task.spawn(function()
-    if genv.SLIMESROLL_KEO_KHUNG_DONE or genv.SLIMESROLL_DISABLE_KEO_KHUNG then return end
+    if not genv.SLIMESROLL_ENABLE_KEO_KHUNG then return end
+    if genv.SLIMESROLL_KEO_KHUNG_DONE then return end
 
-    task.wait(3.5)
-    if genv.SLIMESROLL_KEO_KHUNG_DONE or genv.SLIMESROLL_DISABLE_KEO_KHUNG then return end
+    task.wait(10)
+    if genv.SLIMESROLL_KEO_KHUNG_DONE then return end
 
     local pg = player:FindFirstChild("PlayerGui")
     if not pg then return end
@@ -1952,7 +1963,7 @@ task.spawn(function()
         local count = 0
         for _, d in ipairs(root:GetDescendants()) do
             count = count + 1
-            if count % 30 == 0 then task.wait() end
+            if count % 15 == 0 then task.wait() end
             local hit = predicate(d)
             if hit then return hit end
         end
@@ -2001,10 +2012,13 @@ task.spawn(function()
     if not sidebar or sidebar == windGui then return end
 
     local DELTA = 20
+
+    task.wait(0.5)
     sidebar.Size = UDim2.new(
         sidebar.Size.X.Scale, sidebar.Size.X.Offset - DELTA,
         sidebar.Size.Y.Scale, sidebar.Size.Y.Offset
     )
+    task.wait(0.5)
 
     local content = chunkedScan(windGui, function(d)
         if d:IsA("GuiObject") and d ~= sidebar then
@@ -2021,7 +2035,7 @@ task.spawn(function()
         local count = 0
         for _, d in ipairs(windGui:GetDescendants()) do
             count = count + 1
-            if count % 30 == 0 then task.wait() end
+            if count % 15 == 0 then task.wait() end
             if d:IsA("GuiObject") and d ~= sidebar and d.AbsolutePosition.X >= sx - 5 then
                 local a = d.AbsoluteSize.X * d.AbsoluteSize.Y
                 if a > bestArea then bestArea = a content = d end
@@ -2030,6 +2044,7 @@ task.spawn(function()
     end
 
     if content then
+        task.wait(0.5)
         content.Position = UDim2.new(
             content.Position.X.Scale, content.Position.X.Offset - DELTA,
             content.Position.Y.Scale, content.Position.Y.Offset
