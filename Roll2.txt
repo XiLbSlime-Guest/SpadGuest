@@ -68,7 +68,7 @@ local Hub = WindUI:CreateWindow({
     Theme        = "Dark",
     Transparent  = true,
     NewElements  = true,
-    SideBarWidth = 165,
+    SideBarWidth = 180,
 })
 task.wait(0.15)
 
@@ -91,7 +91,7 @@ end)
 pcall(function()
     Hub:EditOpenButton({
         Title = "Auto Roll",
-        Icon  = "door-open",
+        Icon  = "crown",
         CornerRadius    = UDim.new(1, 0),
         StrokeThickness = 2,
         Color = ColorSequence.new({
@@ -104,14 +104,14 @@ pcall(function()
         Draggable  = true,
     })
 end)
---[[ PHẦN 2: RESTYLE TOGGLE SWITCH ]]
+--[[ PHẦN 2: RESTYLE TOGGLE SWITCH (VIỀN TÍM #9B5DE5) ]]
 
 local T_STYLE = {
     trackOff  = Color3.fromRGB(40, 43, 52),
     trackOn   = Color3.fromRGB(248, 248, 252),
     knobOff   = Color3.fromRGB(166, 170, 186),
     knobOn    = Color3.fromRGB(18, 19, 24),
-    stroke    = Color3.fromRGB(124, 128, 144),
+    stroke    = Color3.fromRGB(155, 93, 229),
     trackSize = UDim2.fromOffset(46, 24),
     knobSize  = UDim2.fromOffset(18, 18),
     offX = 3, onX = 25, y = 3,
@@ -305,7 +305,7 @@ local function restyleToggle(autoT, titleText, initialValue)
         local st = Instance.new("UIStroke")
         st.Color = T_STYLE.stroke
         st.Thickness = 1
-        st.Transparency = state and 0.7 or 0.45
+        st.Transparency = state and 0.55 or 0.3
         st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
         st.Parent = sw
 
@@ -348,7 +348,7 @@ local function restyleToggle(autoT, titleText, initialValue)
                 Position = UDim2.fromOffset(state and T_STYLE.onX or T_STYLE.offX, T_STYLE.y),
                 BackgroundColor3 = state and T_STYLE.knobOn or T_STYLE.knobOff,
             })
-            local tw3 = TweenService:Create(st, info, {Transparency = state and 0.7 or 0.45})
+            local tw3 = TweenService:Create(st, info, {Transparency = state and 0.55 or 0.3})
             tw1:Play() tw2:Play() tw3:Play()
             tweens[1], tweens[2], tweens[3] = tw1, tw2, tw3
         end
@@ -398,8 +398,7 @@ local function restyleToggle(autoT, titleText, initialValue)
             end
         end)
     end)
-end
---[[ PHẦN 3: NOTIFICATION + TABS + MAPS ]]
+    --[[ PHẦN 3: NOTIFICATION + TABS + MAPS ]]
 
 local NotifyColors = {
     panel     = Color3.fromRGB(18, 20, 29),
@@ -551,6 +550,7 @@ local STEP_ICONS = {
     Up   = "rbxassetid://10709797622",
     Down = "rbxassetid://10709796864",
 }
+end
 --[[ PHẦN 4A: CONFIG + CACHE + SAVE ]]
 
 local CFG_FOLDER  = "StargonHub"
@@ -2239,7 +2239,7 @@ do
         })
         restyleToggle(cacheT, "Auto Executor + Save Cache", CFG.autoExecute and CFG.autoCache); task.wait(0.1)
 
-        s:Button({ Title = "Data Back Ngay", Icon = "pointer",
+        s:Button({ Title = "Data Back Ngay",
             Callback = function() forceDataBackNow() end }); task.wait(0.1)
     end)
     if not ok then reportError("Setting", err) end
